@@ -17,6 +17,7 @@ Building again does not disturb a running copy: the new bundle takes its place b
 
 Click the sun icon in the menu bar. Opening the app a second time also shows the panel.
 
+- The monitor's nits (約) are an estimate from its rated 400 nits and your calibration, not a measurement. 最小 means 0%.
 - **明るさを同期** (sync) is off at first. Nothing is written to the monitor until you turn it on. The choice is remembered.
 - **詳細設定** (details) is closed each time the panel opens. It holds **見た目を合わせる** (match by eye), for when the two displays do not look alike: set the built-in display bright and adjust 明るいとき, then set it dark and adjust 暗いとき. The two ends do not affect each other.
 - **元の明るさに戻す** turns sync off and puts back the brightness from before the first write.

@@ -37,6 +37,31 @@ final class CalibrationTests: XCTestCase {
         }
     }
 
+    func testInverseRoundTripsUnderEveryAllowedSetting() {
+        for bright in stride(from: -40.0, through: 40, by: 5) {
+            for dark in stride(from: -25.0, through: 25, by: 5) {
+                let mapping = Mapping(ratedMaxNits: 400, calibration: Calibration(bright: bright, dark: dark))!
+                for value in stride(from: max(dark, 0), through: 100, by: 1) {
+                    let nits = mapping.nits(forPercent: value)!
+                    XCTAssertEqual(mapping.percent(forNits: nits)!, value, accuracy: 1e-9)
+                }
+            }
+        }
+    }
+
+    func testInverseAtTheEnds() {
+        func nits(_ value: Double, bright: Double = 0, dark: Double = 0) -> Double {
+            Mapping(ratedMaxNits: 400, calibration: Calibration(bright: bright, dark: dark))!.nits(forPercent: value)!
+        }
+        XCTAssertEqual(nits(100), 400, accuracy: 1e-9)
+        // Full brightness is reached early or late, depending on the bright end.
+        XCTAssertEqual(nits(100, bright: 20), 1000 / 3, accuracy: 1e-9)
+        XCTAssertEqual(nits(100, bright: -20), 500, accuracy: 1e-9)
+        // Below the dark end's start, and where many nits give 0%.
+        XCTAssertEqual(nits(5, dark: 10), 0)
+        XCTAssertEqual(nits(0, dark: -20), 200.0 / 3, accuracy: 1e-9)
+    }
+
     func testBadStoredValuesAreCleaned() {
         XCTAssertEqual(Calibration(bright: .nan, dark: .infinity), Calibration())
         XCTAssertEqual(Calibration(bright: 999, dark: -999), Calibration(bright: 40, dark: -25))

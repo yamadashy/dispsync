@@ -29,8 +29,9 @@ struct PanelView: View {
         let status = model.status
         return VStack(spacing: 8) {
             row("内蔵ディスプレイ", status.nits.map { "\(Int($0.rounded())) nits" } ?? "オフ", dim: status.nits == nil)
-            if let name = status.displayName, let current = status.currentPercent {
-                row(name, "\(current)%", detail: status.targetPercent.map { "目標 \($0)%" })
+            if let name = status.displayName, let current = status.currentPercent, let nits = status.currentNits {
+                // A monitor at 0% still shines, so there is no number to give.
+                row(name, current == 0 || nits < 0.5 ? "最小" : "約 \(Int(nits.rounded())) nits")
             } else if status.problem == .noAnswer {
                 row("外部モニター", "応答なし", dim: true)
             } else {
@@ -43,11 +44,10 @@ struct PanelView: View {
         }
     }
 
-    private func row(_ name: String, _ value: String, detail: String? = nil, dim: Bool = false) -> some View {
+    private func row(_ name: String, _ value: String, dim: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name)
             Spacer()
-            if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
             Text(value).fontWeight(dim ? .regular : .semibold).foregroundStyle(dim ? .secondary : .primary)
         }
         .monospacedDigit()

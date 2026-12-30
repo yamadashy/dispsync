@@ -19,6 +19,8 @@ public struct SyncStatus: Equatable {
     public var nits: Double?
     public var displayName: String?
     public var currentPercent: Int?
+    /// An estimate of what the monitor shows, from its rated maximum and the calibration.
+    public var currentNits: Double?
     public var targetPercent: Int?
     /// What "put back" would go back to, in percent of the monitor's range.
     public var savedValue: Int?
@@ -369,6 +371,10 @@ public final class SyncEngine {
         }
         status.displayName = monitor?.display.name
         status.currentPercent = percent(monitor?.value)
+        status.currentNits = monitor.flatMap {
+            Mapping(ratedMaxNits: $0.maxNits, calibration: calibration)?
+                .nits(forPercent: Double($0.value) / Double($0.max) * 100)
+        }
         status.targetPercent = percent(target())
         if status.nits == nil {
             if status.syncOn && status.problem == nil { status.problem = .builtInOff }

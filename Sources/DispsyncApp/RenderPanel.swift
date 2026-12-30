@@ -8,16 +8,16 @@ func renderPanel(into folder: URL) throws {
         var status = SyncStatus()
         status.nits = 312
         status.displayName = "DELL U2723QX"
-        (status.currentPercent, status.targetPercent) = (93, 73)
+        status.currentPercent = 93
         change(&status)
         return status
     }
     let states: [(String, SyncStatus)] = [
         ("sync-off", status { _ in }),
-        ("sync-on", status { ($0.syncOn, $0.currentPercent, $0.savedValue) = (true, 73, 93) }),
+        ("sync-on", status { ($0.syncOn, $0.currentPercent, $0.savedValue) = (true, 77, 93) }),
         ("not-connected", status {
             ($0.syncOn, $0.savedValue, $0.problem) = (true, 93, .notConnected)
-            ($0.displayName, $0.currentPercent, $0.targetPercent) = (nil, nil, nil)
+            ($0.displayName, $0.currentPercent) = (nil, nil)
         }),
         ("conflict", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 52, .conflict) }),
     ]
@@ -26,9 +26,13 @@ func renderPanel(into folder: URL) throws {
     for (name, status, showsDetails) in pictures {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: false)
-            model.status = status
             model.showsDetails = showsDetails
             if status.syncOn { model.calibration = Calibration(bright: 0, dark: -6) }
+            var status = status
+            status.currentNits = status.currentPercent.flatMap {
+                Mapping(ratedMaxNits: 400, calibration: model.calibration)?.nits(forPercent: Double($0))
+            }
+            model.status = status
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.controlActiveState, .key))

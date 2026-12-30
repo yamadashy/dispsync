@@ -96,6 +96,10 @@ final class SyncEngineTests: XCTestCase {
         world.run(engine, for: 30)
         XCTAssertEqual(engine.status.currentPercent, 93)
         XCTAssertEqual(engine.status.targetPercent, 50)
+        XCTAssertEqual(engine.status.currentNits!, 372, accuracy: 1e-9)
+        engine.setCalibration(Calibration(bright: -20))
+        world.run(engine, for: 1)
+        XCTAssertEqual(engine.status.currentNits!, 465, accuracy: 1e-9)
         XCTAssertEqual(dell.values, [])
         XCTAssertNil(try world.store.load())
     }

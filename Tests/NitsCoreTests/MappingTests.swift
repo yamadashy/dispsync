@@ -25,6 +25,36 @@ final class MappingTests: XCTestCase {
         XCTAssertEqual(curve.percent(forNits: 240)!, 60, accuracy: 1e-9)
     }
 
+    func testInverseRoundTrips() {
+        for nits in [0, 1, 56, 200, 399, 400] as [Double] {
+            XCTAssertEqual(line.nits(forPercent: line.percent(forNits: nits)!)!, nits, accuracy: 1e-9)
+        }
+        for nits in [40, 70, 100, 240, 380] as [Double] {
+            XCTAssertEqual(curve.nits(forPercent: curve.percent(forNits: nits)!)!, nits, accuracy: 1e-9)
+        }
+    }
+
+    func testInverseAboveTheRatedMaximumStaysThere() {
+        XCTAssertEqual(line.nits(forPercent: line.percent(forNits: 1600)!), 400)
+    }
+
+    func testInverseOfAFlatPartIsItsLowestNits() {
+        let flat = Mapping(points: [
+            .init(nits: 0, percent: 10), .init(nits: 50, percent: 10), .init(nits: 100, percent: 40),
+            .init(nits: 200, percent: 40), .init(nits: 300, percent: 90), .init(nits: 400, percent: 90),
+        ])!
+        XCTAssertEqual(flat.nits(forPercent: 0), 0)
+        XCTAssertEqual(flat.nits(forPercent: 10), 0)
+        XCTAssertEqual(flat.nits(forPercent: 40), 100)
+        XCTAssertEqual(flat.nits(forPercent: 65), 250)
+        XCTAssertEqual(flat.nits(forPercent: 90), 300)
+        XCTAssertEqual(flat.nits(forPercent: 100), 400)
+    }
+
+    func testInverseRejectsBadPercent() {
+        for percent in [-1, 101, .nan, .infinity] as [Double] { XCTAssertNil(line.nits(forPercent: percent)) }
+    }
+
     func testRejectsBadNits() {
         for nits in [-1, .nan, .infinity, -.infinity] as [Double] {
             XCTAssertNil(line.percent(forNits: nits))

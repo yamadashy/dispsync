@@ -40,6 +40,18 @@ public struct Mapping: Equatable {
         return points[points.count - 1].percent
     }
 
+    /// The inverse of `percent(forNits:)`. Where many nits give the same percent, the lowest of them.
+    /// Returns nil unless percent is within 0-100.
+    public func nits(forPercent percent: Double) -> Double? {
+        guard (0...100).contains(percent) else { return nil }
+        if percent <= points[0].percent { return points[0].nits }
+        for (low, high) in zip(points, points.dropFirst()) where percent <= high.percent {
+            let fraction = (percent - low.percent) / (high.percent - low.percent)
+            return low.nits + fraction * (high.nits - low.nits)
+        }
+        return points[points.count - 1].nits
+    }
+
     /// The raw VCP value to write: percent scaled to the maximum the monitor reports.
     public func vcpValue(forNits nits: Double, monitorMax: UInt16) -> UInt16? {
         guard monitorMax > 0, let percent = percent(forNits: nits) else { return nil }
