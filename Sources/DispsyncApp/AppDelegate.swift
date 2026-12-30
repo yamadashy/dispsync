@@ -113,7 +113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         whitePicker?.show()
     }
 
-    func windowWillClose(_ notification: Notification) {
+    func windowWillClose(_ notification: Notification) { settingsHidden() }
+
+    func windowDidMiniaturize(_ notification: Notification) { settingsHidden() }
+
+    func windowDidDeminiaturize(_ notification: Notification) { worker.perform { $0.setPanelOpen(true) } }
+
+    private func settingsHidden() {
         let panelShown = popover.isShown
         worker.perform { $0.setPanelOpen(panelShown) }
     }
@@ -121,9 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func makeSettingsWindow() -> NSWindow {
         let content = NSHostingController(rootView: SettingsView(model: model))
         content.sizingOptions = .preferredContentSize
+        content.safeAreaRegions = []  // The title bar is part of the content.
         let window = NSWindow(contentViewController: content)
-        window.styleMask = [.titled, .closable]
-        window.title = tr("Settings")
+        window.styleForSettings()
         window.isReleasedWhenClosed = false
         window.collectionBehavior = .moveToActiveSpace
         window.delegate = self
@@ -149,10 +155,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.refreshLogin()
     }
 
-    /// Never shown, because the app is only in the menu bar, but it gives windows Command-W.
+    /// Never shown, because the app is only in the menu bar, but it gives windows Command-W and Command-M.
     private static func menu() -> NSMenu {
         let file = NSMenu()
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         let main = NSMenu()
         main.addItem(NSMenuItem())  // The first menu is the app's own.
         let item = NSMenuItem()

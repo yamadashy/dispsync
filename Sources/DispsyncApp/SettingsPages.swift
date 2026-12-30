@@ -1,0 +1,133 @@
+import NitsCore
+import SwiftUI
+
+struct GeneralPage: View {
+    @ObservedObject var model: PanelModel
+
+    var body: some View {
+        SettingsPageLayout {
+            SettingsGroup(title: tr("General")) {
+                SettingsRow(title: tr("Language"), isFirst: true) {
+                    Picker(tr("Language"), selection: Binding(get: { model.language }, set: { model.setLanguage($0) })) {
+                        Text(tr("System Default")).tag(LanguageChoice.system)
+                        // Each language is named in itself.
+                        Text(verbatim: "English").tag(LanguageChoice.english)
+                        Text(verbatim: "日本語").tag(LanguageChoice.japanese)
+                    }
+                    .settingsMenu()
+                }
+                SettingsRow(title: tr("Open at Login"), note: model.loginNote) {
+                    Toggle(tr("Open at Login"), isOn: Binding(
+                        get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .disabled(model.noWrite)
+                }
+            }
+        }
+    }
+}
+
+struct MonitorPage: View {
+    @ObservedObject var model: PanelModel
+    let monitor: MonitorStatus
+
+    var body: some View {
+        SettingsPageLayout {
+            // Only once the app has a guided setup to start.
+            if let start = model.startGuidedSetup {
+                SettingsGroup {
+                    SettingsRow(
+                        title: tr("Match Displays"), note: tr("Color and brightness, step by step in about a minute"),
+                        isFirst: true
+                    ) {
+                        Button(tr("Start…")) { start(monitor) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    }
+                }
+            }
+            brightness
+            ColorSection(model: model, monitor: monitor)
+        }
+    }
+
+    private var brightness: some View {
+        SettingsGroup(
+            title: tr("Brightness"),
+            reset: .init(label: tr("Reset Brightness"), isEnabled: model.activeCalibration != Calibration()) {
+                model.monitorSettings.resetBrightness(for: model.modeInUse)
+            },
+            footer: tr("Corrections for when your Mac’s screen is bright or dark. Right is brighter.")
+        ) {
+            if monitor.maxNitsUnknown {
+                // Only the percentage works. The saved choice stays as it is.
+                SettingsRow(
+                    title: tr("Sync Based On"),
+                    note: tr("This display’s maximum brightness is unknown, so percentage is used."), isFirst: true
+                ) {
+                    Text(tr("Percentage (%)")).foregroundStyle(.secondary)
+                }
+            } else {
+                SettingsRow(title: tr("Sync Based On"), isFirst: true) {
+                    Picker(tr("Sync Based On"), selection: Binding(
+                        get: { model.modeInUse }, set: { model.monitorSettings.mode = $0 })
+                    ) {
+                        Text(tr("Brightness (nits)")).tag(MatchMode.nits)
+                        Text(tr("Percentage (%)")).tag(MatchMode.percent)
+                    }
+                    .settingsMenu()
+                }
+            }
+            CentredSliderRow(
+                title: tr("Bright"), value: model.activeCalibration.bright, range: Calibration.brightRange
+            ) {
+                model.activeCalibration = Calibration(bright: $0, dark: model.activeCalibration.dark)
+            }
+            CentredSliderRow(title: tr("Dark"), value: model.activeCalibration.dark, range: Calibration.darkRange) {
+                model.activeCalibration = Calibration(bright: model.activeCalibration.bright, dark: $0)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// A menu without a frame. The row shows its name.
+    func settingsMenu() -> some View { pickerStyle(.menu).buttonStyle(.borderless).labelsHidden().fixedSize() }
+}
+
+struct AboutPage: View {
+    private static let repository = "https://github.com/yamadashy/dispsync"
+
+    var body: some View {
+        SettingsPageLayout {
+            VStack(spacing: 2) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
+                    .accessibilityHidden(true)
+                Text(verbatim: "dispsync").font(.system(size: 20, weight: .semibold))
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text(tr("Version \(version)")).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            SettingsGroup {
+                link("GitHub", note: "yamadashy/dispsync", to: Self.repository, isFirst: true)
+                link(tr("Report a Problem"), to: Self.repository + "/issues")
+                link(tr("License"), value: "MIT", to: Self.repository + "/blob/main/LICENSE")
+            }
+        }
+    }
+
+    private func link(
+        _ title: String, note: String? = nil, value: String = "", to address: String, isFirst: Bool = false
+    ) -> some View {
+        Link(destination: URL(string: address)!) {
+            SettingsRow(title: title, note: note, isFirst: isFirst) {
+                Text(value).foregroundStyle(.secondary)
+                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

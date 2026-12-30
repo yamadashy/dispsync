@@ -84,18 +84,23 @@ func renderPanel(into folder: URL) throws {
         ("auto-percent", status([lg])),
         ("two-displays", status([synced(), lg])),
         ("no-display", status([], problem: .notConnected)),
+        ("general", status([synced()])),
         ("notes", status([synced()])),
+        ("about", status([synced()])),
     ]
     for (name, status) in windows {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "notes")
             model.loginNeedsApproval = name == "notes"
             model.status = status
+            if name == "general" || name == "notes" { model.selection.choose(.general) }
+            if name == "about" { model.selection.choose(.about) }
             let content = NSHostingView(rootView: SettingsView(model: model).environment(\.controlActiveState, .key))
+            content.safeAreaRegions = []
             let window = KeyLookingWindow(
-                contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .closable],
+                contentRect: NSRect(origin: .zero, size: SettingsView.size), styleMask: .titled,
                 backing: .buffered, defer: false)
-            window.title = tr("Settings")
+            window.styleForSettings()
             window.contentView = content
             // With the title bar.
             let frame = content.superview!

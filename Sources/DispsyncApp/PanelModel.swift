@@ -4,7 +4,9 @@ import ServiceManagement
 
 /// What the panel shows and what its controls do.
 final class PanelModel: ObservableObject {
-    @Published var status = SyncStatus()
+    @Published var status = SyncStatus() {
+        didSet { selection.update(monitors: status.monitors.map(\.id)) }
+    }
     /// Settings changed here. They count over the status, which may still be on its way.
     @Published private(set) var edited: [String: MonitorSettings] = [:]
     /// Where a slider was just put. It counts over the status until that has caught up.
@@ -25,6 +27,8 @@ final class PanelModel: ObservableObject {
     var openSettings: () -> Void = {}
     /// Opens the picker for a monitor.
     var matchWhite: (MonitorStatus) -> Void = { _ in }
+    /// Starts the guided setup of a monitor. The settings offer it only if this is set.
+    var startGuidedSetup: ((MonitorStatus) -> Void)?
     var whitePickerProblem: (MonitorStatus) -> WhitePickerProblem? = { _ in nil }
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -94,12 +98,13 @@ final class PanelModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: release)
     }
 
-    /// The monitor being set up in the settings window.
-    @Published var selected: String?
+    /// The page shown in the settings window.
+    @Published var selection = SettingsSelection()
     /// How tall the settings can be on their screen.
     @Published var settingsMaxHeight = CGFloat.infinity
 
-    var current: MonitorStatus? { status.monitors.first { $0.id == selected } ?? status.monitors.first }
+    /// The monitor whose page is shown.
+    var current: MonitorStatus? { status.monitors.first { selection.page == .monitor($0.id) } }
 
     func settings(of monitor: MonitorStatus) -> MonitorSettings { edited[monitor.settingsKey] ?? monitor.settings }
 
@@ -127,12 +132,6 @@ final class PanelModel: ObservableObject {
     var activeCalibration: Calibration {
         get { monitorSettings[modeInUse] }
         set { monitorSettings[modeInUse] = newValue }
-    }
-
-    /// Why percentage is used and cannot be changed.
-    var matchNote: String? {
-        guard let current, current.maxNitsUnknown else { return nil }
-        return tr("Using percentage: \(current.name)’s maximum nits is unknown.")
     }
 
     struct Message: Identifiable {

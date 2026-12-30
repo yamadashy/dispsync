@@ -1,25 +1,109 @@
 import NitsCore
 import SwiftUI
 
-/// The start of a row in the settings: a symbol, then the name.
-struct SettingsLabel: View {
-    let title: String
-    let symbol: String
-
-    init(_ title: String, symbol: String) { (self.title, self.symbol) = (title, symbol) }
+/// The groups of a page, one below the other. Scrolls if the window is too low for them.
+struct SettingsPageLayout<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 15)).frame(width: 20).accessibilityHidden(true)
-            Text(title)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) { content }
+                .padding(EdgeInsets(top: 30, leading: 20, bottom: 20, trailing: 20))
         }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// Rows on a soft grey card, with a small grey name above that has the group's own Reset on the right.
+struct SettingsGroup<Content: View>: View {
+    var title: String?
+    var reset: Reset?
+    var footer: String?
+    @ViewBuilder let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    struct Reset {
+        /// Says which Reset this is, for VoiceOver.
+        let label: String
+        let isEnabled: Bool
+        let action: () -> Void
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        VStack(alignment: .leading, spacing: 7) {
+            if let title { header(title) }
+            VStack(spacing: 0) { content }
+                .padding(.horizontal, 12)
+                .background(.primary.opacity(0.045), in: shape)
+                .overlay { if contrast == .increased { shape.strokeBorder(.secondary) } }
+            if let footer {
+                Text(footer).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        HStack {
+            Text(title).fontWeight(.semibold).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let reset {
+                Button(tr("Reset"), action: reset.action)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(reset.isEnabled ? .secondary : .tertiary)
+                    .disabled(!reset.isEnabled)
+                    .accessibilityLabel(reset.label)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+}
+
+/// The name of a row, with an explanation under it.
+struct SettingsLabel: View {
+    let title: String
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let note {
+                Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// A row with its name on the left and a control on the right.
+struct SettingsRow<Content: View>: View {
+    let title: String
+    var note: String?
+    var isFirst = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack {
+            SettingsLabel(title: title, note: note)
+            Spacer()
+            content
+        }
+        .settingsRow(isFirst: isFirst)
+    }
+}
+
+extension View {
+    /// The height of a row, and the line that parts it from the one above.
+    func settingsRow(isFirst: Bool = false) -> some View {
+        padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 42)
+            .overlay(alignment: .top) { if !isFirst { Divider() } }
     }
 }
 
 /// A row whose slider has 0 in the middle.
 struct CentredSliderRow: View {
     let title: String
-    let symbol: String
     /// What the right end means, if the title names only the left one.
     var end: String?
     let value: Double
@@ -28,17 +112,18 @@ struct CentredSliderRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            SettingsLabel(title, symbol: symbol).frame(width: 122, alignment: .leading)
+            Text(title).lineLimit(1).frame(width: 78, alignment: .leading)
             slider
                 .labelsHidden()
                 .controlSize(.small)
                 .background { Capsule().fill(.tertiary).frame(width: 2, height: 14) }
                 .accessibilityLabel(end.map { "\(title) – \($0)" } ?? title)
-            if let end { Text(end).frame(width: 48, alignment: .leading) }
+            if let end { Text(end).lineLimit(1).fixedSize().frame(width: 44, alignment: .leading) }
             Text(value == 0 ? "0" : String(format: "%+.0f", value))
                 .monospacedDigit().foregroundStyle(.secondary)
                 .frame(width: 30, alignment: .trailing)
         }
+        .settingsRow()
     }
 
     @ViewBuilder private var slider: some View {
@@ -53,22 +138,5 @@ struct CentredSliderRow: View {
         #else
         Slider(value: position, in: range) { Text(title) }
         #endif
-    }
-}
-
-/// The last row of a group of sliders: what they do, and their own Reset.
-struct SettingsResetRow: View {
-    let hint: String
-    /// Says which Reset this is, for VoiceOver.
-    let label: String
-    let isEnabled: Bool
-    let reset: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(hint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            Button(tr("Reset"), action: reset).disabled(!isEnabled).accessibilityLabel(label)
-        }
     }
 }
