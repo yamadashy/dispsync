@@ -65,7 +65,9 @@ The table is applied again after wake and after a change of display, resolution 
 
 ## Match Displays
 
-**Match Displays** in the settings opens a full-screen window on both screens and goes through the color (the three rounds of the picker above), a bright level and a dark level. Then it shows your own desktop again, with a small bar to compare with before.
+**Match Displays** in the settings opens a full-screen window on both screens and goes through the color (the three rounds of the picker above, and a check), a bright level and a dark level. Then it shows your own desktop again, with a small bar to compare with before.
+
+**Color check.** After the third round, both screens show the same six ordinary colors, and the monitor has its new tint. Unlike the patches of the picker, which are raw values so that nothing converts the two whites, these go through each screen’s color profile, like your windows and photos. **Choose Again** goes back to the first round.
 
 **Levels.** The app sets the built-in display itself:
 

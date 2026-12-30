@@ -23,7 +23,7 @@ func renderSetup(into folder: URL, _ language: String) throws {
         both.addSubview(external)
         let window = KeyLookingWindow(contentRect: both.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = both
-        let name = "setup-\(setup.step.rawValue + 1)\(state)-\(language).png"
+        let name = "setup-\(setup.step.part + 1)\(state)-\(language).png"
         try draw(both, in: window, .aqua, scale: 1, to: folder.appending(path: name))
     }
     func saveStep(preparing: Bool = false) throws {
@@ -41,13 +41,15 @@ func renderSetup(into folder: URL, _ language: String) throws {
         let external = SetupScreenView(monitorFor: setup.step, monitorName: monitor.name, size: right, actions: SetupActions())
         external.paint(in: .deviceRGB)
         external.show(setup)
-        try save(builtIn, external, preparing ? "-preparing" : "")
+        try save(builtIn, external, preparing ? "-preparing" : setup.step == .check ? "-check" : "")
     }
 
     try saveStep()
     setup.next()
     try saveStep()
     for column in [-1, 1, 0] { setup.choose(WhitePicker.Place(column: column, row: 0)) }
+    try saveStep()
+    setup.next()
     try saveStep(preparing: true)
     settle()
     for _ in 0..<6 { setup.nudge(1) }

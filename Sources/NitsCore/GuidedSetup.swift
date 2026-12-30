@@ -6,7 +6,16 @@ import Foundation
 /// `ended` is called exactly once. Whatever the end, the caller drops the demand, which puts everything back,
 /// and only `.use` brings settings to save.
 public final class GuidedSetup {
-    public enum Step: Int, CaseIterable { case welcome, white, bright, dark, done }
+    public enum Step: Int, CaseIterable {
+        case welcome, white
+        /// Whether ordinary colors look the same too. Belongs to the color step.
+        case check
+        case bright, dark, done
+
+        /// Which part of the setup this is, counted from 0, and how many there are.
+        public var part: Int { rawValue > Step.white.rawValue ? rawValue - 1 : rawValue }
+        public static let parts = allCases.count - 1
+    }
 
     public enum End: Equatable {
         /// Declined before anything was changed.
@@ -95,6 +104,8 @@ public final class GuidedSetup {
             restart()
         case .white:
             break
+        case .check:
+            enter(.bright)
         case .bright:
             bright = takeMatch()
             afterBright = calibration
@@ -112,7 +123,7 @@ public final class GuidedSetup {
         picker.choose(place)
         guard picker.stage == .result else { return }
         settings.white = picker.best
-        enter(.bright)
+        enter(.check)
     }
 
     /// One press of an arrow: 1 is brighter, -1 darker. Nothing happens at the end of the range.
@@ -170,7 +181,11 @@ public final class GuidedSetup {
         switch step {
         case .welcome: break
         case .white: if !picker.back() { enter(.welcome) }
-        case .bright: restart()
+        case .check:
+            settings = before
+            _ = picker.back()
+            enter(.white)
+        case .bright: enter(.check)
         case .dark:
             calibration = afterBright
             enter(.bright)

@@ -276,37 +276,74 @@ extension WhitePatchesView {
 /// How far along the setup is. Without colour, so that it can be next to the greys too.
 private final class SetupDots: NSView {
     private let current: Int
-    private let isGrey: Bool
+    private let colours: (current: NSColor, other: NSColor)
     private let scale: CGFloat
 
-    init(_ step: GuidedSetup.Step, isGrey: Bool, scale: CGFloat) {
-        (current, self.isGrey, self.scale) = (step.rawValue, isGrey, scale)
+    init(_ step: GuidedSetup.Step, scale: CGFloat) {
+        (current, self.scale) = (step.part, scale)
+        colours = switch step {
+        case .welcome, .done: (SetupLook.gold, NSColor(white: 0.32, alpha: 1))
+        case .check: (NSColor(white: 0.66, alpha: 1), NSColor(white: 0.32, alpha: 1))
+        case .white, .bright, .dark: (NSColor(white: 0.42, alpha: 1), NSColor(white: 0.7, alpha: 1))
+        }
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityValue(tr("Step \(step.rawValue + 1) of \(GuidedSetup.Step.allCases.count)"))
+        setAccessibilityValue(tr("Step \(step.part + 1) of \(GuidedSetup.Step.parts)"))
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: CGFloat(GuidedSetup.Step.allCases.count * 18 + 6) * scale, height: 8 * scale)
+        NSSize(width: CGFloat(GuidedSetup.Step.parts * 18 + 6) * scale, height: 8 * scale)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         var x: CGFloat = 0
-        for index in GuidedSetup.Step.allCases.indices {
+        for index in 0..<GuidedSetup.Step.parts {
             let width = (index == current ? 24 : 8) * scale
-            let colour = switch (index == current, isGrey) {
-            case (true, true): NSColor(white: 0.42, alpha: 1)
-            case (false, true): NSColor(white: 0.7, alpha: 1)
-            case (true, false): SetupLook.gold
-            case (false, false): NSColor(white: 0.32, alpha: 1)
-            }
-            colour.setFill()
+            (index == current ? colours.current : colours.other).setFill()
             NSBezierPath(
                 roundedRect: NSRect(x: x, y: 0, width: width, height: 8 * scale), xRadius: 4 * scale, yRadius: 4 * scale).fill()
             x += width + 10 * scale
+        }
+    }
+}
+
+/// Six ordinary colors in a row: the same on both screens.
+///
+/// Unlike the picker's patches, which are the screen's own values, these are color-managed sRGB. The picker
+/// compares two whites, so nothing may convert them. Here the question is what comes of it for the owner's
+/// windows and photos, and those go through each screen's profile, and then through the tint in the gamma table.
+final class SetupSwatches: NSView {
+    /// Muted, well inside sRGB, so that both screens can show them.
+    private static let colours: [(name: String, colour: Int)] = [
+        ("Paper", 0xf3f1ea), ("Light skin", 0xe9c4a6), ("Dark skin", 0xa8714e),
+        ("Wood", 0xc9a66b), ("Sky", 0x8fb6cf), ("Leaf", 0x8a9c6c),
+    ]
+    private let swatches: [NSView]
+
+    init() {
+        swatches = Self.colours.map { name, colour in
+            func part(_ shift: Int) -> CGFloat { CGFloat(colour >> shift & 0xff) / 255 }
+            let view = PlainView(NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: 1))
+            view.setAccessibilityElement(true)
+            view.setAccessibilityRole(.image)
+            view.setAccessibilityLabel(tr(String.LocalizationValue(name)))
+            return view
+        }
+        super.init(frame: .zero)
+        swatches.forEach(addSubview)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let gap = bounds.width * 0.014
+        let width = (bounds.width - gap * CGFloat(swatches.count - 1)) / CGFloat(swatches.count)
+        for (index, swatch) in swatches.enumerated() {
+            swatch.frame = NSRect(x: CGFloat(index) * (width + gap), y: 0, width: width, height: bounds.height)
         }
     }
 }
@@ -316,6 +353,8 @@ struct SetupActions {
     var next: () -> Void = {}
     var back: () -> Void = {}
     var leave: () -> Void = {}
+    /// The color once more, from the first round.
+    var again: () -> Void = {}
     var nudge: (Int) -> Void = { _ in }
     /// Sets the monitor's brightness in percent.
     var move: (Double) -> Void = { _ in }
@@ -327,7 +366,8 @@ final class SetupScreenView: PlainView {
     private(set) var buttons: [SetupButton] = []
     /// What VoiceOver says when the step begins.
     private(set) var announcement: String?
-    private let isGrey: Bool
+    /// Of the brightness steps and of the reference beside the patches. The others are near-black.
+    let isGrey: Bool
     private let scale: CGFloat
     private var level: SetupLevelView?
     private var progress: NSTextField?
@@ -337,11 +377,23 @@ final class SetupScreenView: PlainView {
 
     /// The built-in display's side.
     init(builtInFor step: GuidedSetup.Step, monitorName: String, size: NSSize, actions: SetupActions) {
-        isGrey = step != .welcome
+        isGrey = step != .welcome && step != .check
         scale = SetupLook.scale(for: size)
         super.init(SetupLook.background)
         frame.size = size
-        let dots = SetupDots(step, isGrey: isGrey, scale: scale)
+        let dots = SetupDots(step, scale: scale)
+        if step == .check {
+            let line = tr("\(monitorName) shows the same six colors.")
+            let back = SetupButton(tr("Back"), .quiet, scale: 1.2 * scale, press: actions.back)
+            let cancel = SetupButton(tr("Cancel"), .quiet, scale: 1.2 * scale, press: actions.leave)
+            buttons = [back, cancel]
+            announcement = "\(tr("Do they look the same?")) \(line)"
+            let row = NSStackView(views: [back, cancel])
+            row.spacing = 12 * scale
+            placeSwatches()
+            place(stack([label(line, 27, white: 0.66), dots, row], spacing: 22), atBottom: true)
+            return
+        }
         guard isGrey else {
             let title = label(tr("Let’s match your displays"), 56, .bold, white: 0.95)
             let body = label(
@@ -382,10 +434,21 @@ final class SetupScreenView: PlainView {
 
     /// The monitor's side.
     init(monitorFor step: GuidedSetup.Step, monitorName: String, size: NSSize, actions: SetupActions) {
-        isGrey = step != .welcome
+        isGrey = step != .welcome && step != .check
         scale = SetupLook.scale(for: size)
         super.init(SetupLook.background)
         frame.size = size
+        if step == .check {
+            let again = SetupButton(tr("Choose Again"), .quiet, scale: 1.3 * scale, press: actions.again)
+            // Grey, because gold beside the swatches would be one more color to compare.
+            let next = SetupButton(tr("Next"), .grey, scale: 1.3 * scale, press: actions.next)
+            buttons = [again, next]
+            let row = NSStackView(views: [again, next])
+            row.spacing = 16 * scale
+            placeSwatches()
+            place(stack([label(tr("Do they look the same?"), 36, .semibold, white: 0.8), row], spacing: 28), atBottom: true)
+            return
+        }
         guard isGrey else {
             let mark = NSImageView()
             let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
@@ -460,6 +523,20 @@ final class SetupScreenView: PlainView {
         stack.orientation = .vertical
         stack.spacing = spacing * scale
         return stack
+    }
+
+    private func placeSwatches() {
+        let swatches = SetupSwatches()
+        swatches.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(swatches)
+        NSLayoutConstraint.activate([
+            swatches.centerXAnchor.constraint(equalTo: centerXAnchor),
+            swatches.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.84),
+            swatches.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.44),
+            NSLayoutConstraint(
+                item: swatches, attribute: .centerY, relatedBy: .equal, toItem: self, attribute: .centerY,
+                multiplier: 0.84, constant: 0),
+        ])
     }
 
     /// The greys keep their middle free, because that is where one looks to compare.

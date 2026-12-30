@@ -246,6 +246,23 @@ final class SetupEngineTests: XCTestCase {
         XCTAssertEqual(desk.records, [], line: line)
     }
 
+    func testLeavingFromTheColorCheckPutsEverythingBack() {
+        // There the displays keep their own level, and only the tint is new, which is not the engine's.
+        for sync in [false, true] {
+            desk = Desk()
+            let engine = desk.engine()
+            engine.setSync(sync)
+            desk.run(engine, for: 3)
+            let value = dell.value
+            engine.setSetup(demand())
+            desk.run(engine, for: 2)
+            XCTAssertEqual(desk.slider, 0.6)
+            engine.setSetup(nil)
+            desk.run(engine, for: 20)
+            assertAllIsBack(value: value)
+        }
+    }
+
     func testLeavingPutsEverythingBackAndThenRests() {
         let engine = atDark(sync: false)
         XCTAssertFalse(desk.records.isEmpty)

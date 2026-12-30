@@ -49,7 +49,8 @@ final class SetupWindows {
     private var actions: SetupActions {
         SetupActions(
             next: { [weak self] in self?.perform { $0.next() } }, back: { [weak self] in self?.perform { $0.back() } },
-            leave: { [weak self] in self?.setup.leave() }, nudge: { [weak self] in self?.nudge($0) },
+            leave: { [weak self] in self?.setup.leave() },
+            again: { [weak self] in self?.perform { $0.startOver() } }, nudge: { [weak self] in self?.nudge($0) },
             move: { [weak self] percent in self?.perform { $0.move(to: percent) } })
     }
 
@@ -230,7 +231,7 @@ final class SetupWindows {
         case .welcome:
             builtIn.makeKeyAndOrderFront(nil)
             builtIn.makeFirstResponder(builtInView?.buttons.first)
-        case .white, .bright, .dark:
+        case .white, .check, .bright, .dark:
             monitor.makeKeyAndOrderFront(nil)
             if setup.step != .white { monitor.makeFirstResponder(monitorView?.buttons.last) }
         case .done:
@@ -280,7 +281,7 @@ final class SetupWindows {
             case .rightArrow: nudge(1)
             default: return false
             }
-        case .welcome, .done:
+        case .welcome, .check, .done:
             return false
         }
         return true

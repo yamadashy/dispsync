@@ -62,6 +62,10 @@ final class GuidedSetupTests: XCTestCase {
         setup.next()  // Return chooses a patch here, so this does nothing.
         XCTAssertEqual(setup.step, .white)
         pickColour(setup)
+        XCTAssertEqual(setup.step, .check)
+        XCTAssertEqual(setup.tint, WhiteTint(cool: 16, pink: -2))
+        XCTAssertNil(setup.demand?.builtInNits)
+        setup.next()
         XCTAssertEqual(setup.step, .bright)
         XCTAssertEqual(setup.tint, WhiteTint(cool: 16, pink: -2))
         XCTAssertEqual(setup.demand?.builtInNits, 280)
@@ -115,8 +119,16 @@ final class GuidedSetupTests: XCTestCase {
         setup.back()
         XCTAssertEqual(setup.step, .bright)
         setup.back()
+        XCTAssertEqual(setup.step, .check)
+        XCTAssertNotNil(setup.tint)
+        setup.back()
         XCTAssertEqual(setup.step, .white)
         XCTAssertEqual(setup.settings, old)
+        XCTAssertNil(setup.tint)
+        XCTAssertEqual(setup.picker.stage, .round(2))
+        setup.back()
+        setup.back()
+        XCTAssertEqual(setup.picker.stage, .round(0))
         setup.choose(WhitePicker.Place(column: 1, row: 0))
         XCTAssertEqual(setup.picker.stage, .round(1))
         setup.back()
@@ -147,6 +159,21 @@ final class GuidedSetupTests: XCTestCase {
         XCTAssertEqual(setup.step, .white)
         XCTAssertEqual(setup.picker.stage, .round(0))
         XCTAssertEqual(setup.demand, SetupDemand(monitorID: "A", settings: old))
+    }
+
+    func testChoosingTheColorAgainBeginsWithTheFirstRound() {
+        let setup = setup()
+        go(setup, to: .check)
+        setup.startOver()
+        XCTAssertEqual(setup.step, .white)
+        XCTAssertEqual(setup.picker.stage, .round(0))
+        XCTAssertEqual(setup.picker.best, old.white)
+        XCTAssertNil(setup.tint)
+    }
+
+    func testTheCheckIsPartOfTheColorStep() {
+        XCTAssertEqual(GuidedSetup.Step.allCases.map(\.part), [0, 1, 1, 2, 3, 4])
+        XCTAssertEqual(GuidedSetup.Step.parts, 5)
     }
 
     func testABrightnessStepWaitsForItsOwnLevel() {
