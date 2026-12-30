@@ -1,0 +1,82 @@
+import CoreGraphics
+import DisplayAccess
+import Foundation
+import NitsCore
+
+/// Runs the engine on its own serial queue, because talking to a monitor takes time.
+/// The timer only runs while there is something to do.
+final class Worker {
+    private let queue = DispatchQueue(label: "nits-sync", qos: .userInitiated)
+    private let engine: SyncEngine
+    private let builtIn = BuiltInReader()
+    private let onStatus: (SyncStatus) -> Void
+    private var scheduled: DispatchWorkItem?
+    private var activity: NSObjectProtocol?
+
+    /// `onStatus` is called on the main queue.
+    init(writesAllowed: Bool, onStatus: @escaping (SyncStatus) -> Void) {
+        self.onStatus = onStatus
+        engine = SyncEngine(
+            changer: BrightnessChanger(store: .standard), writesAllowed: writesAllowed,
+            readNits: builtIn.read,
+            findDisplays: {
+                let displays = try ExternalDisplay.all()
+                return writesAllowed ? displays : displays.map { NoWriteDisplay($0) }
+            })
+    }
+
+    func perform(_ action: @escaping (SyncEngine) -> Void) {
+        queue.async { [self] in
+            action(engine)
+            tick()
+        }
+    }
+
+    func displaysChanged() {
+        perform { [builtIn] in
+            builtIn.reset()
+            $0.displaysChanged()
+        }
+    }
+
+    private func tick() {
+        scheduled?.cancel()
+        scheduled = nil
+        engine.tick()
+        let status = engine.status
+        DispatchQueue.main.async { [onStatus] in onStatus(status) }
+        keepAwake(status.syncOn)
+        guard let delay = engine.nextTick else { return }
+        let next = DispatchWorkItem { [weak self] in self?.tick() }
+        scheduled = next
+        queue.asyncAfter(deadline: .now() + delay, execute: next)
+    }
+
+    /// Without this, macOS slows down the timers of an app that shows no window (App Nap).
+    /// The Mac itself may still sleep.
+    private func keepAwake(_ on: Bool) {
+        if on, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "following the built-in brightness")
+        } else if !on, let running = activity {
+            ProcessInfo.processInfo.endActivity(running)
+            activity = nil
+        }
+    }
+}
+
+/// The built-in display, found again after the lid was closed.
+private final class BuiltInReader {
+    private var display: BuiltInDisplay?
+
+    func reset() { display = nil }
+
+    func read() -> Double? {
+        if display == nil { display = try? BuiltInDisplay() }
+        guard let display, display.isOnline else {
+            reset()
+            return nil
+        }
+        return try? display.readSDRWhite()
+    }
+}

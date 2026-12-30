@@ -2,16 +2,36 @@
 
 Sets an external monitor to the same luminance, in nits, as a Mac's built-in display. One way: built-in to external. Apple silicon only.
 
-This is step 1, a command-line proof. It runs once per command and does not keep the displays in sync.
+There is a menu bar app that keeps the displays in sync, and a command-line tool for single steps.
 
-## Build and test
+## Menu bar app
+
+```sh
+./scripts/build-app.sh   # builds dist/nits-sync.app, installs nothing
+open dist/nits-sync.app
+```
+
+<img src="docs/panel/panel-sync-on-light.png" width="320" alt="The panel with sync on">
+
+Click the sun icon in the menu bar. Opening the app a second time also shows the panel.
+
+- **明るさを同期** (sync) is off at first. Nothing is written to the monitor until you turn it on. The choice is remembered.
+- **見た目を合わせる** (match by eye): set the built-in display bright and adjust 明るいとき, then set it dark and adjust 暗いとき. The two ends do not affect each other.
+- **元の明るさに戻す** turns sync off and puts back the brightness from before the first write.
+- **ログイン時に開く** opens the app at login. Move the app to its final place, such as `/Applications`, before turning this on.
+
+**Turn off BetterDisplay's own brightness sync first.** If something else changes the monitor twice within 10 minutes, the app turns its sync off and says so, rather than fight.
+
+The app only controls a Dell U2723QX or U2723QE. After the first write it stays with that one monitor until you put the original brightness back. To give up that value instead, quit the app and delete `~/Library/Application Support/nits-sync/saved-brightness.json`.
+
+For testing, `dist/nits-sync.app/Contents/MacOS/nits-sync --no-write` never writes to a monitor, and `--render-panel DIR` draws the panel into PNG files.
+
+## Command-line tool
 
 ```sh
 swift build -c release
 swift test
 ```
-
-## Commands
 
 ```sh
 .build/release/nits-sync status          # both displays and the target value; changes nothing
@@ -31,11 +51,12 @@ Use `--display NAME` if more than one external display is connected. The Dell U2
 - The built-in luminance is `IOMFBBrightnessLevel` from the I/O Registry divided by the current HDR headroom. HDR content raises the backlight, but ordinary white stays the same, so the division is needed.
 - `BrightnessMilliNits` in the registry looks like the answer but holds factory constants that never change.
 - The monitor's brightness is read and written over DDC/CI (VCP code 0x10).
-- The mapping is a straight line from 0 to the monitor's rated maximum. Above that maximum it stays at 100%.
+- The mapping is a straight line from 0 to the monitor's rated maximum, moved at each end by the app's two sliders. Above that maximum it stays at 100%.
+- The app looks at the built-in display 4 to 10 times a second while sync is on or the panel is open, and not at all otherwise. It writes only when the target changes, at most about 6 times a second, and reads the monitor back afterwards.
 
 ## Limits
 
-- **Accuracy depends on calibration by eye.** The straight line is only a first guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. `Mapping` accepts more points, but no command sets them yet.
+- **Accuracy depends on calibration by eye.** The straight line is only a first guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. The app's sliders correct this; the command-line tool does not use them.
 - **It uses private Apple APIs** (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
 - Another app that controls the monitor's brightness, such as BetterDisplay, can overwrite the value, also after `restore`. If that happens within about a second of the write, the command says so.
 

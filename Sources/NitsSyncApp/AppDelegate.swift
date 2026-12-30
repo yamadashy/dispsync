@@ -1,0 +1,132 @@
+import AppKit
+import NitsCore
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let noWrite: Bool
+    private let opensPanel: Bool
+    private let model: PanelModel
+    /// Test runs keep their own settings.
+    private let settings: UserDefaults
+    private let popover = NSPopover()
+    private var statusItem: NSStatusItem!
+    private var worker: Worker!
+
+    init(noWrite: Bool, opensPanel: Bool) {
+        self.noWrite = noWrite
+        self.opensPanel = opensPanel
+        model = PanelModel(noWrite: noWrite)
+        settings = noWrite ? UserDefaults(suiteName: "io.github.yamadashy.nits-sync.no-write")! : .standard
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePanel)
+        showIcon(SyncStatus())
+
+        popover.behavior = .transient
+        popover.delegate = self
+        let content = NSHostingController(rootView: PanelView(model: model))
+        content.sizingOptions = .preferredContentSize
+        popover.contentViewController = content
+
+        worker = Worker(writesAllowed: !noWrite) { [weak self] in self?.show($0) }
+        model.calibration = Calibration(
+            bright: settings.double(forKey: "calibrationBright"), dark: settings.double(forKey: "calibrationDark"))
+        model.calibrationChanged = { [weak self] in self?.setCalibration($0) }
+        model.syncChanged = { [weak self] on in self?.setSync(on) }
+        model.restore = { [weak self] in self?.restore() }
+        model.quit = { NSApp.terminate(nil) }
+
+        let calibration = model.calibration
+        let syncOn = settings.bool(forKey: "syncOn")
+        worker.perform {
+            $0.setCalibration(calibration)
+            if syncOn { $0.setSync(true) }
+        }
+        watchSystem()
+        if opensPanel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.openPanel() } }
+    }
+
+    /// Opening the app again shows the panel, also when the icon is hidden behind the notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openPanel()
+        return false
+    }
+
+    // MARK: Panel
+
+    @objc private func togglePanel() {
+        if popover.isShown { popover.performClose(nil) } else { openPanel() }
+    }
+
+    private func openPanel() {
+        guard !popover.isShown, let button = statusItem.button else { return }
+        model.refreshLogin()
+        worker.perform { $0.setPanelOpen(true) }
+        if !opensPanel { NSApp.activate(ignoringOtherApps: true) }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        worker.perform { $0.setPanelOpen(false) }
+    }
+
+    private func setSync(_ on: Bool) {
+        model.status.syncOn = on
+        settings.set(on, forKey: "syncOn")
+        worker.perform { $0.setSync(on) }
+    }
+
+    private func setCalibration(_ calibration: Calibration) {
+        settings.set(calibration.bright, forKey: "calibrationBright")
+        settings.set(calibration.dark, forKey: "calibrationDark")
+        worker.perform { $0.setCalibration(calibration) }
+    }
+
+    private func restore() {
+        setSync(false)
+        worker.perform { $0.restoreOriginal() }
+    }
+
+    private func show(_ status: SyncStatus) {
+        let old = model.status
+        // Redraw the hidden panel only for changes that matter outside it.
+        guard status != old,
+              popover.isShown || status.syncOn != old.syncOn || status.problem != old.problem else { return }
+        model.status = status
+        if status.problem == .conflict && old.problem != .conflict { settings.set(false, forKey: "syncOn") }
+        showIcon(status)
+    }
+
+    private func showIcon(_ status: SyncStatus) {
+        let needsAttention = status.problem == .conflict || status.problem == .restoreFailed
+        let name = needsAttention ? "exclamationmark.triangle" : status.syncOn ? "sun.max.fill" : "sun.max"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "nits-sync")
+        image?.isTemplate = true
+        statusItem.button?.image = image
+    }
+
+    // MARK: System events
+
+    private func watchSystem() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [worker] _ in
+                worker?.perform { $0.willSleep() }
+            }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [worker] _ in
+                worker?.perform { $0.didWake() }
+            }
+        }
+        // NSApplication's screen notification also fires whenever HDR comes and goes, so use this one.
+        CGDisplayRegisterReconfigurationCallback({ _, flags, context in
+            guard let context, !flags.isDisjoint(with: [.addFlag, .removeFlag, .enabledFlag, .disabledFlag]) else { return }
+            Unmanaged<Worker>.fromOpaque(context).takeUnretainedValue().displaysChanged()
+        }, Unmanaged.passUnretained(worker).toOpaque())
+    }
+}
