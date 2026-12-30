@@ -38,8 +38,16 @@ private final class World {
     var nits: Double? = 200
     var slider: Double? = 0.5
     var otherScreen = false
+    var settings: [String: MonitorSettings] = [:]
     var displays: [Monitor] = []
     var searches = 0
+    func choose(_ engine: SyncEngine, _ key: String = "A", _ change: (inout MonitorSettings) -> Void) {
+        var new = settings[key] ?? MonitorSettings()
+        change(&new)
+        settings[key] = new
+        engine.setSettings(new, for: key)
+    }
+
     lazy var dell = Monitor(self, id: "A", name: "DELL U2723QX", value: 93)
 
     init() { displays = [dell] }
@@ -52,6 +60,7 @@ private final class World {
                 return writesAllowed ? self.displays : self.displays.map { NoWriteDisplay($0) }
             },
             hasOtherScreen: { self.otherScreen },
+            loadSettings: { key, _ in self.settings[key] ?? MonitorSettings() },
             now: { self.time })
     }
 
@@ -95,7 +104,7 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(engine.status.currentPercent, 93)
         XCTAssertEqual(engine.status.targetPercent, 50)
         XCTAssertEqual(engine.status.currentNits!, 372, accuracy: 1e-9)
-        engine.setCalibration(Calibration(bright: -20))
+        world.choose(engine) { $0.nits = Calibration(bright: -20) }
         world.run(engine, for: 1)
         XCTAssertEqual(engine.status.currentNits!, 465, accuracy: 1e-9)
         XCTAssertEqual(dell.values, [])
@@ -156,7 +165,7 @@ final class SyncEngineTests: XCTestCase {
 
     func testCalibrationTakesEffectAtOnce() {
         let engine = synced()
-        engine.setCalibration(Calibration(bright: -20))
+        world.choose(engine) { $0.nits = Calibration(bright: -20) }
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 40)
     }
@@ -288,7 +297,7 @@ final class SyncEngineTests: XCTestCase {
 
     func testPercentModeFollowsTheSliderNotTheNits() {
         let engine = world.engine()
-        engine.setMatchMode(.percent)
+        world.choose(engine) { $0.mode = .percent }
         world.slider = 0.62
         engine.setSync(true)
         world.run(engine, for: 3)
@@ -304,7 +313,7 @@ final class SyncEngineTests: XCTestCase {
     func testPercentModeKeepsTheMonitorsOwnMaximum() {
         dell.max = 255
         let engine = world.engine()
-        engine.setMatchMode(.percent)
+        world.choose(engine) { $0.mode = .percent }
         engine.setSync(true)
         world.run(engine, for: 3)
         XCTAssertEqual(dell.value, 128)
@@ -313,14 +322,14 @@ final class SyncEngineTests: XCTestCase {
 
     func testEachModeHasItsOwnCalibration() {
         let engine = synced()
-        engine.setCalibration(Calibration(bright: -20))
-        engine.setPercentCalibration(Calibration(dark: 10))
+        world.choose(engine) { $0.nits = Calibration(bright: -20) }
+        world.choose(engine) { $0.percent = Calibration(dark: 10) }
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 40)
-        engine.setMatchMode(.percent)
+        world.choose(engine) { $0.mode = .percent }
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 55)
-        engine.setMatchMode(.nits)
+        world.choose(engine) { $0.mode = .nits }
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 40)
         XCTAssertNil(engine.status.problem)
@@ -350,7 +359,7 @@ final class SyncEngineTests: XCTestCase {
 
     func testTheConflictStopWorksInPercentMode() {
         let engine = world.engine()
-        engine.setMatchMode(.percent)
+        world.choose(engine) { $0.mode = .percent }
         engine.setSync(true)
         world.run(engine, for: 3)
         world.run(engine, for: 60, each: { self.dell.value = 77 })

@@ -24,22 +24,39 @@ struct SettingsView: View {
                 }
             }
             Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Picker(tr("Match"), selection: Binding(get: { model.matchMode }, set: { model.matchMode = $0 })) {
-                    Text(tr("Brightness (nits)")).tag(MatchMode.nits)
-                    Text(tr("Percentage")).tag(MatchMode.percent)
-                }
-                .fixedSize()
-                if let note = model.matchNote {
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Divider()
-            calibration
+            displays
         }
         .padding(20)
         .frame(width: 360, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var displays: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("Displays")).font(.headline)
+            if let name = model.status.displayName, model.status.settingsKey != nil {
+                Text(name)
+                match
+                calibration
+            } else {
+                Text(tr("No external display is connected.")).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var match: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(tr("Match"), selection: Binding(
+                get: { model.monitorSettings.mode }, set: { model.monitorSettings.mode = $0 })
+            ) {
+                Text(tr("Brightness (nits)")).tag(MatchMode.nits)
+                Text(tr("Percentage")).tag(MatchMode.percent)
+            }
+            .fixedSize()
+            if let note = model.matchNote {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var calibration: some View {

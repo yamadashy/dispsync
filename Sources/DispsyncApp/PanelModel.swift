@@ -5,10 +5,8 @@ import ServiceManagement
 /// What the panel shows and what its controls do.
 final class PanelModel: ObservableObject {
     @Published var status = SyncStatus()
-    @Published var calibration = Calibration() { didSet { calibrationChanged(calibration) } }
-    @Published var percentCalibration = Calibration() { didSet { percentCalibrationChanged(percentCalibration) } }
-    /// The saved choice. `status.mode` is the mode in use.
-    @Published var matchMode = MatchMode.nits { didSet { matchModeChanged(matchMode) } }
+    /// Settings changed here. They count over the status, which may still be on its way.
+    @Published private(set) var edited: [String: MonitorSettings] = [:]
     @Published var opensAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var loginFailed = false
@@ -19,9 +17,7 @@ final class PanelModel: ObservableObject {
         defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "dispsync")
 
     var syncChanged: (Bool) -> Void = { _ in }
-    var calibrationChanged: (Calibration) -> Void = { _ in }
-    var percentCalibrationChanged: (Calibration) -> Void = { _ in }
-    var matchModeChanged: (MatchMode) -> Void = { _ in }
+    var settingsChanged: (String, MonitorSettings) -> Void = { _, _ in }
     var openSettings: () -> Void = {}
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -76,15 +72,27 @@ final class PanelModel: ObservableObject {
         }
     }
 
+    /// The connected monitor's settings.
+    var monitorSettings: MonitorSettings {
+        get { status.settingsKey.flatMap { edited[$0] } ?? status.settings }
+        set {
+            guard let key = status.settingsKey else { return }
+            edited[key] = newValue
+            settingsChanged(key, newValue)
+        }
+    }
+
+    private var usesPercent: Bool { status.maxNitsUnknown || monitorSettings.mode == .percent }
+
     /// Match by Eye has its own values for each mode; this is the one in use.
     var activeCalibration: Calibration {
-        get { status.mode == .percent ? percentCalibration : calibration }
-        set { if status.mode == .percent { percentCalibration = newValue } else { calibration = newValue } }
+        get { usesPercent ? monitorSettings.percent : monitorSettings.nits }
+        set { if usesPercent { monitorSettings.percent = newValue } else { monitorSettings.nits = newValue } }
     }
 
     /// Why the saved choice is not the mode in use.
     var matchNote: String? {
-        guard matchMode == .nits, status.maxNitsUnknown, let name = status.displayName else { return nil }
+        guard monitorSettings.mode == .nits, status.maxNitsUnknown, let name = status.displayName else { return nil }
         return tr("Using percentage: \(name)’s maximum nits is unknown.")
     }
 

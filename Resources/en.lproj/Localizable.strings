@@ -13,6 +13,8 @@
 "Settings" = "Settings";
 "Language" = "Language";
 "System Default" = "System Default";
+"Displays" = "Displays";
+"No external display is connected." = "No external display is connected.";
 "Match" = "Match";
 "Brightness (nits)" = "Brightness (nits)";
 "Percentage" = "Percentage";

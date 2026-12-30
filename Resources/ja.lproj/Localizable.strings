@@ -13,6 +13,8 @@
 "Settings" = "設定";
 "Language" = "言語";
 "System Default" = "システムに合わせる";
+"Displays" = "ディスプレイ";
+"No external display is connected." = "外部ディスプレイは接続されていません。";
 "Match" = "合わせ方";
 "Brightness (nits)" = "明るさ（nits）";
 "Percentage" = "割合（%）";

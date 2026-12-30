@@ -27,6 +27,9 @@ public struct SyncStatus: Equatable {
     /// The built-in display's slider, only in percent mode.
     public var builtInPercent: Int?
     public var displayName: String?
+    public var settingsKey: String?
+    /// The settings of that monitor.
+    public var settings = MonitorSettings()
     public var currentPercent: Int?
     /// An estimate of what the monitor shows, from its rated maximum and the calibration.
     public var currentNits: Double?
@@ -41,6 +44,7 @@ public struct NoWriteDisplay: AdjustableDisplay {
     public init(_ real: AdjustableDisplay) { self.real = real }
     public var id: String { real.id }
     public var name: String { real.name }
+    public var settingsKey: String { real.settingsKey }
     public var isConnected: Bool { real.isConnected }
     public func readBrightness() throws -> (current: UInt16, max: UInt16) { try real.readBrightness() }
     public func sendBrightness(_ value: UInt16) throws { throw Failure("no-write mode: \(value) was not sent") }
@@ -75,6 +79,7 @@ public final class SyncEngine {
         let maxNits: Double?
         /// What it should be showing: the last value read or written.
         var value: UInt16
+        var settings: MonitorSettings
         var isConfirmed = true
         /// The last value it was seen to show, and everything written since then.
         /// It may still report one of these because it has not caught up.
@@ -98,14 +103,12 @@ public final class SyncEngine {
     private let readSlider: () -> Double?
     private let findDisplays: () throws -> [AdjustableDisplay]
     private let hasOtherScreen: () -> Bool
+    private let loadSettings: (String, Bool) -> MonitorSettings
     private let now: () -> TimeInterval
 
-    private var chosenMode = MatchMode.nits
-    private var calibration = Calibration()
-    private var percentCalibration = Calibration()
     private var slider: Double?
     /// The monitor that was found but did not answer.
-    private var silentName: String?
+    private var silent: (name: String, key: String, settings: MonitorSettings)?
     private var panelOpen = false
     private var asleep = false
     private var monitor: Monitor?
@@ -116,12 +119,14 @@ public final class SyncEngine {
 
     /// `readNits` and `readSlider` return nil when the built-in display is off or gone.
     /// `readSlider` gives the system's brightness slider, 0-1. `hasOtherScreen` tells whether
-    /// any screen besides the built-in one is there, with or without DDC/CI.
+    /// any screen besides the built-in one is there, with or without DDC/CI. `loadSettings` gets
+    /// a monitor's settings key and whether its model is known.
     public init(
         writesAllowed: Bool,
         readNits: @escaping () -> Double?, readSlider: @escaping () -> Double? = { nil },
         findDisplays: @escaping () throws -> [AdjustableDisplay],
         hasOtherScreen: @escaping () -> Bool = { false },
+        loadSettings: @escaping (String, Bool) -> MonitorSettings = { _, _ in MonitorSettings() },
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.writesAllowed = writesAllowed
@@ -129,6 +134,7 @@ public final class SyncEngine {
         self.readSlider = readSlider
         self.findDisplays = findDisplays
         self.hasOtherScreen = hasOtherScreen
+        self.loadSettings = loadSettings
         self.now = now
     }
 
@@ -141,12 +147,11 @@ public final class SyncEngine {
         lookAgain()
     }
 
-    public func setMatchMode(_ new: MatchMode) { chosenMode = new }
-
-    /// The calibration of nits mode.
-    public func setCalibration(_ new: Calibration) { calibration = new }
-
-    public func setPercentCalibration(_ new: Calibration) { percentCalibration = new }
+    /// The settings of the monitor with this key have changed.
+    public func setSettings(_ new: MonitorSettings, for key: String) {
+        if monitor?.display.settingsKey == key { monitor?.settings = new }
+        if silent?.key == key { silent?.settings = new }
+    }
 
     /// Whether the panel or the settings window is on screen.
     public func setPanelOpen(_ open: Bool) {
@@ -205,7 +210,7 @@ public final class SyncEngine {
     private func attach() {
         guard now() >= retryAt else { return }
         retryAt = now() + Timing.lookForDisplay
-        silentName = nil
+        silent = nil
         guard let displays = try? findDisplays(), !displays.isEmpty else {
             return fail(hasOtherScreen() ? .unsupported : .notConnected)
         }
@@ -216,16 +221,19 @@ public final class SyncEngine {
         }
         for display in ordered {
             guard let (current, max) = try? display.readBrightness() else { continue }
+            let maxNits = knownMaxNits(ofDisplayNamed: display.name)
             monitor = Monitor(
-                display: display, max: max, maxNits: knownMaxNits(ofDisplayNamed: display.name),
-                value: current, seen: current, lastCheck: now())
+                display: display, max: max, maxNits: maxNits, value: current,
+                settings: loadSettings(display.settingsKey, maxNits != nil), seen: current, lastCheck: now())
             switch status.problem {
             case .notConnected, .unsupported, .noAnswer: status.problem = nil
             default: break
             }
             return
         }
-        silentName = ordered[0].name
+        let first = ordered[0]
+        silent = (first.name, first.settingsKey,
+                  loadSettings(first.settingsKey, knownMaxNits(ofDisplayNamed: first.name) != nil))
         lose(.noAnswer)
     }
 
@@ -252,7 +260,7 @@ public final class SyncEngine {
 
     private var mode: MatchMode {
         if let monitor, monitor.maxNits == nil { return .percent }
-        return chosenMode
+        return monitor?.settings.mode ?? .nits
     }
 
     private func target() -> UInt16? {
@@ -260,11 +268,11 @@ public final class SyncEngine {
         switch mode {
         case .nits:
             guard let maxNits = monitor.maxNits else { return nil }
-            return Mapping(ratedMaxNits: maxNits, calibration: calibration)?
+            return Mapping(ratedMaxNits: maxNits, calibration: monitor.settings.nits)?
                 .vcpValue(forNits: nits, monitorMax: monitor.max)
         case .percent:
             guard let slider else { return nil }
-            return Mapping(percentWith: percentCalibration)?
+            return Mapping(percentWith: monitor.settings.percent)?
                 .vcpValue(forNits: slider * 100, monitorMax: monitor.max)
         }
     }
@@ -371,11 +379,14 @@ public final class SyncEngine {
         status.mode = mode
         status.maxNitsUnknown = monitor.map { $0.maxNits == nil } ?? false
         status.builtInPercent = mode == .percent && status.nits != nil ? slider.map { Int(($0 * 100).rounded()) } : nil
-        status.displayName = monitor?.display.name ?? (status.problem == .noAnswer ? silentName : nil)
+        let unanswered = status.problem == .noAnswer ? silent : nil
+        status.displayName = monitor?.display.name ?? unanswered?.name
+        status.settingsKey = monitor?.display.settingsKey ?? unanswered?.key
+        status.settings = monitor?.settings ?? unanswered?.settings ?? MonitorSettings()
         status.currentPercent = percent(monitor?.value)
         status.currentNits = monitor.flatMap { monitor in
             guard mode == .nits, let maxNits = monitor.maxNits else { return nil }
-            return Mapping(ratedMaxNits: maxNits, calibration: calibration)?
+            return Mapping(ratedMaxNits: maxNits, calibration: monitor.settings.nits)?
                 .nits(forPercent: Double(monitor.value) / Double(monitor.max) * 100)
         }
         status.targetPercent = percent(target())

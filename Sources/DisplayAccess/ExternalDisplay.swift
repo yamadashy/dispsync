@@ -11,6 +11,7 @@ public struct ExternalDisplay: AdjustableDisplay {
     /// EDID UUID and serial number, so two monitors of the same model differ.
     public let id: String
     public let name: String
+    public let settingsKey: String
     private let framebuffer: RegistryEntry
     private let service: CFTypeRef
     private let readI2C: Transfer
@@ -35,7 +36,9 @@ public struct ExternalDisplay: AdjustableDisplay {
                   let port = port(in: proxy.path), let display = found[port],
                   let service = create(kCFAllocatorDefault, proxy.id)?.takeRetainedValue()
             else { return nil }
-            return ExternalDisplay(id: display.id, name: display.name, framebuffer: display.framebuffer, service: service, readI2C: read, writeI2C: write)
+            return ExternalDisplay(
+                id: display.id, name: display.name, settingsKey: settingsKey(of: display.framebuffer, name: display.name),
+                framebuffer: display.framebuffer, service: service, readI2C: read, writeI2C: write)
         }
     }
 
@@ -45,6 +48,16 @@ public struct ExternalDisplay: AdjustableDisplay {
               let name = product["ProductName"] as? String else { return nil }
         let parts = [framebuffer["EDID UUID"], product["AlphanumericSerialNumber"], product["SerialNumber"]]
         return (([name] + parts.compactMap { $0.map { "\($0)" } }).joined(separator: "/"), name)
+    }
+
+    private static func settingsKey(of framebuffer: RegistryEntry, name: String) -> String {
+        let attributes = framebuffer["DisplayAttributes"] as? [String: Any]
+        let product = attributes?["ProductAttributes"] as? [String: Any]
+        // The model's name rather than its product code, which may differ between a monitor's inputs.
+        return monitorKey(
+            vendor: product?["ManufacturerID"] as? String ?? "", model: name,
+            serialText: product?["AlphanumericSerialNumber"] as? String,
+            serialNumber: (product?["SerialNumber"] as? NSNumber)?.intValue)
     }
 
     /// Whether this very monitor is still on the port it was found on.

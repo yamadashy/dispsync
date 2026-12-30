@@ -46,10 +46,10 @@ func renderPanel(into folder: URL) throws {
     for (name, status) in states {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "notes")
-            if status.syncOn { model.calibration = Calibration(bright: 0, dark: -6) }
             var status = status
+            if status.syncOn { status.settings.nits = Calibration(bright: 0, dark: -6) }
             status.currentNits = status.currentPercent.flatMap {
-                Mapping(ratedMaxNits: 400, calibration: model.calibration)?.nits(forPercent: Double($0))
+                Mapping(ratedMaxNits: 400, calibration: status.settings.nits)?.nits(forPercent: Double($0))
             }
             model.status = status
             let view = NSHostingView(rootView: PanelView(model: model)
@@ -67,7 +67,9 @@ func renderPanel(into folder: URL) throws {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "settings-notes")
             model.loginNeedsApproval = name == "settings-notes"
-            model.calibration = Calibration(bright: 0, dark: -6)
+            model.status = status {
+                ($0.settingsKey, $0.settings.nits) = ("sample", Calibration(bright: 0, dark: -6))
+            }
             let content = NSHostingView(rootView: SettingsView(model: model).environment(\.controlActiveState, .key))
             let window = KeyLookingWindow(
                 contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .closable],

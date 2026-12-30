@@ -32,32 +32,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
 
-        worker = Worker(writesAllowed: !noWrite) { [weak self] in self?.show($0) }
-        model.calibration = Calibration(
-            bright: settings.double(forKey: "calibrationBright"), dark: settings.double(forKey: "calibrationDark"))
-        model.calibrationChanged = { [weak self] in self?.setCalibration($0) }
-        model.percentCalibration = Calibration(
-            bright: settings.double(forKey: "percentCalibrationBright"),
-            dark: settings.double(forKey: "percentCalibrationDark"))
-        model.percentCalibrationChanged = { [weak self] in self?.setPercentCalibration($0) }
-        model.matchMode = settings.string(forKey: "matchMode").flatMap(MatchMode.init(rawValue:)) ?? .nits
-        model.matchModeChanged = { [weak self] in self?.setMatchMode($0) }
+        let store = MonitorSettingsStore(defaults: settings)
+        worker = Worker(writesAllowed: !noWrite, store: store) { [weak self] in self?.show($0) }
+        model.settingsChanged = { [worker] key, new in
+            store.save(new, for: key)
+            worker?.perform { $0.setSettings(new, for: key) }
+        }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
         NSApp.mainMenu = Self.menu()
 
-        let calibration = model.calibration
-        let percentCalibration = model.percentCalibration
-        let matchMode = model.matchMode
-        let syncOn = settings.bool(forKey: "syncOn")
-        worker.perform {
-            $0.setCalibration(calibration)
-            $0.setPercentCalibration(percentCalibration)
-            $0.setMatchMode(matchMode)
-            if syncOn { $0.setSync(true) }
-        }
+        if settings.bool(forKey: "syncOn") { worker.perform { $0.setSync(true) } }
         watchSystem()
         if opensPanel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.openPanel() } }
     }
@@ -145,23 +132,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.status.syncOn = on
         settings.set(on, forKey: "syncOn")
         worker.perform { $0.setSync(on) }
-    }
-
-    private func setCalibration(_ calibration: Calibration) {
-        settings.set(calibration.bright, forKey: "calibrationBright")
-        settings.set(calibration.dark, forKey: "calibrationDark")
-        worker.perform { $0.setCalibration(calibration) }
-    }
-
-    private func setPercentCalibration(_ calibration: Calibration) {
-        settings.set(calibration.bright, forKey: "percentCalibrationBright")
-        settings.set(calibration.dark, forKey: "percentCalibrationDark")
-        worker.perform { $0.setPercentCalibration(calibration) }
-    }
-
-    private func setMatchMode(_ mode: MatchMode) {
-        settings.set(mode.rawValue, forKey: "matchMode")
-        worker.perform { $0.setMatchMode(mode) }
     }
 
     private func show(_ status: SyncStatus) {

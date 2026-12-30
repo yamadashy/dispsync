@@ -14,7 +14,7 @@ final class Worker {
     private var activity: NSObjectProtocol?
 
     /// `onStatus` is called on the main queue.
-    init(writesAllowed: Bool, onStatus: @escaping (SyncStatus) -> Void) {
+    init(writesAllowed: Bool, store: MonitorSettingsStore, onStatus: @escaping (SyncStatus) -> Void) {
         self.onStatus = onStatus
         engine = SyncEngine(
             writesAllowed: writesAllowed,
@@ -29,7 +29,8 @@ final class Worker {
                 var count: UInt32 = 0
                 CGGetOnlineDisplayList(16, &ids, &count)
                 return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
-            })
+            },
+            loadSettings: store.load)
     }
 
     func perform(_ action: @escaping (SyncEngine) -> Void) {
