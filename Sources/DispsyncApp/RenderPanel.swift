@@ -21,10 +21,13 @@ func renderPanel(into folder: URL) throws {
         }),
         ("conflict", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 52, .conflict) }),
     ]
-    for (name, status) in states {
+    // Each state with the details closed, and one with them open.
+    let pictures = states.map { ($0.0, $0.1, false) } + [("details-open", states[1].1, true)]
+    for (name, status, showsDetails) in pictures {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: false)
             model.status = status
+            model.showsDetails = showsDetails
             if status.syncOn { model.calibration = Calibration(bright: 0, dark: -6) }
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))

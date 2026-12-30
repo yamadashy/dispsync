@@ -6,6 +6,7 @@ import ServiceManagement
 final class PanelModel: ObservableObject {
     @Published var status = SyncStatus()
     @Published var calibration = Calibration() { didSet { calibrationChanged(calibration) } }
+    @Published var showsDetails = false
     @Published var opensAtLogin = false
     @Published var loginNote: String?
     let noWrite: Bool

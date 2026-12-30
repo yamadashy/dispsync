@@ -3,8 +3,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 swift build -c release --product DispsyncApp
-app="dist/dispsync.app"
-rm -rf "$app"
+# A copy may be running from dist/dispsync.app, so build beside it and swap by renaming.
+app="dist/staging/dispsync.app"
+rm -rf dist/staging
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/DispsyncApp" "$app/Contents/MacOS/dispsync"
 cp THIRD_PARTY_LICENSES "$app/Contents/Resources/"
@@ -27,4 +28,16 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-echo "built $PWD/$app"
+if [ -e dist/dispsync.app ]; then mv dist/dispsync.app "dist/previous-$(date +%Y%m%d-%H%M%S)-$$"; fi
+mv "$app" dist/dispsync.app
+rmdir dist/staging
+# Delete replaced bundles, except one that a copy still runs from.
+for old in dist/previous-*; do
+    [ -e "$old" ] || continue
+    if /usr/sbin/lsof -t "$old/Contents/MacOS/dispsync" >/dev/null 2>&1; then
+        echo "kept $PWD/$old: a copy is still running from it"
+    else
+        rm -rf "$old"
+    fi
+done
+echo "built $PWD/dist/dispsync.app"

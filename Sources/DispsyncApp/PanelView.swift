@@ -14,13 +14,15 @@ struct PanelView: View {
             }
             .toggleStyle(.switch)
             Divider()
-            calibration
+            details
             Divider()
             footer
         }
         .padding(16)
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
+        // Keeps the top still while the popover catches up with a new height.
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var displays: some View {
@@ -50,6 +52,27 @@ struct PanelView: View {
         }
         .monospacedDigit()
         .lineLimit(1)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                model.showsDetails.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(model.showsDetails ? 90 : 0))
+                        .frame(width: 10)
+                    Text("詳細設定")
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(model.showsDetails ? "開いています" : "閉じています")
+            if model.showsDetails { calibration }
+        }
     }
 
     private var calibration: some View {

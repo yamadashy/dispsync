@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func openPanel() {
         guard !popover.isShown, let button = statusItem.button else { return }
+        model.showsDetails = false
         model.refreshLogin()
         worker.perform { $0.setPanelOpen(true) }
         if !opensPanel { NSApp.activate(ignoringOtherApps: true) }
