@@ -7,7 +7,10 @@ let package = Package(
     targets: [
         // Pure logic only, so it can be tested without a display.
         .target(name: "NitsCore"),
-        .executableTarget(name: "nits-sync", dependencies: ["NitsCore"]),
+        // Reads and writes the real displays.
+        .target(name: "DisplayAccess", dependencies: ["NitsCore"]),
+        .executableTarget(name: "nits-sync", dependencies: ["NitsCore", "DisplayAccess"]),
+        .executableTarget(name: "NitsSyncApp", dependencies: ["NitsCore", "DisplayAccess"]),
         .testTarget(name: "NitsCoreTests", dependencies: ["NitsCore"]),
     ]
 )

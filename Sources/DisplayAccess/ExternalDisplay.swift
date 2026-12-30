@@ -4,32 +4,30 @@ import NitsCore
 
 /// An external display reached over DDC/CI. The I2C calls and timings follow m1ddc
 /// (MIT, see THIRD_PARTY_LICENSES).
-struct ExternalDisplay: AdjustableDisplay {
+public struct ExternalDisplay: AdjustableDisplay {
     private typealias CreateService = @convention(c) (CFAllocator?, io_service_t) -> Unmanaged<CFTypeRef>?
     private typealias Transfer = @convention(c) (CFTypeRef, UInt32, UInt32, UnsafeMutableRawPointer, UInt32) -> IOReturn
 
     /// EDID UUID and serial number, so two monitors of the same model differ.
-    let id: String
-    let name: String
+    public let id: String
+    public let name: String
+    private let framebuffer: RegistryEntry
     private let service: CFTypeRef
     private let readI2C: Transfer
     private let writeI2C: Transfer
 
     /// Pairs each external framebuffer (which knows the name) with its DDC service.
     /// Both registry paths contain the same "dispextN".
-    static func all() throws -> [ExternalDisplay] {
+    public static func all() throws -> [ExternalDisplay] {
         let ioKit = "/System/Library/Frameworks/IOKit.framework/IOKit"
         let create = try privateSymbol("IOAVServiceCreateWithService", in: ioKit, as: CreateService.self)
         let read = try privateSymbol("IOAVServiceReadI2C", in: ioKit, as: Transfer.self)
         let write = try privateSymbol("IOAVServiceWriteI2C", in: ioKit, as: Transfer.self)
 
-        var found: [String: (id: String, name: String)] = [:]
+        var found: [String: (id: String, name: String, framebuffer: RegistryEntry)] = [:]
         for framebuffer in RegistryEntry.all(ofClass: "IOMobileFramebufferShim") {
-            let attributes = framebuffer["DisplayAttributes"] as? [String: Any]
-            let product = attributes?["ProductAttributes"] as? [String: Any]
-            if let port = port(in: framebuffer.path), let name = product?["ProductName"] as? String {
-                let parts = [framebuffer["EDID UUID"], product?["AlphanumericSerialNumber"], product?["SerialNumber"]]
-                found[port] = (([name] + parts.compactMap { $0.map { "\($0)" } }).joined(separator: "/"), name)
+            if let port = port(in: framebuffer.path), let (id, name) = identity(of: framebuffer) {
+                found[port] = (id, name, framebuffer)
             }
         }
         return RegistryEntry.all(ofClass: "DCPAVServiceProxy").compactMap { proxy in
@@ -37,12 +35,23 @@ struct ExternalDisplay: AdjustableDisplay {
                   let port = port(in: proxy.path), let display = found[port],
                   let service = create(kCFAllocatorDefault, proxy.id)?.takeRetainedValue()
             else { return nil }
-            return ExternalDisplay(id: display.id, name: display.name, service: service, readI2C: read, writeI2C: write)
+            return ExternalDisplay(id: display.id, name: display.name, framebuffer: display.framebuffer, service: service, readI2C: read, writeI2C: write)
         }
     }
 
+    private static func identity(of framebuffer: RegistryEntry) -> (id: String, name: String)? {
+        let attributes = framebuffer["DisplayAttributes"] as? [String: Any]
+        guard let product = attributes?["ProductAttributes"] as? [String: Any],
+              let name = product["ProductName"] as? String else { return nil }
+        let parts = [framebuffer["EDID UUID"], product["AlphanumericSerialNumber"], product["SerialNumber"]]
+        return (([name] + parts.compactMap { $0.map { "\($0)" } }).joined(separator: "/"), name)
+    }
+
+    /// Whether this very monitor is still on the port it was found on.
+    public var isConnected: Bool { Self.identity(of: framebuffer)?.id == id }
+
     /// Picks the display whose name contains `query`, or the only one connected.
-    static func find(matching query: String?) throws -> ExternalDisplay {
+    public static func find(matching query: String?) throws -> ExternalDisplay {
         let displays = try all()
         guard !displays.isEmpty else { throw Failure("no external display with a DDC connection was found") }
         let names = displays.map(\.name).joined(separator: ", ")
@@ -59,7 +68,7 @@ struct ExternalDisplay: AdjustableDisplay {
     }
 
     /// Asks the monitor for its brightness. Changes nothing.
-    func readBrightness() throws -> (current: UInt16, max: UInt16) {
+    public func readBrightness() throws -> (current: UInt16, max: UInt16) {
         for _ in 0..<4 {
             var reply = [UInt8](repeating: 0, count: 12)
             if send(DDCPacket.read(DDCPacket.luminance)) {
@@ -78,7 +87,7 @@ struct ExternalDisplay: AdjustableDisplay {
     }
 
     /// CHANGES the monitor's brightness. Call it through BrightnessChanger, which saves the old value first.
-    func sendBrightness(_ value: UInt16) throws {
+    public func sendBrightness(_ value: UInt16) throws {
         guard send(DDCPacket.write(DDCPacket.luminance, value: value)) else {
             throw Failure("\(name) rejected the DDC write")
         }

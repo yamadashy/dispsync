@@ -4,6 +4,7 @@ import XCTest
 private final class FakeDisplay: AdjustableDisplay {
     let id: String
     let name = "FAKE"
+    let isConnected = true
     var value: UInt16
     var writes: [UInt16] = []
     var beforeWrite: () -> Void = {}

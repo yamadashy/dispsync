@@ -13,6 +13,10 @@ public struct SavedBrightnessStore {
     public let file: URL
     public init(file: URL) { self.file = file }
 
+    /// The one file shared by the app and the command-line tool.
+    public static let standard = SavedBrightnessStore(
+        file: URL.applicationSupportDirectory.appending(path: "nits-sync/saved-brightness.json"))
+
     /// nil when nothing is saved. An unreadable file is an error, so it is never mistaken for "nothing saved".
     public func load() throws -> SavedBrightness? {
         do {

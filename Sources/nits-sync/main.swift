@@ -1,3 +1,4 @@
+import DisplayAccess
 import Foundation
 import NitsCore
 
@@ -15,9 +16,6 @@ let usage = """
       --display   part of the external display's name, if more than one is connected
       --max-nits  the monitor's maximum luminance, if it is not a known model
     """
-
-/// Dell's rated typical maximum, in nits.
-let ratedMaxNits = ["U2723QX": 400.0, "U2723QE": 400.0]
 
 struct Options {
     var command = ""
@@ -66,7 +64,7 @@ struct Plan {
         external = try ExternalDisplay.find(matching: options.display)
         (current, max) = try external.readBrightness()
         let name = external.name
-        guard let maxNits = options.maxNits ?? ratedMaxNits.first(where: { name.contains($0.key) })?.value else {
+        guard let maxNits = options.maxNits ?? knownMaxNits(ofDisplayNamed: name) else {
             throw Failure("the maximum luminance of \(name) is not known; pass --max-nits")
         }
         self.maxNits = maxNits
@@ -117,8 +115,7 @@ func watch() throws {
     }
 }
 
-let changer = BrightnessChanger(store: SavedBrightnessStore(
-    file: URL.applicationSupportDirectory.appending(path: "nits-sync/saved-brightness.json")))
+let changer = BrightnessChanger(store: .standard)
 
 func describe(_ saved: SavedBrightness) -> String {
     "\(saved.value) (saved \(saved.savedAt.formatted(date: .abbreviated, time: .shortened)))"

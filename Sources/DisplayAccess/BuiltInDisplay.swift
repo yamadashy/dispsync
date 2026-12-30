@@ -2,22 +2,22 @@ import CoreGraphics
 import Foundation
 import NitsCore
 
-struct BuiltInReading: Equatable {
+public struct BuiltInReading: Equatable {
     /// Backlight level in nits. Rises above SDR white while HDR content is on screen.
-    var backlight: Double
+    public var backlight: Double
     /// How far above SDR white the display can currently go; 1 when no HDR is shown.
-    var headroom: Double
+    public var headroom: Double
     /// DisplayServices' linear brightness, 0-1, as an independent cross-check.
-    var linear: Double
+    public var linear: Double
     /// The two numbers that look like nits but are factory constants. Shown, never used.
-    var registryValue: Double
-    var registryUncal: Double
+    public var registryValue: Double
+    public var registryUncal: Double
 
-    var sdrWhite: Double { backlight / headroom }
+    public var sdrWhite: Double { backlight / headroom }
 }
 
 /// Reads the built-in display. Never writes to it.
-struct BuiltInDisplay {
+public struct BuiltInDisplay {
     private typealias GetLinear = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias GetHeadroom = @convention(c) (CGDirectDisplayID) -> Float
 
@@ -27,9 +27,9 @@ struct BuiltInDisplay {
     private let getLinear: GetLinear
     private let getHeadroom: GetHeadroom
     /// The SDR maximum in nits, from the display's own table; nil if macOS does not publish it.
-    let sdrMax: Double?
+    public let sdrMax: Double?
 
-    init() throws {
+    public init() throws {
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         CGGetOnlineDisplayList(16, &ids, &count)
@@ -58,17 +58,30 @@ struct BuiltInDisplay {
             }
     }
 
-    func read() throws -> BuiltInReading {
+    /// False once the lid is closed or the display is otherwise gone.
+    public var isOnline: Bool { CGDisplayIsOnline(id) != 0 }
+
+    /// Only the luminance of ordinary white in nits, without the values that are just for show.
+    public func readSDRWhite() throws -> Double { try readBacklight() / readHeadroom() }
+
+    private func readBacklight() throws -> Double {
         guard let raw = framebuffer["IOMFBBrightnessLevel"] as? NSNumber else {
             throw Failure("IOMFBBrightnessLevel is missing from the I/O Registry")
         }
+        return raw.doubleValue / 65536  // 16.16 fixed point
+    }
+
+    private func readHeadroom() -> Double { max(Double(getHeadroom(id)), 1) }
+
+    public func read() throws -> BuiltInReading {
+        let backlightNits = try readBacklight()
         var linear: Float = 0
         guard getLinear(id, &linear) == 0 else { throw Failure("could not read the built-in linear brightness") }
         let constants = (backlight?["IODisplayParameters"] as? [String: Any])?["BrightnessMilliNits"] as? [String: Any]
         func nits(_ key: String) -> Double { ((constants?[key] as? NSNumber)?.doubleValue ?? .nan) / 1000 }
         return BuiltInReading(
-            backlight: raw.doubleValue / 65536,  // 16.16 fixed point
-            headroom: max(Double(getHeadroom(id)), 1),
+            backlight: backlightNits,
+            headroom: readHeadroom(),
             linear: Double(linear),
             registryValue: nits("value"),
             registryUncal: nits("uncalMilliNits"))

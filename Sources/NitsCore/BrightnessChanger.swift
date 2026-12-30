@@ -5,6 +5,8 @@ public protocol AdjustableDisplay {
     /// Identifies this very monitor, not just its model.
     var id: String { get }
     var name: String { get }
+    /// Whether this very monitor is still there. Must be quick; checked before every write.
+    var isConnected: Bool { get }
     func readBrightness() throws -> (current: UInt16, max: UInt16)
     /// CHANGES the monitor's brightness. Does not check that it worked.
     func sendBrightness(_ value: UInt16) throws
