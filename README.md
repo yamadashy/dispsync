@@ -17,7 +17,7 @@ Building again does not disturb a running copy: the new bundle takes its place b
 
 <img src="docs/panel/panel-sync-on-en-light.png" width="320" alt="The panel with sync on">
 
-Click the sun icon in the menu bar. Opening the app a second time also shows the panel.
+Click the dispsync icon in the menu bar. Opening the app a second time also shows the panel.
 
 - The monitor's nits (~) are an estimate from its rated 400 nits and your calibration, not a measurement. Minimum means 0%.
 - **Sync Brightness** is off at first. Nothing is written to the monitor until you turn it on. The choice is remembered.

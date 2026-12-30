@@ -104,11 +104,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showIcon(_ status: SyncStatus) {
         let needsAttention = status.problem == .conflict || status.problem == .restoreFailed
-        let name = needsAttention ? "exclamationmark.triangle" : status.syncOn ? "sun.max.fill" : "sun.max"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "dispsync")
+        let image = needsAttention
+            ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "dispsync")
+            : Self.mark
         image?.isTemplate = true
         statusItem.button?.image = image
     }
+
+    /// The app's own mark, the same with sync on or off. A vector image, so it is sharp at any scale.
+    private static let mark: NSImage? = {
+        let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+        image?.size = NSSize(width: 18, height: 18)
+        image?.accessibilityDescription = "dispsync"
+        return image
+    }()
 
     // MARK: System events
 
