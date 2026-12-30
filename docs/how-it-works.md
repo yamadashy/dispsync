@@ -2,7 +2,7 @@
 
 ## The built-in display's nits
 
-Dispsync reads `IOMFBBrightnessLevel` of the built-in display (`disp0`) from the I/O Registry. It is in nits, in 16.16 fixed point. This is the backlight level, which rises while HDR content is on screen although ordinary white stays the same. So dispsync divides it by the current HDR headroom.
+Dispsync reads `IOMFBBrightnessLevel` of the built-in display (`disp0`) from the I/O Registry. It is in nits, in 16.16 fixed point. This is the backlight level, which rises while HDR content is on screen although ordinary white stays the same. So Dispsync divides it by the current HDR headroom.
 
 - `BrightnessMilliNits` in the registry (`value` and `uncalMilliNits`) looks like the answer, but holds factory calibration constants that do not change with the brightness. `status` and `watch` show them for comparison only.
 - Once settled, the level matches the linear brightness from DisplayServices times the top of the display's `backlight-marketing-table`. The two can differ for a moment during fast changes.
