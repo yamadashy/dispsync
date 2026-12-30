@@ -1,0 +1,77 @@
+name: Release
+
+# A version tag makes a draft release, which is published by hand.
+# A manual run only builds the zip and keeps it as a workflow artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Keep in step with test.yml.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Take the version from the tag
+        if: github.event_name == 'push'
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The tag must look like v0.1.0"
+            exit 1
+          fi
+          echo "DISPSYNC_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - name: Zip the app
+        run: |
+          app=dist/dispsync.app
+          test "$(lipo -archs "$app/Contents/MacOS/dispsync")" = arm64
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          zip="dispsync-$version-arm64.zip"
+          mkdir dist/release
+          # ditto keeps the signature and the permissions.
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/release/$zip"
+          (cd dist/release && shasum -a 256 "$zip" > "$zip.sha256")
+          ditto -x -k "dist/release/$zip" dist/unzipped
+          codesign --verify --strict --verbose=2 dist/unzipped/dispsync.app
+          test -x dist/unzipped/dispsync.app/Contents/MacOS/dispsync
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dispsync
+          path: dist/release/
+          if-no-files-found: error
+
+  # Apart from the build, so that only this job can write to the repository.
+  draft:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dispsync
+          path: release
+      - name: Check the zip
+        working-directory: release
+        run: sha256sum --check ./*.sha256
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
