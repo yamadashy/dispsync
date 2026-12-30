@@ -40,3 +40,19 @@ Use `--display NAME` if more than one external display is connected. The Dell U2
 - Another app that controls the monitor's brightness, such as BetterDisplay, can overwrite the value, also after `restore`. If that happens within about a second of the write, the command says so.
 
 DDC/CI code is based on [m1ddc](https://github.com/waydabber/m1ddc); see `THIRD_PARTY_LICENSES`.
+
+## Lyren version (display only)
+
+[lyren/nits.lyr](lyren/nits.lyr) follows the built-in display's brightness and prints the nits and the matching monitor value for a 400-nit monitor. It never writes to a display. Tested with Lyren `9e61f1ba`.
+
+```sh
+cd lyren
+lyr=$(cat PATH_TO_LYREN/.work/boot-path)
+$lyr build --dialect full nits.lyr --out nits
+./nits          # Ctrl-C to stop
+./test.sh $lyr  # canned ioreg output, and reject.lyr must not build
+```
+
+It runs `ioreg` every 0.5 s and prints a line when the level is at least 1 nit away from the last printed one. The build proves that the monitor value is at most 100.
+
+**It does not divide by the HDR headroom**, which this version cannot read, so its values are too high while HDR content is on screen. Use the Swift tool then.
