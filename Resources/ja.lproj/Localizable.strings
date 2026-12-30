@@ -51,7 +51,8 @@
 "Color patches" = "色の候補";
 "Reference color" = "基準の色";
 "Open at Login" = "ログイン時に開く";
-"Quit" = "終了";
+"Settings…" = "設定…";
+"Quit dispsync" = "dispsync を終了";
 "Allow dispsync in System Settings under Login Items." = "システム設定の「ログイン項目」で許可してください。";
 "Couldn’t change the setting." = "設定を変えられませんでした。";
 "The built-in display is off, so the external monitor is left as it is." = "内蔵ディスプレイがオフのため、外部モニターはそのままにしています。";

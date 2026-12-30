@@ -47,7 +47,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
 
 - The panel’s sliders set the built-in display’s brightness, and with sync off each monitor’s own.
 - Turning sync off or quitting leaves the monitors at their current brightness.
-- The gear button opens the settings:
+- **Settings…** (⌘,) opens the settings:
   - **Language**: English or Japanese, or the same as your Mac.
   - **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.
   - **Displays** holds the settings of each connected monitor, remembered when you plug it in again:

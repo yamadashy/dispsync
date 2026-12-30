@@ -30,11 +30,11 @@ func renderPanel(into folder: URL) throws {
         return monitor
     }
     func status(
-        _ monitors: [MonitorStatus], on: Bool = true, nits: Double? = 312, problem: SyncStatus.Problem? = nil
+        _ monitors: [MonitorStatus], on: Bool = true, nits: Double? = 312, percent: Int = 75, problem: SyncStatus.Problem? = nil
     ) -> SyncStatus {
         var status = SyncStatus()
         (status.syncOn, status.nits, status.monitors, status.problem) = (on, nits, monitors, problem)
-        status.builtInPercent = nits == nil ? nil : 75
+        status.builtInPercent = nits == nil ? nil : percent
         return status
     }
     let calibrated = Calibration(bright: 0, dark: -6)
@@ -48,7 +48,7 @@ func renderPanel(into folder: URL) throws {
     let states: [(String, SyncStatus)] = [
         ("sync-off", status([monitor(93)], on: false)),
         ("sync-on", status([synced()])),
-        ("minimum", status([monitor(0, calibration: calibrated)], nits: 4)),
+        ("minimum", status([monitor(0, calibration: calibrated)], nits: 4, percent: 0)),
         ("built-in-off", status([synced()], nits: nil, problem: .builtInOff)),
         ("not-connected", status([], problem: .notConnected)),
         ("unsupported", status([], problem: .unsupported)),

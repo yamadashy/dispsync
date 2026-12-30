@@ -3,41 +3,60 @@ import SwiftUI
 
 struct PanelView: View {
     @ObservedObject var model: PanelModel
+    /// The key of the menu row under the pointer.
+    @State private var hovered: Character?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            displays
-            ForEach(model.messages) { MessageBox(text: $0.text, isWarning: $0.isWarning) }
-            Divider()
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
+                displays
+                ForEach(model.messages) { MessageBox(text: $0.text, isWarning: $0.isWarning) }
+            }
+            .padding(.horizontal, MenuRow.inset)
+            .padding(.bottom, 6)
+            divider
             Toggle(isOn: Binding(get: { model.status.syncOn }, set: { model.syncChanged($0) })) {
-                Text(tr("Sync Brightness")).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: RowIcon.spacing) {
+                    RowIcon(symbol: "arrow.triangle.2.circlepath")
+                    Text(tr("Sync Brightness"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
-            Divider()
-            footer
+            .padding(.horizontal, MenuRow.inset)
+            .padding(.vertical, 4)
+            divider
+            MenuRow(title: tr("Settings…"), symbol: "gearshape", key: ",", hovered: $hovered, action: model.openSettings)
+            divider
+            MenuRow(title: tr("Quit dispsync"), key: "q", hovered: $hovered, action: model.quit)
         }
-        .padding(16)
-        .frame(width: 320)
+        .padding([.horizontal, .bottom], 8)
+        .padding(.top, 14)
+        .frame(width: 280)
         .fixedSize(horizontal: false, vertical: true)
         // Keeps the top still while the popover catches up with a new height.
         .frame(maxHeight: .infinity, alignment: .top)
+        // The panel can close under the pointer, which then never leaves the row.
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in hovered = nil }
     }
+
+    private var divider: some View { Divider().padding(.horizontal, MenuRow.inset) }
 
     private var displays: some View {
         let status = model.status
-        return VStack(spacing: 8) {
-            VStack(spacing: 2) {
-                row(tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
+        return VStack(spacing: 14) {
+            VStack(spacing: 9) {
+                row("laptopcomputer", tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
                 if let percent = model.held[.builtIn] ?? status.builtInPercent.map(Double.init) {
                     slider(.builtIn, tr("Built-in Display"), percent, max: 100)
                 }
             }
             ForEach(status.monitors) { monitor in
-                VStack(spacing: 2) {
+                VStack(spacing: 9) {
                     if let value = value(of: monitor) {
-                        row(monitor.name, value)
+                        row("display", monitor.name, value)
                     } else {
-                        row(monitor.name, tr("No Response"), dim: true)
+                        row("display", monitor.name, tr("No Response"), dim: true)
                     }
                     // With sync on, sync would undo what a monitor's slider does.
                     if !status.syncOn, let current = monitor.value, let max = monitor.maxValue {
@@ -47,7 +66,7 @@ struct PanelView: View {
                 }
             }
             if status.monitors.isEmpty {
-                row(tr("External Monitor"), tr(status.problem == .unsupported ? "Not Supported" : "Not Connected"), dim: true)
+                row("display", tr("External Monitor"), tr(status.problem == .unsupported ? "Not Supported" : "Not Connected"), dim: true)
             }
             if model.noWrite {
                 Text(tr("No-write mode")).font(.caption).foregroundStyle(.secondary)
@@ -82,23 +101,70 @@ struct PanelView: View {
         return current == 0 || nits < 0.5 ? tr("Minimum") : tr("~\(Int(nits.rounded())) nits")
     }
 
-    private func row(_ name: String, _ value: String, dim: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name)
-            Spacer()
+    private func row(_ symbol: String, _ name: String, _ value: String, dim: Bool = false) -> some View {
+        HStack(spacing: RowIcon.spacing) {
+            RowIcon(symbol: symbol)
+            // The end of a long name often tells two monitors apart.
+            Text(name).truncationMode(.middle)
+            Spacer(minLength: 0)
             Text(value).fontWeight(dim ? .regular : .semibold).foregroundStyle(dim ? .secondary : .primary)
+                .layoutPriority(1)
         }
         .monospacedDigit()
         .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The symbol a row starts with. All take the same width, so the texts line up.
+private struct RowIcon: View {
+    static let spacing: CGFloat = 10
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol).symbolRenderingMode(.monochrome).font(.system(size: 15))
+            .frame(width: 20, height: 18).accessibilityHidden(true)
+    }
+}
+
+/// A row that works like a menu item: highlighted under the pointer, with its shortcut on the right.
+private struct MenuRow: View {
+    /// From the edge of the highlight to the content.
+    static let inset: CGFloat = 8
+    let title: String
+    var symbol: String?
+    /// With Command.
+    let key: Character
+    @Binding var hovered: Character?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: RowIcon.spacing) {
+                if let symbol { RowIcon(symbol: symbol) }
+                Text(title)
+                Spacer(minLength: 0)
+                Text(verbatim: "⌘\(key.uppercased())").foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(Style(isHovered: hovered == key))
+        .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+        .accessibilityLabel(title)
+        .onContinuousHover {
+            if case .active = $0 { hovered = key } else if hovered == key { hovered = nil }
+        }
     }
 
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(action: model.openSettings) { Image(systemName: "gearshape") }
-                .accessibilityLabel(tr("Settings"))
-                .help(tr("Settings"))
-            Button(tr("Quit"), action: model.quit)
+    private struct Style: ButtonStyle {
+        let isHovered: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shape = RoundedRectangle(cornerRadius: 8)
+            configuration.label
+                .padding(.horizontal, MenuRow.inset)
+                .padding(.vertical, 6)
+                .background(.primary.opacity(configuration.isPressed ? 0.16 : isHovered ? 0.08 : 0), in: shape)
+                .contentShape([.interaction, .focusEffect], shape)
         }
     }
 }

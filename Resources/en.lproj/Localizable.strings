@@ -51,7 +51,8 @@
 "Color patches" = "Color patches";
 "Reference color" = "Reference color";
 "Open at Login" = "Open at Login";
-"Quit" = "Quit";
+"Settings…" = "Settings…";
+"Quit dispsync" = "Quit dispsync";
 "Allow dispsync in System Settings under Login Items." = "Allow dispsync in System Settings under Login Items.";
 "Couldn’t change the setting." = "Couldn’t change the setting.";
 "The built-in display is off, so the external monitor is left as it is." = "The built-in display is off, so the external monitor is left as it is.";

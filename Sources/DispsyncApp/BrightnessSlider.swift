@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A small slider from 0 to `max` in whole steps. SwiftUI's own cannot tell the arrow keys'
-/// step without drawing a tick mark for each.
+/// A capsule from 0 to `max` in whole steps, like the ones in Control Center. SwiftUI's own slider
+/// cannot tell the arrow keys' step without drawing a tick mark for each.
 struct BrightnessSlider: NSViewRepresentable {
     let value: Double
     let max: Double
@@ -14,7 +14,6 @@ struct BrightnessSlider: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Control {
         let slider = Control()
-        slider.controlSize = .small
         slider.isContinuous = true
         slider.target = slider
         slider.action = #selector(Control.moved)
@@ -33,19 +32,54 @@ struct BrightnessSlider: NSViewRepresentable {
         slider.cell?.setAccessibilityValueDescription(valueText)
     }
 
-    /// The cell is what knows when a drag starts and ends, and what VoiceOver adjusts.
+    /// The cell draws the capsule, and is what VoiceOver adjusts.
     private final class Cell: NSSliderCell {
         private var slider: Control? { controlView as? Control }
 
-        override func startTracking(at startPoint: NSPoint, in controlView: NSView) -> Bool {
-            slider?.isDragging = true
-            return super.startTracking(at: startPoint, in: controlView)
+        override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+            guard let slider else { return }
+            let isDark = controlView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let isHighContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            let bounds = slider.bounds
+            let radius = bounds.height / 2
+
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).addClip()
+            (isHighContrast && !isDark ? NSColor.secondaryLabelColor : .quaternaryLabelColor).setFill()
+            bounds.fill()
+            // Ends in a round cap, so that at 0 there is still a circle around the sun.
+            let fill = NSRect(x: 0, y: 0, width: slider.capRect.maxX, height: bounds.height)
+            let shadow = NSShadow()
+            shadow.shadowColor = .black.withAlphaComponent(0.3)
+            shadow.shadowBlurRadius = 3
+            shadow.set()
+            NSColor(white: isDark && !isHighContrast ? 0.92 : 1, alpha: 1).setFill()
+            NSBezierPath(roundedRect: fill, xRadius: radius, yRadius: radius).fill()
+            NSGraphicsContext.restoreGraphicsState()
+
+            // Without it, a full white capsule would be lost on a light panel.
+            (isHighContrast ? NSColor.labelColor : .separatorColor).setStroke()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+                .stroke()
+
+            // Always on the light fill, so its colour does not depend on the appearance.
+            let colour = NSColor(white: isHighContrast ? 0 : 0.42, alpha: 1)
+            let style = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [colour]))
+            if let sun = NSImage(systemSymbolName: "sun.max", accessibilityDescription: nil)?.withSymbolConfiguration(style) {
+                sun.draw(in: NSRect(
+                    x: radius - sun.size.width / 2, y: radius - sun.size.height / 2,
+                    width: sun.size.width, height: sun.size.height))
+            }
         }
 
-        override func stopTracking(last: NSPoint, current: NSPoint, in controlView: NSView, mouseIsUp: Bool) {
-            super.stopTracking(last: last, current: current, in: controlView, mouseIsUp: mouseIsUp)
-            slider?.isDragging = false
-            slider?.released()
+        override func drawFocusRingMask(withFrame cellFrame: NSRect, in controlView: NSView) {
+            let radius = controlView.bounds.height / 2
+            NSBezierPath(roundedRect: controlView.bounds, xRadius: radius, yRadius: radius).fill()
+        }
+
+        override func focusRingMaskBounds(forFrame cellFrame: NSRect, in controlView: NSView) -> NSRect {
+            controlView.bounds
         }
 
         override func accessibilityPerformIncrement() -> Bool {
@@ -69,7 +103,19 @@ struct BrightnessSlider: NSViewRepresentable {
 
         var changed: (Double) -> Void = { _ in }
         var released: () -> Void = {}
-        fileprivate(set) var isDragging = false
+        private(set) var isDragging = false
+
+        override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 22) }
+        /// The capsule fills the whole view, without the room a standard slider keeps around its bar.
+        override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+        /// The white has to stay white on the panel's material.
+        override var allowsVibrancy: Bool { false }
+
+        /// The round end of the fill, which is what a drag moves.
+        fileprivate var capRect: NSRect {
+            let share = maxValue > minValue ? (doubleValue - minValue) / (maxValue - minValue) : 0
+            return NSRect(x: share * (bounds.width - bounds.height), y: 0, width: bounds.height, height: bounds.height)
+        }
 
         /// One DDC/CI unit, or about 1% for a monitor with a finer scale.
         fileprivate var step: Double { Swift.max(1, (maxValue / 100).rounded()) }
@@ -85,7 +131,29 @@ struct BrightnessSlider: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             window?.makeFirstResponder(self)
-            super.mouseDown(with: event)
+            let start = convert(event.locationInWindow, from: nil).x
+            let cap = capRect
+            // Taken by its end, the fill does not jump. Anywhere else, it goes to the pointer.
+            let grip = cap.minX...cap.maxX ~= start ? start - cap.midX : 0
+            isDragging = true
+            drag(to: start - grip)
+            window?.trackEvents(
+                matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration, mode: .eventTracking
+            ) { event, stop in
+                guard let event else { return }
+                self.drag(to: self.convert(event.locationInWindow, from: nil).x - grip)
+                if event.type == .leftMouseUp { stop.pointee = true }
+            }
+            isDragging = false
+            released()
+        }
+
+        private func drag(to x: Double) {
+            let share = (x - bounds.height / 2) / Swift.max(1, bounds.width - bounds.height)
+            let new = (minValue + Swift.min(Swift.max(share, 0), 1) * (maxValue - minValue)).rounded()
+            guard new != doubleValue else { return }
+            doubleValue = new
+            changed(new)
         }
 
         override func keyDown(with event: NSEvent) {
