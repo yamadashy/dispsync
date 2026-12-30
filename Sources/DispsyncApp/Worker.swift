@@ -15,7 +15,9 @@ final class Worker {
     private let slid = LatestValues<SliderTarget, Double>()
 
     /// `onStatus` is called on the main queue.
-    init(writesAllowed: Bool, store: MonitorSettingsStore, onStatus: @escaping (SyncStatus) -> Void) {
+    init(
+        writesAllowed: Bool, store: MonitorSettingsStore, records: SetupRecordStore, onStatus: @escaping (SyncStatus) -> Void
+    ) {
         self.onStatus = onStatus
         engine = SyncEngine(
             writesAllowed: writesAllowed,
@@ -32,7 +34,8 @@ final class Worker {
                 CGGetOnlineDisplayList(16, &ids, &count)
                 return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
             },
-            loadSettings: store.load)
+            loadSettings: store.load,
+            unrestored: writesAllowed ? records.load() : [], saveUnrestored: writesAllowed ? records.save : { _ in })
     }
 
     func perform(_ action: @escaping (SyncEngine) -> Void) {
@@ -41,6 +44,9 @@ final class Worker {
             tick()
         }
     }
+
+    /// Returns once a guided setup has put everything back. For when the app or the Mac is about to stop.
+    func endSetupAtOnce() { queue.sync { engine.endSetupAtOnce() } }
 
     /// A slider was moved. Values that come in while the queue is busy replace each other.
     func setBrightness(_ value: Double, of target: SliderTarget) {
@@ -54,6 +60,7 @@ final class Worker {
         perform { [builtIn] in
             builtIn.reset()
             $0.displaysChanged()
+            $0.lookBriefly()  // It may be a new monitor.
         }
     }
 
@@ -63,7 +70,7 @@ final class Worker {
         engine.tick()
         let status = engine.status
         DispatchQueue.main.async { [onStatus] in onStatus(status) }
-        keepAwake(status.syncOn)
+        keepAwake(status.syncOn || status.setup != nil)
         guard let delay = engine.nextTick else { return }
         let next = DispatchWorkItem { [weak self] in self?.tick() }
         scheduled = next

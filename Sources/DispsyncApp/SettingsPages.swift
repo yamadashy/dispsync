@@ -37,14 +37,7 @@ struct MonitorPage: View {
         SettingsPageLayout {
             // Only once the app has a guided setup to start.
             if let start = model.startGuidedSetup {
-                SettingsGroup {
-                    SettingsRow(
-                        title: tr("Match Displays"), note: tr("Color and brightness, step by step in about a minute"),
-                        isFirst: true
-                    ) {
-                        Button(tr("Start…")) { start(monitor) }.buttonStyle(.borderedProminent).controlSize(.large)
-                    }
-                }
+                SettingsGroup { GuidedSetupRow(model: model, monitor: monitor, start: start) }
             }
             brightness
             ColorSection(model: model, monitor: monitor)
@@ -88,6 +81,40 @@ struct MonitorPage: View {
             }
         }
     }
+}
+
+/// Starts the guided setup, or says why it cannot run now.
+private struct GuidedSetupRow: View {
+    let model: PanelModel
+    let monitor: MonitorStatus
+    let start: (MonitorStatus) -> Void
+    @State private var problem: WhitePickerProblem?
+
+    var body: some View {
+        let reason = problem?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
+        SettingsRow(
+            title: tr("Match Displays"), note: reason ?? tr("Color and brightness, step by step in about a minute"),
+            isFirst: true
+        ) {
+            Button {
+                check()
+                if problem == nil { start(monitor) }
+            } label: {
+                // Drawn off screen, as for the pictures in docs, it would be black on the blue.
+                Text(tr("Start…")).foregroundStyle(reason == nil ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(reason != nil)
+        }
+        .onAppear(perform: check)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            check()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in check() }
+    }
+
+    private func check() { problem = model.whitePickerProblem(monitor) }
 }
 
 private extension View {

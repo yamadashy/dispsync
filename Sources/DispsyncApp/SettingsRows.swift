@@ -106,6 +106,7 @@ struct CentredSliderRow: View {
     let title: String
     /// What the right end means, if the title names only the left one.
     var end: String?
+    /// The guided setup can find one outside the range. The knob then stays at the end.
     let value: Double
     let range: ClosedRange<Double>
     let set: (Double) -> Void
@@ -118,16 +119,24 @@ struct CentredSliderRow: View {
                 .controlSize(.small)
                 .background { Capsule().fill(.tertiary).frame(width: 2, height: 14) }
                 .accessibilityLabel(end.map { "\(title) – \($0)" } ?? title)
+                .accessibilityValue(number)
             if let end { Text(end).lineLimit(1).fixedSize().frame(width: 44, alignment: .leading) }
-            Text(value == 0 ? "0" : String(format: "%+.0f", value))
-                .monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 30, alignment: .trailing)
+            Text(number)
+                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                .frame(width: 34, alignment: .trailing)
         }
         .settingsRow()
     }
 
+    /// Rounded first, so that a little below 0 is not "-0".
+    private var number: String {
+        let whole = Int(value.rounded())
+        return whole == 0 ? "0" : String(format: "%+d", whole)
+    }
+
     @ViewBuilder private var slider: some View {
-        let position = Binding(get: { value }, set: { set(wholeStepSnappingToZero($0)) })
+        let position = Binding(
+            get: { min(max(value, range.lowerBound), range.upperBound) }, set: { set(wholeStepSnappingToZero($0)) })
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
             // Without a neutral value the track fills from the left end.

@@ -2,7 +2,7 @@ import AppKit
 import NitsCore
 import SwiftUI
 
-/// Draws the panel, the settings window and the white picker with made-up values into PNG files, in the language the app runs in. Touches no display.
+/// Draws the panel, the settings window, the color picker and the guided setup with made-up values into PNG files, in the language the app runs in. Touches no display.
 /// Run it from the built bundle, which holds the translations.
 func renderPanel(into folder: URL) throws {
     guard Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil else {
@@ -77,12 +77,16 @@ func renderPanel(into folder: URL) throws {
             try draw(view, in: window, appearance, to: folder.appending(path: "panel-\(name)-\(language)-\(look).png"))
         }
     }
+    // What the guided setup may find for a monitor much dimmer than expected, outside the sliders.
+    let outside = monitor(77, calibration: Calibration(bright: 63.4, dark: -108.6))
     // The settings window; "notes" has the longest note about the login item.
     let windows: [(String, SyncStatus)] = [
         ("nits", status([synced()])),
         ("percent", status([monitor(75, mode: .percent)])),
         ("auto-percent", status([lg])),
         ("two-displays", status([synced(), lg])),
+        ("lid-closed", status([synced()], nits: nil, problem: .builtInOff)),
+        ("outside", status([outside])),
         ("no-display", status([], problem: .notConnected)),
         ("general", status([synced()])),
         ("notes", status([synced()])),
@@ -93,6 +97,8 @@ func renderPanel(into folder: URL) throws {
             let model = PanelModel(noWrite: name == "notes")
             model.loginNeedsApproval = name == "notes"
             model.status = status
+            model.startGuidedSetup = { _ in }
+            if name == "lid-closed" { model.whitePickerProblem = { _ in .builtInOff } }
             if name == "general" || name == "notes" { model.selection.choose(.general) }
             if name == "about" { model.selection.choose(.about) }
             let content = NSHostingView(rootView: SettingsView(model: model).environment(\.controlActiveState, .key))
@@ -108,6 +114,7 @@ func renderPanel(into folder: URL) throws {
         }
     }
     try renderWhitePicker(into: folder, language)
+    try renderSetup(into: folder, language)
 }
 
 /// The first round on each screen, and the result with the built-in display on the left.
@@ -140,7 +147,7 @@ private func renderWhitePicker(into folder: URL, _ language: String) throws {
     try save(both, "result")
 }
 
-private func draw(
+func draw(
     _ view: NSView, in window: NSWindow, _ appearance: NSAppearance.Name, scale: CGFloat = 2, to file: URL
 ) throws {
     window.appearance = NSAppearance(named: appearance)
@@ -156,7 +163,7 @@ private func draw(
 }
 
 /// Never shown, but its controls draw as in the active window.
-private final class KeyLookingWindow: NSWindow {
+final class KeyLookingWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     @objc(_hasActiveAppearance) var hasActiveAppearance: Bool { true }

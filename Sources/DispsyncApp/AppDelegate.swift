@@ -1,4 +1,5 @@
 import AppKit
+import DisplayAccess
 import NitsCore
 import SwiftUI
 
@@ -14,6 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var whiteTint: WhiteTintKeeper!
     private var settingsWindow: NSWindow?
     private var whitePicker: WhitePickerWindows?
+    private var guidedSetup: SetupWindows?
+    private var offers: SetupOffers!
+    /// The newest from the engine, also while no window shows it.
+    private var latest = SyncStatus()
+    /// Runs while a monitor waits for a better moment to be offered the setup.
+    private var offerTimer: Timer?
 
     init(noWrite: Bool, opensPanel: Bool) {
         self.noWrite = noWrite
@@ -34,8 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
 
+        offers = SetupOffers(defaults: settings)  // before anything saves settings
         let store = MonitorSettingsStore(defaults: settings)
-        worker = Worker(writesAllowed: !noWrite, store: store) { [weak self] in self?.show($0) }
+        worker = Worker(writesAllowed: !noWrite, store: store, records: SetupRecordStore(defaults: settings)) { [weak self] in self?.show($0) }
         whiteTint = WhiteTintKeeper(writesAllowed: !noWrite, store: store)
         model.settingsChanged = { [worker, whiteTint] key, new in
             store.save(new, for: key)
@@ -48,10 +56,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.openSettings = { [weak self] in self?.openSettings() }
         model.whitePickerProblem = { WhitePickerScreens.find(for: $0).problem }
         model.matchWhite = { [weak self] in self?.matchWhite($0) }
+        model.startGuidedSetup = { [weak self] in self?.matchDisplays($0) }
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
         NSApp.mainMenu = Self.menu()
 
         if settings.bool(forKey: "syncOn") { worker.perform { $0.setSync(true) } }
+        worker.perform { $0.lookBriefly() }  // for the first launch
         watchSystem()
         if opensPanel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.openPanel() } }
     }
@@ -100,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func matchWhite(_ monitor: MonitorStatus) {
-        guard whitePicker == nil, case .success(let screens) = WhitePickerScreens.find(for: monitor) else { return }
+        guard whitePicker == nil, guidedSetup == nil, case .success(let screens) = WhitePickerScreens.find(for: monitor) else { return }
         whitePicker = WhitePickerWindows(
             screens: screens, monitorName: monitor.name, start: model.settings(of: monitor).white,
             preview: { [whiteTint] in whiteTint?.preview(on: screens.gamma) ?? .straight }
@@ -111,6 +121,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if isSettingsOpen { settingsWindow?.makeKeyAndOrderFront(nil) }
         }
         whitePicker?.show()
+    }
+
+    // MARK: Guided setup
+
+    private func matchDisplays(_ monitor: MonitorStatus) {
+        if let guidedSetup { return guidedSetup.bringToFront() }
+        guard whitePicker == nil, case .success(let screens) = WhitePickerScreens.find(for: monitor) else { return }
+        offers.settle(monitor.settingsKey)
+        popover.performClose(nil)
+        let key = monitor.settingsKey
+        let windows = SetupWindows(
+            screens: screens, monitor: monitor, settings: model.settings(of: monitor), syncIsOn: latest.syncOn,
+            preview: { [whiteTint] in whiteTint?.preview(on: screens.gamma) ?? .straight },
+            apply: { [worker, whiteTint] demand, tint in
+                worker?.perform { $0.setSetup(demand) }
+                whiteTint?.show(tint, for: key)
+            },
+            finished: { [weak self] in self?.setupEnded($0, monitor) },
+            failed: { [weak self] in self?.openPanel() })  // It says what is wrong with the monitor.
+        guidedSetup = windows
+        windows.show()
+    }
+
+    private func setupEnded(_ end: GuidedSetup.End, _ monitor: MonitorStatus) {
+        guidedSetup = nil
+        switch end {
+        case .use(let result):
+            model.change(monitor) { GuidedSetup.merge(result, of: monitor, into: &$0) }
+            whiteTint.show(nil, for: monitor.settingsKey)  // the saved one is the same now
+            worker.perform { $0.keepSetup() }
+            if !latest.syncOn { setSync(true) }
+        case .later:
+            // Not the next monitor's turn right after a no.
+            latest.monitors.forEach { offers.settle($0.settingsKey) }
+        case .cancelled:
+            break
+        }
+        if isSettingsOpen { settingsWindow?.makeKeyAndOrderFront(nil) }
+    }
+
+    /// Opens the setup by itself for a new monitor, once nothing is in the way.
+    private func offerSetup() {
+        guard guidedSetup == nil, !opensPanel else { return }
+        guard let monitor = offers.next(among: latest.monitors) else {
+            offerTimer?.invalidate()
+            offerTimer = nil
+            return
+        }
+        guard offerTimer == nil else { return }  // It is waiting already.
+        if !openOffered(monitor) {
+            offerTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] timer in
+                guard let self, guidedSetup == nil else { return }
+                guard let monitor = offers.next(among: latest.monitors), !openOffered(monitor) else {
+                    timer.invalidate()
+                    offerTimer = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private func openOffered(_ monitor: MonitorStatus) -> Bool {
+        let isInFullScreen = !NSApp.currentSystemPresentationOptions.isDisjoint(with: [.fullScreen, .hideMenuBar])
+        guard whitePicker == nil, !popover.isShown, !isSettingsOpen, !isInFullScreen, !ScreenUse.hasFullScreenWindow,
+              !ScreenUse.isShared, WhitePickerScreens.find(for: monitor).problem == nil else { return false }
+        matchDisplays(monitor)
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        worker.endSetupAtOnce()
+        guidedSetup?.leave()
     }
 
     func windowWillClose(_ notification: Notification) { settingsHidden() }
@@ -175,6 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func show(_ status: SyncStatus) {
+        latest = status
+        guidedSetup?.receive(status)
+        offerSetup()
         let old = model.status
         // Redraw the hidden panel only for changes that matter outside it.
         guard status != old,
@@ -211,8 +296,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func watchSystem() {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
-            center.addObserver(forName: name, object: nil, queue: .main) { [worker] _ in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self, worker] _ in
                 worker?.perform { $0.willSleep() }
+                // The Mac waits for this, so the displays are back before it sleeps.
+                if self?.guidedSetup != nil { worker?.endSetupAtOnce() }
             }
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {

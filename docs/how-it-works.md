@@ -63,9 +63,32 @@ The table is applied again after wake and after a change of display, resolution 
 - **Colours**: the patches are drawn in the monitor's own colour space, so macOS does not convert them. A tint that is already on stays on: the app reads the table, divides that tint out of what it draws, and writes nothing until **Use This**.
 - It needs the built-in display on and neither screen mirrored. Brightness sync carries on meanwhile, and so do automatic brightness and True Tone.
 
+## Match Displays
+
+**Match Displays** in the settings opens a full-screen window on both screens and goes through the color (the three rounds of the picker above), a bright level and a dark level. Then it shows your own desktop again, with a small bar to compare with before.
+
+**Levels.** The app sets the built-in display itself:
+
+| Monitor | Bright | Dark |
+|---|---|---|
+| Matched in nits | 70% of its maximum (280 nits at 400) | 20% of its maximum (80 nits at 400) |
+| Matched by percentage | 200 nits | 50 nits |
+
+At 70% and 20%, the whole range of **Bright** or **Dark** alone fits between the monitor's 0% and 100%, so it has room both ways. Nearly any monitor reaches 200 nits, and text is still easy to read at 50. A Mac that cannot reach a level is compared at the closest it can.
+
+**Solving for both.** **Bright** and **Dark** are the ends of the line, and each acts on every level between them. So in the dark step the line turns around the bright match, which stays as it was, and both values are worked out from the two matches. They can lie outside the range of the sliders in the settings.
+
+**Holding the level.** Only the slider of the built-in display can be set, and the nits it gives differ between Macs. So the app moves it, measures, and moves it again. Automatic brightness stays on; if it moves the display by more than about 12% for a second, the app slowly moves it back.
+
+**Following.** The monitor follows the built-in display during the setup even with sync off. Other monitors are left as they are until it ends. **Use These Settings** saves and turns sync on.
+
+**Putting back.** Any other way out restores the built-in brightness, the monitor's brightness and its tint; the settings were never changed. That covers Cancel, Esc, sleep, unplugging, mirroring, switching users and quitting. The old values are also saved while the setup runs, so after a crash the next launch puts them back, and an unplugged monitor gets its own when it returns while the app runs. A display that shows something the setup did not write is left alone.
+
+**Opening by itself.** The setup opens once for each new monitor that answers over DDC/CI. To find one, the app reads the monitors for about 10 seconds after launch and after a change of displays. It waits while an app is in full screen or the screen is recorded or shared, as far as macOS tells. It does not open for a monitor with saved settings, nor, after an update, for the monitors first found then.
+
 ## When it reads and writes
 
-The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes or its slider is moved, so nothing is written until you turn sync on or move that monitor's slider. It writes at most about 6 times a second, and reads the monitor back afterwards.
+The app looks at the built-in display 4 to 10 times a second while sync is on, the panel or settings are open or the guided setup runs, once a second while that display is off, and otherwise only for about 10 seconds after launch and after a change of displays. It writes to a monitor only when its target changes or its slider is moved, so nothing is written until you turn sync on, move that monitor's slider or start the guided setup. It writes at most about 6 times a second, and reads the monitor back afterwards.
 
 ## Several monitors
 
@@ -81,7 +104,7 @@ Without a serial number, monitors of the same model share their settings. They a
 
 A calibration saved before there were settings per monitor moves to the first known model connected.
 
-The app does not remember the brightness a monitor had before. Turning sync off or quitting leaves the monitors as they are.
+Apart from the guided setup, the app does not remember the brightness a monitor had before. Turning sync off or quitting leaves the monitors as they are.
 
 ## Other apps
 
@@ -95,8 +118,8 @@ Dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 
 Run these on `dist/Dispsync.app/Contents/MacOS/dispsync`:
 
-- `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. Quit a running copy first.
-- `--render-panel DIR`: draws the panel, the settings window and the color picker with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
+- `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. It has its own settings, so the guided setup opens once there too, except with `--open-panel`. Quit a running copy first.
+- `--render-panel DIR`: draws the panel, the settings window, the color picker and the guided setup with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment
 

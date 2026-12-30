@@ -133,7 +133,7 @@ final class WhitePickerWindows {
 }
 
 /// Covers one screen, above the menu bar, the Dock and other apps' full-screen spaces.
-private final class PickerPanel: NSPanel {
+final class PickerPanel: NSPanel {
     var key: (NSEvent) -> Bool = { _ in false }
 
     private let displayID: CGDirectDisplayID?

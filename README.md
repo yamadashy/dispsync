@@ -39,7 +39,7 @@ cd dispsync
 open dist/Dispsync.app
 ```
 
-Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you turn sync on or move that monitor’s slider.
+The first time a monitor is connected, Dispsync offers to match it to your MacBook in about a minute. Or click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you press **Start**, turn sync on or move that monitor’s slider.
 
 If another app such as BetterDisplay also syncs the brightness, turn that off first.
 
@@ -52,6 +52,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
     - **Language**: English or Japanese, or the same as your Mac.
     - **Open at Login** starts Dispsync with your Mac. Move the app to `/Applications` first.
   - **Displays** has a page for each connected monitor. Its settings are remembered when you plug it in again:
+    - **Match Displays** guides you through color and brightness, full screen. Nothing is saved until you choose **Use These Settings**.
     - **Sync Based On**: by brightness in nits, or by percentage.
     - **Brightness** fine-tunes the match by eye, for bright and dark separately.
     - **Color** adjusts the monitor's color. **Match Color…** finds it for you: click the closest patch, three times. The sliders fine-tune it: warmer or cooler, greener or pinker.

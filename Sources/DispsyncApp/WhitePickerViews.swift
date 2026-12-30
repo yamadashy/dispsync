@@ -21,7 +21,8 @@ class PlainView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-private extension NSColor {
+extension NSColor {
+    /// In a screen's own colour space, so that nothing converts it.
     static func plain(_ red: Double, _ green: Double, _ blue: Double, in space: NSColorSpace) -> NSColor {
         NSColor(colorSpace: space, components: [red, green, blue, 1], count: 4)
     }

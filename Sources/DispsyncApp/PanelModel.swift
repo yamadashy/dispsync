@@ -120,8 +120,12 @@ final class PanelModel: ObservableObject {
 
     /// For a monitor that need not be the one being set up any more.
     func setWhite(_ white: WhiteTint, of monitor: MonitorStatus) {
+        change(monitor) { $0.white = white }
+    }
+
+    func change(_ monitor: MonitorStatus, _ change: (inout MonitorSettings) -> Void) {
         var settings = settings(of: status.monitors.first { $0.id == monitor.id } ?? monitor)
-        settings.white = white
+        change(&settings)
         edited[monitor.settingsKey] = settings
         settingsChanged(monitor.settingsKey, settings)
     }
