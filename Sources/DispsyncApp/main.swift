@@ -3,7 +3,7 @@ import NitsCore
 
 // --no-write           never write to a monitor, save anything or register the login item
 // --open-panel         open the panel at launch
-// --render-panel DIR   draw the panel into PNG files and quit
+// --render-panel DIR   draw the panel and the settings window into PNG files and quit
 let arguments = CommandLine.arguments.dropFirst()
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)

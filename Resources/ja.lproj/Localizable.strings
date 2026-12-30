@@ -8,9 +8,9 @@
 "Not Connected" = "接続されていません";
 "No-write mode" = "書き込みなしモード";
 "Sync Brightness" = "明るさを同期";
-"Advanced" = "詳細設定";
-"Expanded" = "開いています";
-"Collapsed" = "閉じています";
+"Settings" = "設定";
+"Language" = "言語";
+"System Default" = "システムに合わせる";
 "Match by Eye" = "見た目を合わせる";
 "Reset" = "リセット";
 "Bright" = "明るいとき";

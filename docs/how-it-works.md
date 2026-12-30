@@ -20,7 +20,7 @@ The first guess is a straight line: 0 nits is 0%, the rated maximum is 100%. Abo
 
 It is only a guess. A monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. So the nits shown for the monitor are an estimate, marked with `~`, and 0% is shown as **Minimum**.
 
-**Advanced** moves each end of the line by eye: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**.
+**Match by Eye** in the settings moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**.
 
 ## When it reads and writes
 
@@ -45,7 +45,7 @@ dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
 
 - `--no-write`: never writes to a monitor, saves a brightness or registers the login item. Quit a running copy first.
-- `--render-panel DIR`: draws the panel with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
+- `--render-panel DIR`: draws the panel and the settings window with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment
 

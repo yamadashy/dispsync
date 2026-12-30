@@ -43,11 +43,11 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
 
 ## 📊 Usage
 
-- **Advanced** fine-tunes the match by eye, for bright and dark separately.
 - **Restore Original Brightness** stops syncing and puts the monitor back as it was.
-- **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.
-
-The app is in English and Japanese.
+- The gear button opens the settings:
+  - **Language**: English or Japanese, or the same as your Mac.
+  - **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.
+  - **Match by Eye** fine-tunes the match, for bright and dark separately.
 
 There is also a command line tool. See [docs/cli.md](docs/cli.md).
 

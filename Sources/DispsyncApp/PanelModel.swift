@@ -6,22 +6,59 @@ import ServiceManagement
 final class PanelModel: ObservableObject {
     @Published var status = SyncStatus()
     @Published var calibration = Calibration() { didSet { calibrationChanged(calibration) } }
-    @Published var showsDetails = false
     @Published var opensAtLogin = false
-    @Published var loginNote: String?
+    @Published var loginNeedsApproval = false
+    @Published var loginFailed = false
+    @Published private(set) var language = LanguageChoice.system
     let noWrite: Bool
+    /// The app's own domain, also in no-write mode: macOS reads the language from nowhere else.
+    private let languagePreference = LanguagePreference(
+        defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "dispsync")
 
     var syncChanged: (Bool) -> Void = { _ in }
     var calibrationChanged: (Calibration) -> Void = { _ in }
     var restore: () -> Void = {}
+    var openSettings: () -> Void = {}
+    var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
 
-    init(noWrite: Bool) { self.noWrite = noWrite }
+    init(noWrite: Bool) {
+        self.noWrite = noWrite
+        refreshLanguage()
+    }
+
+    /// Reads the choice again, because System Settings can change it too.
+    func refreshLanguage() {
+        // `-AppleLanguages '(ja)'` on the command line wins until another choice is made here.
+        let argument = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["AppleLanguages"]
+        let override = argument as? [String] ?? languagePreference.override
+        let system = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleLanguages"]
+        Localization.use(LanguageChoice.localization(override: override, system: system as? [String] ?? []))
+        let choice = LanguageChoice(override: override)
+        guard choice != language else { return }
+        language = choice
+        languageChanged()
+    }
+
+    func setLanguage(_ choice: LanguageChoice) {
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments["AppleLanguages"] = nil
+        UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        languagePreference.save(choice)
+        refreshLanguage()
+    }
+
+    var loginNote: String? {
+        if loginNeedsApproval { return tr("Allow dispsync in System Settings under Login Items.") }
+        return loginFailed ? tr("Couldn’t change the setting.") : nil
+    }
 
     func refreshLogin() {
         let state = SMAppService.mainApp.status
         opensAtLogin = state == .enabled || state == .requiresApproval
-        loginNote = state == .requiresApproval ? String(localized: "Allow dispsync in System Settings under Login Items.") : nil
+        loginNeedsApproval = state == .requiresApproval
+        loginFailed = false
     }
 
     func setOpensAtLogin(_ on: Bool) {
@@ -31,7 +68,7 @@ final class PanelModel: ObservableObject {
             refreshLogin()
         } catch {
             refreshLogin()
-            if loginNote == nil { loginNote = String(localized: "Couldn’t change the setting.") }
+            loginFailed = true
         }
     }
 
@@ -43,23 +80,23 @@ final class PanelModel: ObservableObject {
         switch status.problem {
         case nil: return nil
         case .builtInOff:
-            return String(localized: "The built-in display is off, so the external monitor is left as it is.")
+            return tr("The built-in display is off, so the external monitor is left as it is.")
         case .notConnected:
-            return status.syncOn ? String(localized: "Sync will resume when you connect the monitor.") : nil
+            return status.syncOn ? tr("Sync will resume when you connect the monitor.") : nil
         case .otherDisplay(let saved):
-            return String(localized: "The saved original brightness belongs to another monitor (\(saved)). No other monitor is changed until you connect that one and click “Restore Original Brightness”.")
+            return tr("The saved original brightness belongs to another monitor (\(saved)). No other monitor is changed until you connect that one and click “Restore Original Brightness”.")
         case .unknownModel(let model):
-            return String(localized: "Can’t sync because the maximum brightness of \(model) is unknown.")
+            return tr("Can’t sync because the maximum brightness of \(model) is unknown.")
         case .noAnswer:
-            return String(localized: "The monitor isn’t responding. Check that DDC/CI is on in the monitor’s menu. Retrying automatically.")
+            return tr("The monitor isn’t responding. Check that DDC/CI is on in the monitor’s menu. Retrying automatically.")
         case .notTaken:
-            return String(localized: "\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
+            return tr("\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
         case .saveFailed:
-            return String(localized: "The original brightness can’t be saved, so \(name) hasn’t been changed. Retrying automatically.")
+            return tr("The original brightness can’t be saved, so \(name) hasn’t been changed. Retrying automatically.")
         case .conflict:
-            return String(localized: "Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
+            return tr("Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
         case .restoreFailed:
-            return String(localized: "Couldn’t restore the original brightness. If brightness sync is on in BetterDisplay, turn it off and try again.")
+            return tr("Couldn’t restore the original brightness. If brightness sync is on in BetterDisplay, turn it off and try again.")
         }
     }
 }

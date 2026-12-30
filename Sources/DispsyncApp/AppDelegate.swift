@@ -2,7 +2,7 @@ import AppKit
 import NitsCore
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private let noWrite: Bool
     private let opensPanel: Bool
     private let model: PanelModel
@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var statusItem: NSStatusItem!
     private var worker: Worker!
+    private var settingsWindow: NSWindow?
 
     init(noWrite: Bool, opensPanel: Bool) {
         self.noWrite = noWrite
@@ -38,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.syncChanged = { [weak self] on in self?.setSync(on) }
         model.restore = { [weak self] in self?.restore() }
         model.quit = { NSApp.terminate(nil) }
+        model.openSettings = { [weak self] in self?.openSettings() }
+        model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
+        NSApp.mainMenu = Self.menu()
 
         let calibration = model.calibration
         let syncOn = settings.bool(forKey: "syncOn")
@@ -63,8 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func openPanel() {
         guard !popover.isShown, let button = statusItem.button else { return }
-        model.showsDetails = false
-        model.refreshLogin()
+        model.refreshLanguage()
         worker.perform { $0.setPanelOpen(true) }
         if !opensPanel { NSApp.activate(ignoringOtherApps: true) }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -73,6 +76,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         worker.perform { $0.setPanelOpen(false) }
+    }
+
+    // MARK: Settings
+
+    private func openSettings() {
+        popover.performClose(nil)
+        model.refreshLanguage()
+        model.refreshLogin()
+        let window = settingsWindow ?? makeSettingsWindow()
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeSettingsWindow() -> NSWindow {
+        let content = NSHostingController(rootView: SettingsView(model: model))
+        content.sizingOptions = .preferredContentSize
+        let window = NSWindow(contentViewController: content)
+        window.styleMask = [.titled, .closable]
+        window.title = tr("Settings")
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = .moveToActiveSpace
+        window.delegate = self
+        window.setContentSize(content.sizeThatFits(in: NSSize(width: 360, height: 1000)))
+        window.center()
+        return window
+    }
+
+    /// The language or the login item may have changed in System Settings meanwhile.
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refreshLanguage()
+        model.refreshLogin()
+    }
+
+    /// Never shown, because the app is only in the menu bar, but it gives windows Command-W.
+    private static func menu() -> NSMenu {
+        let file = NSMenu()
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        main.addItem(NSMenuItem())  // The first menu is the app's own.
+        let item = NSMenuItem()
+        item.submenu = file
+        main.addItem(item)
+        return main
     }
 
     private func setSync(_ on: Bool) {

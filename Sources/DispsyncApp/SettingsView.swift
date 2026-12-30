@@ -1,0 +1,67 @@
+import NitsCore
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: PanelModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Picker(tr("Language"), selection: Binding(get: { model.language }, set: { model.setLanguage($0) })) {
+                Text(tr("System Default")).tag(LanguageChoice.system)
+                // Each language is named in itself.
+                Text(verbatim: "English").tag(LanguageChoice.english)
+                Text(verbatim: "日本語").tag(LanguageChoice.japanese)
+            }
+            .fixedSize()
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(tr("Open at Login"), isOn: Binding(
+                    get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
+                    .toggleStyle(.checkbox)
+                    .disabled(model.noWrite)
+                if let note = model.loginNote {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            calibration
+        }
+        .padding(20)
+        .frame(width: 360, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var calibration: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(tr("Match by Eye"))
+                Spacer()
+                Button(tr("Reset")) { model.calibration = Calibration() }
+                    .controlSize(.small)
+                    .disabled(model.calibration == Calibration())
+            }
+            slider(tr("Bright"), model.calibration.bright, Calibration.brightRange) {
+                model.calibration = Calibration(bright: $0, dark: model.calibration.dark)
+            }
+            slider(tr("Dark"), model.calibration.dark, Calibration.darkRange) {
+                model.calibration = Calibration(bright: model.calibration.bright, dark: $0)
+            }
+            Text(tr("Drag right to make the external monitor brighter."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func slider(
+        _ label: String, _ value: Double, _ range: ClosedRange<Double>, set: @escaping (Double) -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.callout).frame(width: 68, alignment: .leading)
+            Slider(value: Binding(get: { value }, set: { set($0.rounded()) }), in: range)
+                .controlSize(.small)
+                .accessibilityLabel(label)
+            Text(value == 0 ? "0" : String(format: "%+.0f", value))
+                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .trailing)
+        }
+    }
+}
