@@ -26,10 +26,17 @@ final class MonitorSettingsTests: XCTestCase {
 
     func testSettingsAreKeptPerMonitorAndSurviveAnotherStore() {
         let settings = MonitorSettings(
-            mode: .percent, nits: Calibration(bright: 3, dark: -4), percent: Calibration(bright: -5, dark: 6))
+            mode: .percent, nits: Calibration(bright: 3, dark: -4), percent: Calibration(bright: -5, dark: 6),
+            white: WhiteTint(cool: -7, pink: 3))
         store.save(settings, for: "a")
         XCTAssertEqual(MonitorSettingsStore(defaults: defaults).load("a", knownModel: true), settings)
         XCTAssertEqual(store.load("b", knownModel: false), MonitorSettings())
+    }
+
+    func testSettingsSavedBeforeTheWhiteTintReadAsZero() {
+        defaults.set(["mode": "percent", "bright": 3.0], forKey: "monitor.a")
+        XCTAssertEqual(
+            store.load("a", knownModel: true), MonitorSettings(mode: .percent, nits: Calibration(bright: 3)))
     }
 
     func testTheOldCalibrationMovesOnceToTheFirstKnownModel() {

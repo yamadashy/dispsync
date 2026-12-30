@@ -7,9 +7,14 @@ public struct MonitorSettings: Equatable {
     /// Match by Eye has its own values for each mode.
     public var nits: Calibration
     public var percent: Calibration
+    /// Part of Match by Eye too, but the same for both modes.
+    public var white: WhiteTint
 
-    public init(mode: MatchMode = .nits, nits: Calibration = Calibration(), percent: Calibration = Calibration()) {
-        (self.mode, self.nits, self.percent) = (mode, nits, percent)
+    public init(
+        mode: MatchMode = .nits, nits: Calibration = Calibration(), percent: Calibration = Calibration(),
+        white: WhiteTint = WhiteTint()
+    ) {
+        (self.mode, self.nits, self.percent, self.white) = (mode, nits, percent, white)
     }
 }
 
@@ -37,7 +42,8 @@ public struct MonitorSettingsStore {
             }
             return MonitorSettings(
                 mode: (saved["mode"] as? String).flatMap(MatchMode.init(rawValue:)) ?? .nits,
-                nits: calibration("bright", "dark"), percent: calibration("percentBright", "percentDark"))
+                nits: calibration("bright", "dark"), percent: calibration("percentBright", "percentDark"),
+                white: WhiteTint(cool: saved["whiteCool"] as? Double ?? 0, pink: saved["whitePink"] as? Double ?? 0))
         }
         var settings = MonitorSettings()
         if knownModel && !defaults.bool(forKey: "calibrationMoved") {
@@ -55,6 +61,7 @@ public struct MonitorSettingsStore {
             "mode": settings.mode.rawValue,
             "bright": settings.nits.bright, "dark": settings.nits.dark,
             "percentBright": settings.percent.bright, "percentDark": settings.percent.dark,
+            "whiteCool": settings.white.cool, "whitePink": settings.white.pink,
         ], forKey: "monitor.\(key)")
     }
 }

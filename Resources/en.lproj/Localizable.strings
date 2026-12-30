@@ -26,6 +26,10 @@
 "Bright" = "Bright";
 "Dark" = "Dark";
 "Drag right to make the external monitor brighter." = "Drag right to make the external monitor brighter.";
+"Warm" = "Warm";
+"Cool" = "Cool";
+"Green" = "Green";
+"Pink" = "Pink";
 "Open at Login" = "Open at Login";
 "Quit" = "Quit";
 "Allow dispsync in System Settings under Login Items." = "Allow dispsync in System Settings under Login Items.";

@@ -39,7 +39,9 @@ func renderPanel(into folder: URL) throws {
     }
     let calibrated = Calibration(bright: 0, dark: -6)
     func synced(_ problem: SyncStatus.Problem? = nil) -> MonitorStatus {
-        monitor(77, problem: problem, calibration: calibrated)
+        var monitor = monitor(77, problem: problem, calibration: calibrated)
+        monitor.settings.white = WhiteTint(cool: -6, pink: 2)
+        return monitor
     }
     let lg = monitor(75, "LG ULTRAFINE", unknown: true)
 

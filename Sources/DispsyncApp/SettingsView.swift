@@ -73,9 +73,9 @@ struct SettingsView: View {
             HStack {
                 Text(tr("Match by Eye"))
                 Spacer()
-                Button(tr("Reset")) { model.activeCalibration = Calibration() }
+                Button(tr("Reset")) { model.resetMatchByEye() }
                     .controlSize(.small)
-                    .disabled(model.activeCalibration == Calibration())
+                    .disabled(!model.isMatchedByEye)
             }
             slider(tr("Bright"), model.activeCalibration.bright, Calibration.brightRange) {
                 model.activeCalibration = Calibration(bright: $0, dark: model.activeCalibration.dark)
@@ -85,6 +85,7 @@ struct SettingsView: View {
             }
             Text(tr("Drag right to make the external monitor brighter."))
                 .font(.caption).foregroundStyle(.secondary)
+            WhiteTintSliders(model: model)
         }
     }
 
