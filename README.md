@@ -30,7 +30,21 @@ Many TVs, some hubs, AirPlay and DisplayLink do not support DDC/CI.
 
 ## 🚀 Quick Start
 
-There is no download yet. Build it with Xcode or its command line tools:
+1. Download the `.zip` from [Releases](https://github.com/yamadashy/dispsync/releases) and unzip it.
+2. Move `Dispsync.app` to `/Applications` and open it. macOS blocks it the first time; close the message without moving the app to the Trash.
+3. Open **System Settings > Privacy & Security**, scroll down to **Security** and click **Open Anyway**. Confirm, and enter your login password if asked.
+
+The button is there for about an hour after you try to open the app. You may need to repeat this after an update.
+
+Dispsync is not signed with an Apple Developer ID and **not notarized**, so Apple has not checked it for malware. Open it only if you trust this repository, or build it yourself.
+
+The first time a monitor is connected, Dispsync offers to match it to your MacBook in about a minute. Or click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you press **Start**, turn sync on or move that monitor’s slider.
+
+If another app such as BetterDisplay also syncs the brightness, turn that off first.
+
+### Build from source
+
+With Xcode or its command line tools:
 
 ```bash
 git clone https://github.com/yamadashy/dispsync.git
@@ -38,10 +52,6 @@ cd dispsync
 ./scripts/build-app.sh
 open dist/Dispsync.app
 ```
-
-The first time a monitor is connected, Dispsync offers to match it to your MacBook in about a minute. Or click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you press **Start**, turn sync on or move that monitor’s slider.
-
-If another app such as BetterDisplay also syncs the brightness, turn that off first.
 
 ## 📊 Usage
 
