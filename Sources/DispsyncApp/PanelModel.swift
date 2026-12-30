@@ -72,17 +72,24 @@ final class PanelModel: ObservableObject {
         }
     }
 
-    /// The connected monitor's settings.
+    /// The monitor being set up in the settings window.
+    @Published var selected: String?
+
+    var current: MonitorStatus? { status.monitors.first { $0.id == selected } ?? status.monitors.first }
+
+    func settings(of monitor: MonitorStatus) -> MonitorSettings { edited[monitor.settingsKey] ?? monitor.settings }
+
+    /// The settings of the monitor being set up.
     var monitorSettings: MonitorSettings {
-        get { status.settingsKey.flatMap { edited[$0] } ?? status.settings }
+        get { current.map(settings(of:)) ?? MonitorSettings() }
         set {
-            guard let key = status.settingsKey else { return }
+            guard let key = current?.settingsKey else { return }
             edited[key] = newValue
             settingsChanged(key, newValue)
         }
     }
 
-    private var usesPercent: Bool { status.maxNitsUnknown || monitorSettings.mode == .percent }
+    private var usesPercent: Bool { current?.maxNitsUnknown == true || monitorSettings.mode == .percent }
 
     /// Match by Eye has its own values for each mode; this is the one in use.
     var activeCalibration: Calibration {
@@ -92,29 +99,52 @@ final class PanelModel: ObservableObject {
 
     /// Why the saved choice is not the mode in use.
     var matchNote: String? {
-        guard monitorSettings.mode == .nits, status.maxNitsUnknown, let name = status.displayName else { return nil }
-        return tr("Using percentage: \(name)’s maximum nits is unknown.")
+        guard let current, current.maxNitsUnknown, monitorSettings.mode == .nits else { return nil }
+        return tr("Using percentage: \(current.name)’s maximum nits is unknown.")
     }
 
-    /// False for states that are not a fault.
-    var isWarning: Bool { ![.notConnected, .builtInOff, .unsupported].contains(status.problem) }
+    struct Message: Identifiable {
+        let id: String
+        let text: String
+        /// False for states that are not a fault.
+        var isWarning = true
+    }
 
-    var message: String? {
-        let name = status.displayName ?? tr("External Monitor")
+    /// What concerns all monitors, then each monitor's own trouble.
+    var messages: [Message] {
+        var messages: [Message] = []
         switch status.problem {
-        case nil: return nil
         case .builtInOff:
-            return tr("The built-in display is off, so the external monitor is left as it is.")
-        case .notConnected:
-            return status.syncOn ? tr("Sync will resume when you connect the monitor.") : nil
+            messages.append(Message(
+                id: "all", text: tr("The built-in display is off, so the external monitor is left as it is."),
+                isWarning: false))
+        case .notConnected where status.syncOn:
+            messages.append(Message(id: "all", text: tr("Sync will resume when you connect the monitor."), isWarning: false))
         case .unsupported:
-            return tr("This display can’t be controlled over DDC/CI, so it isn’t synced.")
+            messages.append(Message(
+                id: "all", text: tr("This display can’t be controlled over DDC/CI, so it isn’t synced."),
+                isWarning: false))
+        default: break
+        }
+        for monitor in status.monitors {
+            if let text = text(for: monitor) { messages.append(Message(id: monitor.id, text: text)) }
+        }
+        return messages
+    }
+
+    private func text(for monitor: MonitorStatus) -> String? {
+        let name = monitor.name
+        switch monitor.problem {
         case .noAnswer:
             return tr("\(name) isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically.")
         case .notTaken:
             return tr("\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
+        case .conflict where status.syncOn:
+            return tr("Stopped syncing \(name) because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.")
         case .conflict:
             return tr("Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
+        default:
+            return nil
         }
     }
 }

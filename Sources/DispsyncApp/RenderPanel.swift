@@ -10,47 +10,58 @@ func renderPanel(into folder: URL) throws {
     }
     let language = Bundle.main.preferredLocalizations.first ?? "en"
 
-    func status(_ change: (inout SyncStatus) -> Void) -> SyncStatus {
+    /// A monitor that shows `percent`, or does not answer.
+    func monitor(
+        _ percent: Int?, _ name: String = "DELL U2723QX", mode: MatchMode = .nits, unknown: Bool = false,
+        problem: SyncStatus.Problem? = nil, calibration: Calibration = Calibration()
+    ) -> MonitorStatus {
+        var monitor = MonitorStatus(id: name, settingsKey: name, name: name)
+        monitor.settings = MonitorSettings(mode: mode, nits: calibration, percent: calibration)
+        monitor.mode = unknown ? .percent : mode
+        monitor.maxNitsUnknown = unknown
+        monitor.currentPercent = percent
+        monitor.problem = problem
+        if monitor.mode == .nits {
+            monitor.currentNits = percent.flatMap {
+                Mapping(ratedMaxNits: 400, calibration: calibration)?.nits(forPercent: Double($0))
+            }
+        }
+        return monitor
+    }
+    func status(
+        _ monitors: [MonitorStatus], on: Bool = true, nits: Double? = 312, problem: SyncStatus.Problem? = nil
+    ) -> SyncStatus {
         var status = SyncStatus()
-        status.nits = 312
-        status.displayName = "DELL U2723QX"
-        status.currentPercent = 93
-        change(&status)
+        (status.syncOn, status.nits, status.monitors, status.problem) = (on, nits, monitors, problem)
+        status.builtInPercent = nits == nil ? nil : 75
         return status
     }
-    func synced(_ problem: SyncStatus.Problem? = nil) -> SyncStatus {
-        status { ($0.syncOn, $0.currentPercent, $0.problem) = (true, 77, problem) }
+    let calibrated = Calibration(bright: 0, dark: -6)
+    func synced(_ problem: SyncStatus.Problem? = nil) -> MonitorStatus {
+        monitor(77, problem: problem, calibration: calibrated)
     }
-    /// No monitor is attached in these states.
-    func unattached(_ problem: SyncStatus.Problem) -> SyncStatus {
-        status {
-            ($0.syncOn, $0.problem) = (true, problem)
-            ($0.displayName, $0.currentPercent) = (nil, nil)
-        }
-    }
+    let lg = monitor(75, "LG ULTRAFINE", unknown: true)
+
     let states: [(String, SyncStatus)] = [
-        ("sync-off", status { _ in }),
-        ("sync-on", synced()),
-        ("minimum", status { ($0.syncOn, $0.nits, $0.currentPercent) = (true, 4, 0) }),
-        ("built-in-off", status {
-            ($0.syncOn, $0.nits, $0.currentPercent, $0.problem) = (true, nil, 77, .builtInOff)
-        }),
-        ("not-connected", unattached(.notConnected)),
-        ("unsupported", unattached(.unsupported)),
-        ("no-answer", unattached(.noAnswer)),
-        ("not-taken", synced(.notTaken)),
-        ("conflict", status { ($0.currentPercent, $0.problem) = (52, .conflict) }),
+        ("sync-off", status([monitor(93)], on: false)),
+        ("sync-on", status([synced()])),
+        ("minimum", status([monitor(0, calibration: calibrated)], nits: 4)),
+        ("built-in-off", status([synced()], nits: nil, problem: .builtInOff)),
+        ("not-connected", status([], problem: .notConnected)),
+        ("unsupported", status([], problem: .unsupported)),
+        ("no-answer", status([monitor(nil, problem: .noAnswer)])),
+        ("not-taken", status([synced(.notTaken)])),
+        ("conflict", status([monitor(52, problem: .conflict)], on: false)),
+        ("percent", status([monitor(75, mode: .percent)])),
+        ("auto-percent", status([lg])),
+        ("two-displays", status([synced(), lg])),
+        ("one-stopped", status([synced(), monitor(52, "LG ULTRAFINE", unknown: true, problem: .conflict)])),
         // The no-write label.
-        ("notes", status { _ in }),
+        ("notes", status([monitor(93)], on: false)),
     ]
     for (name, status) in states {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "notes")
-            var status = status
-            if status.syncOn { status.settings.nits = Calibration(bright: 0, dark: -6) }
-            status.currentNits = status.currentPercent.flatMap {
-                Mapping(ratedMaxNits: 400, calibration: status.settings.nits)?.nits(forPercent: Double($0))
-            }
             model.status = status
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -62,14 +73,20 @@ func renderPanel(into folder: URL) throws {
             try draw(view, in: window, appearance, to: folder.appending(path: "panel-\(name)-\(language)-\(look).png"))
         }
     }
-    // The settings window, as usual and with the longest note about the login item.
-    for name in ["settings", "settings-notes"] {
+    // The settings window; "notes" has the longest note about the login item.
+    let windows: [(String, SyncStatus)] = [
+        ("nits", status([synced()])),
+        ("percent", status([monitor(75, mode: .percent)])),
+        ("auto-percent", status([lg])),
+        ("two-displays", status([synced(), lg])),
+        ("no-display", status([], problem: .notConnected)),
+        ("notes", status([synced()])),
+    ]
+    for (name, status) in windows {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let model = PanelModel(noWrite: name == "settings-notes")
-            model.loginNeedsApproval = name == "settings-notes"
-            model.status = status {
-                ($0.settingsKey, $0.settings.nits) = ("sample", Calibration(bright: 0, dark: -6))
-            }
+            let model = PanelModel(noWrite: name == "notes")
+            model.loginNeedsApproval = name == "notes"
+            model.status = status
             let content = NSHostingView(rootView: SettingsView(model: model).environment(\.controlActiveState, .key))
             let window = KeyLookingWindow(
                 contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .closable],
@@ -78,7 +95,7 @@ func renderPanel(into folder: URL) throws {
             window.contentView = content
             // With the title bar.
             let frame = content.superview!
-            try draw(frame, in: window, appearance, to: folder.appending(path: "\(name)-\(language)-\(look).png"))
+            try draw(frame, in: window, appearance, to: folder.appending(path: "settings-\(name)-\(language)-\(look).png"))
         }
     }
 }

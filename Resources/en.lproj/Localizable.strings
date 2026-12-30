@@ -13,6 +13,8 @@
 "Settings" = "Settings";
 "Language" = "Language";
 "System Default" = "System Default";
+"Display" = "Display";
+"Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.";
 "Displays" = "Displays";
 "No external display is connected." = "No external display is connected.";
 "Match" = "Match";

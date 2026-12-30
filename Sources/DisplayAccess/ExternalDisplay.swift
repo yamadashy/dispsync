@@ -12,6 +12,7 @@ public struct ExternalDisplay: AdjustableDisplay {
     public let id: String
     public let name: String
     public let settingsKey: String
+    public let port: String
     private let framebuffer: RegistryEntry
     private let service: CFTypeRef
     private let readI2C: Transfer
@@ -38,7 +39,7 @@ public struct ExternalDisplay: AdjustableDisplay {
             else { return nil }
             return ExternalDisplay(
                 id: display.id, name: display.name, settingsKey: settingsKey(of: display.framebuffer, name: display.name),
-                framebuffer: display.framebuffer, service: service, readI2C: read, writeI2C: write)
+                port: port, framebuffer: display.framebuffer, service: service, readI2C: read, writeI2C: write)
         }
     }
 

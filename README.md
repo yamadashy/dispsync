@@ -2,15 +2,15 @@
   <img src="Resources/icon/AppIcon.svg" alt="dispsync" width="160" />
   <h1>dispsync</h1>
   <p>
-    <b>Keep your external monitor as bright as your MacBook</b>
+    <b>Keep your external monitors as bright as your MacBook</b>
   </p>
 </div>
 
 <hr />
 
-☀️ **dispsync** is a macOS menu bar app that matches an external monitor to the built-in display. Change the brightness of your MacBook, and the monitor follows.
+☀️ **dispsync** is a macOS menu bar app that matches external monitors to the built-in display. Change the brightness of your MacBook, and the monitors follow.
 
-It matches the actual brightness in nits, not the slider percentage, so the two screens look alike.
+For monitors it knows, it matches the actual brightness in nits, not the slider percentage, so the screens look alike. Other monitors follow the percentage.
 
 <div align="center">
   <picture>
@@ -22,9 +22,11 @@ It matches the actual brightness in nits, not the slider percentage, so the two 
 ## 🖥️ Requirements
 
 - A MacBook with Apple silicon, macOS 14 or later
-- A Dell U2723QX or U2723QE
+- An external monitor that supports DDC/CI, turned on in the monitor's menu
 
-Other monitors are not supported by the app yet.
+Any such monitor should work by percentage. Matching in nits needs the monitor's maximum, which is known only for the Dell U2723QX and U2723QE. Only the U2723QX has been tried, and several monitors at once have not been tried on real hardware.
+
+Many TVs, some hubs, AirPlay and DisplayLink do not support DDC/CI.
 
 ## 🚀 Quick Start
 
@@ -37,23 +39,25 @@ cd dispsync
 open dist/dispsync.app
 ```
 
-Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to the monitor until you do.
+Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you do.
 
 If another app such as BetterDisplay also syncs the brightness, turn that off first.
 
 ## 📊 Usage
 
-- Turning sync off or quitting leaves the monitor at its current brightness.
+- Turning sync off or quitting leaves the monitors at their current brightness.
 - The gear button opens the settings:
   - **Language**: English or Japanese, or the same as your Mac.
   - **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.
-  - **Match by Eye** fine-tunes the match, for bright and dark separately.
+  - **Displays** holds the settings of each connected monitor, remembered when you plug it in again:
+    - **Match**: by brightness in nits, or by percentage.
+    - **Match by Eye** fine-tunes the match, for bright and dark separately.
 
 There is also a command line tool. See [docs/cli.md](docs/cli.md).
 
 ## 🔍 How it works
 
-dispsync reads the built-in display's brightness from macOS and sets the monitor's over DDC/CI. The monitor's nits are an estimate from its rated maximum. Details are in [docs/how-it-works.md](docs/how-it-works.md).
+dispsync reads the built-in display's brightness from macOS and sets each monitor's over DDC/CI. A monitor's nits are an estimate from its rated maximum. Details are in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## 📜 License
 

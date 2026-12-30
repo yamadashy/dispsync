@@ -34,8 +34,15 @@ struct SettingsView: View {
     private var displays: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(tr("Displays")).font(.headline)
-            if let name = model.status.displayName, model.status.settingsKey != nil {
-                Text(name)
+            if let current = model.current {
+                if model.status.monitors.count > 1 {
+                    Picker(tr("Display"), selection: Binding(get: { current.id }, set: { model.selected = $0 })) {
+                        ForEach(model.status.monitors) { Text($0.name).tag($0.id) }
+                    }
+                    .fixedSize()
+                } else {
+                    Text(current.name)
+                }
                 match
                 calibration
             } else {

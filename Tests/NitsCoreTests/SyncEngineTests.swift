@@ -1,6 +1,17 @@
 import XCTest
 @testable import NitsCore
 
+/// What concerns the first monitor, which is the only one in most tests.
+private extension SyncStatus {
+    var issue: Problem? { problem ?? monitors.first?.problem }
+    var mode: MatchMode { monitors.first?.mode ?? .nits }
+    var maxNitsUnknown: Bool { monitors.first?.maxNitsUnknown ?? false }
+    var displayName: String? { monitors.first?.name }
+    var currentPercent: Int? { monitors.first?.currentPercent }
+    var currentNits: Double? { monitors.first?.currentNits }
+    var targetPercent: Int? { monitors.first?.targetPercent }
+}
+
 private final class World {
     final class Monitor: AdjustableDisplay {
         unowned let world: World
@@ -9,6 +20,7 @@ private final class World {
         var value: UInt16
         var isConnected = true
         var max: UInt16 = 100
+        var port = ""
         var answers = true
         var takesWrites = true
         var writes: [(time: Double, value: UInt16)] = []
@@ -49,6 +61,7 @@ private final class World {
     }
 
     lazy var dell = Monitor(self, id: "A", name: "DELL U2723QX", value: 93)
+    lazy var lg = Monitor(self, id: "L", name: "LG", value: 70)
 
     init() { displays = [dell] }
 
@@ -86,7 +99,7 @@ final class SyncEngineTests: XCTestCase {
         engine.setSync(true)
         world.run(engine, for: 3)
         XCTAssertEqual(dell.value, 50)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
         return engine
     }
 
@@ -152,7 +165,7 @@ final class SyncEngineTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(b.time - a.time, SyncEngine.Timing.betweenWrites)
             XCTAssertNotEqual(a.value, b.value)
         }
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testReactsQuickly() {
@@ -178,22 +191,22 @@ final class SyncEngineTests: XCTestCase {
         world.run(engine, for: 15)
         XCTAssertEqual(dell.value, 50)
         XCTAssertTrue(engine.status.syncOn)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testGivesWayWhenItKeepsHappening() {
         let engine = synced()
         world.run(engine, for: 60, each: { self.dell.value = 77 })
-        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertEqual(engine.status.issue, .conflict)
         XCTAssertFalse(engine.status.syncOn)
         XCTAssertLessThanOrEqual(dell.writes.count, 3)
         // The message stays, also with the panel open, until sync is turned on again.
         engine.setPanelOpen(true)
         world.run(engine, for: 10)
-        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertEqual(engine.status.issue, .conflict)
         engine.setSync(true)
         world.run(engine, for: 3)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
         XCTAssertEqual(dell.value, 50)
     }
 
@@ -204,7 +217,7 @@ final class SyncEngineTests: XCTestCase {
             self.world.nits = min(self.world.nits! + 1, 390)
             self.dell.value = UInt16(self.world.nits! / 6)
         }
-        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertEqual(engine.status.issue, .conflict)
     }
 
     func testAnotherSyncWinningAfterALargeMoveIsAConflict() {
@@ -215,7 +228,7 @@ final class SyncEngineTests: XCTestCase {
             world.run(engine, for: 2.5, each: { if abs(self.world.nits! - nits) > 1 { self.world.nits! += step } })
             world.run(engine, for: 6, each: { self.dell.value = nits > 200 ? 60 : 40 })
         }
-        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertEqual(engine.status.issue, .conflict)
     }
 
     // MARK: Failures
@@ -225,13 +238,13 @@ final class SyncEngineTests: XCTestCase {
         let engine = world.engine()
         engine.setSync(true)
         world.run(engine, for: 120)
-        XCTAssertEqual(engine.status.problem, .notTaken)
+        XCTAssertEqual(engine.status.issue, .notTaken)
         XCTAssertTrue(engine.status.syncOn)
         XCTAssertLessThan(dell.writes.count, 10)
         dell.takesWrites = true
         world.run(engine, for: 40)
         XCTAssertEqual(dell.value, 50)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testASilentMonitorIsRetriedSlowlyAndRecovers() {
@@ -240,12 +253,12 @@ final class SyncEngineTests: XCTestCase {
         world.nits = 100
         let before = dell.reads
         world.run(engine, for: 120)
-        XCTAssertEqual(engine.status.problem, .noAnswer)
+        XCTAssertEqual(engine.status.issue, .noAnswer)
         XCTAssertLessThan(dell.reads - before, 10)
         dell.answers = true
         world.run(engine, for: 40)
         XCTAssertEqual(dell.value, 25)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     // MARK: Coming and going
@@ -256,7 +269,7 @@ final class SyncEngineTests: XCTestCase {
         dell.isConnected = false
         world.nits = 100
         world.run(engine, for: 30)
-        XCTAssertEqual(engine.status.problem, .notConnected)
+        XCTAssertEqual(engine.status.issue, .notConnected)
         XCTAssertNil(engine.status.displayName)
         XCTAssertEqual(dell.values, [50])
         world.displays = [dell]
@@ -264,7 +277,7 @@ final class SyncEngineTests: XCTestCase {
         engine.displaysChanged()
         world.run(engine, for: 2)
         XCTAssertEqual(dell.values, [50, 25])
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testFollowsTheMonitorThatReplacesTheOldOne() {
@@ -276,21 +289,7 @@ final class SyncEngineTests: XCTestCase {
         world.run(engine, for: 3)
         XCTAssertEqual(world.displays[0].values, [25])
         XCTAssertEqual(dell.values, [50])
-        XCTAssertNil(engine.status.problem)
-    }
-
-    func testOfSeveralMonitorsAlwaysSyncsTheSameSupportedOne() {
-        let unknown = World.Monitor(world, id: "0", name: "LG", value: 70)
-        let second = World.Monitor(world, id: "B", name: "DELL U2723QE", value: 70)
-        for displays in [[unknown, second, dell], [dell, second, unknown]] {
-            world.displays = displays
-            let engine = world.engine()
-            engine.setSync(true)
-            world.run(engine, for: 3)
-            XCTAssertEqual(engine.status.displayName, "DELL U2723QX")
-        }
-        XCTAssertEqual(second.values, [])
-        XCTAssertEqual(unknown.values, [])
+        XCTAssertNil(engine.status.issue)
     }
 
     // MARK: Percent mode
@@ -332,7 +331,7 @@ final class SyncEngineTests: XCTestCase {
         world.choose(engine) { $0.mode = .nits }
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 40)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testAnUnknownMaximumSyncsInPercent() {
@@ -346,7 +345,7 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(engine.status.mode, .percent)
         XCTAssertTrue(engine.status.maxNitsUnknown)
         XCTAssertEqual(engine.status.displayName, "LG")
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
         // Back to the saved choice with a monitor that is known.
         world.displays = [dell]
         other.isConnected = false
@@ -363,22 +362,126 @@ final class SyncEngineTests: XCTestCase {
         engine.setSync(true)
         world.run(engine, for: 3)
         world.run(engine, for: 60, each: { self.dell.value = 77 })
-        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertEqual(engine.status.issue, .conflict)
         XCTAssertFalse(engine.status.syncOn)
         XCTAssertLessThanOrEqual(dell.writes.count, 3)
     }
 
-    // MARK: Which monitor
+    // MARK: Several monitors
 
-    func testPrefersAKnownModelThatAnswers() {
-        let other = World.Monitor(world, id: "0", name: "LG", value: 70)
-        world.displays = [other, dell]
-        dell.answers = false
+    private var lg: World.Monitor { world.lg }
+
+    private func syncedPair() -> SyncEngine {
+        world.displays = [lg, dell]
+        world.slider = 0.3
         let engine = world.engine()
         engine.setSync(true)
         world.run(engine, for: 3)
-        XCTAssertEqual(engine.status.displayName, "LG")
-        XCTAssertEqual(dell.values, [])
+        XCTAssertEqual(dell.value, 50)
+        XCTAssertEqual(lg.value, 30)
+        return engine
+    }
+
+    func testSyncsEveryMonitorWithItsOwnSettings() {
+        let engine = syncedPair()
+        XCTAssertEqual(engine.status.monitors.map(\.name), ["DELL U2723QX", "LG"])
+        XCTAssertEqual(engine.status.monitors.map(\.mode), [.nits, .percent])
+        world.choose(engine, "L") { $0.percent = Calibration(dark: 10) }
+        world.run(engine, for: 1)
+        XCTAssertEqual(lg.value, 37)
+        XCTAssertEqual(dell.values, [50])
+        world.choose(engine, "A") { $0.mode = .percent }
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 30)
+        XCTAssertEqual(lg.value, 37)
+    }
+
+    func testTwoMonitorsOfOneModelShareSettingsButNotState() {
+        let twin = World.Monitor(world, id: "A", name: "DELL U2723QX", value: 10)
+        twin.port = "2"
+        world.displays = [dell, twin]
+        let engine = world.engine()
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        XCTAssertEqual(engine.status.monitors.map(\.name), ["DELL U2723QX", "DELL U2723QX (2)"])
+        XCTAssertEqual([dell.value, twin.value], [50, 50])
+        world.choose(engine) { $0.nits = Calibration(bright: -20) }
+        world.run(engine, for: 1)
+        XCTAssertEqual([dell.value, twin.value], [40, 40])
+    }
+
+    func testASilentMonitorDoesNotStopTheOthers() {
+        lg.answers = false
+        world.displays = [lg, dell]
+        let engine = world.engine()
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        world.nits = 100
+        world.run(engine, for: 60)
+        XCTAssertEqual(dell.value, 25)
+        XCTAssertEqual(engine.status.monitors.map(\.problem), [nil, .noAnswer])
+        XCTAssertNil(engine.status.problem)
+        XCTAssertLessThan(lg.reads, 10)
+        XCTAssertEqual(lg.values, [])
+        lg.answers = true
+        world.run(engine, for: 40)
+        XCTAssertEqual(lg.value, 50)
+        XCTAssertNil(engine.status.monitors[1].problem)
+    }
+
+    func testAConflictStopsOnlyThatMonitor() {
+        let engine = syncedPair()
+        world.run(engine, for: 60, each: { self.lg.value = 77 })
+        XCTAssertTrue(engine.status.syncOn)
+        XCTAssertEqual(engine.status.monitors.map(\.problem), [nil, .conflict])
+        let writes = lg.writes.count
+        world.nits = 100
+        world.slider = 0.2
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.value, 25)
+        XCTAssertEqual(lg.writes.count, writes)
+        // Also after it was looked for again.
+        engine.displaysChanged()
+        world.run(engine, for: 10)
+        XCTAssertEqual(lg.writes.count, writes)
+        XCTAssertEqual(engine.status.monitors[1].problem, .conflict)
+        // Off and on resumes it.
+        engine.setSync(false)
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        XCTAssertEqual(lg.value, 20)
+        XCTAssertEqual(engine.status.monitors.map(\.problem), [nil, nil])
+    }
+
+    func testTheSwitchGoesOffOnceEveryMonitorIsStopped() {
+        let engine = syncedPair()
+        world.run(engine, for: 60, each: { self.lg.value = 77 })
+        XCTAssertTrue(engine.status.syncOn)
+        world.run(engine, for: 60, each: { self.dell.value = 77 })
+        XCTAssertFalse(engine.status.syncOn)
+    }
+
+    func testPluggingAndUnpluggingWhileRunning() {
+        let engine = synced()
+        world.displays = [dell, lg]
+        engine.displaysChanged()
+        world.run(engine, for: 3)
+        XCTAssertEqual(lg.value, 50)
+        world.displays = [dell]
+        lg.isConnected = false
+        engine.displaysChanged()
+        world.run(engine, for: 3)
+        XCTAssertEqual(engine.status.monitors.map(\.name), ["DELL U2723QX"])
+        XCTAssertEqual(dell.values, [50])
+    }
+
+    func testAMonitorThatShowsUpLateIsFound() {
+        let engine = synced()
+        engine.displaysChanged()
+        world.run(engine, for: 1)
+        world.displays = [dell, lg]  // no second notice
+        world.run(engine, for: 5)
+        XCTAssertEqual(lg.value, 50)
     }
 
     func testAMonitorThatNeverAnswersIsNamedAndNeverWritten() {
@@ -388,7 +491,7 @@ final class SyncEngineTests: XCTestCase {
         let engine = world.engine()
         engine.setSync(true)
         world.run(engine, for: 120)
-        XCTAssertEqual(engine.status.problem, .noAnswer)
+        XCTAssertEqual(engine.status.issue, .noAnswer)
         XCTAssertEqual(engine.status.displayName, "TV")
         XCTAssertLessThan(tv.reads, 10)
         XCTAssertEqual(tv.values, [])
@@ -400,7 +503,7 @@ final class SyncEngineTests: XCTestCase {
         let engine = world.engine()
         engine.setSync(true)
         world.run(engine, for: 10)
-        XCTAssertEqual(engine.status.problem, .unsupported)
+        XCTAssertEqual(engine.status.issue, .unsupported)
         XCTAssertLessThan(world.searches, 6)
     }
 
@@ -416,7 +519,7 @@ final class SyncEngineTests: XCTestCase {
         engine.didWake()
         world.run(engine, for: 6)
         XCTAssertEqual(dell.value, 25)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 
     func testClosedLidLeavesTheMonitorAlone() {
@@ -425,13 +528,13 @@ final class SyncEngineTests: XCTestCase {
             world.nits = off
             dell.value = 77
             world.run(engine, for: 30)
-            XCTAssertEqual(engine.status.problem, .builtInOff)
+            XCTAssertEqual(engine.status.issue, .builtInOff)
         }
         XCTAssertEqual(dell.values, [50])
         XCTAssertTrue(engine.status.syncOn)
         world.nits = 200
         world.run(engine, for: 3)
         XCTAssertEqual(dell.value, 50)
-        XCTAssertNil(engine.status.problem)
+        XCTAssertNil(engine.status.issue)
     }
 }

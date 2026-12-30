@@ -8,33 +8,47 @@ dispsync reads `IOMFBBrightnessLevel` of the built-in display (`disp0`) from the
 - Once settled, the level matches the linear brightness from DisplayServices times the top of the display's `backlight-marketing-table`. The two can differ for a moment during fast changes.
 - This was not checked with a light meter. [macpow](https://github.com/k06a/macpow/pull/29) reports that "Slightly dim the display on battery" dims the screen by about 6% after this value, so it may read high on battery.
 
-## The monitor
+## The monitors
 
-The monitor's brightness is read and written over DDC/CI (VCP code 0x10). DDC/CI must be on in the monitor's menu. Some monitors ignore brightness writes in some modes, such as HDR.
+A monitor's brightness is read and written over DDC/CI (VCP code 0x10), up to the maximum the monitor reports, which is not always 100. DDC/CI must be on in the monitor's menu. Some monitors ignore brightness writes in some modes, such as HDR. Only a monitor that answers a brightness read is ever written to.
 
 The Dell U2723QX and U2723QE are rated at 400 nits typical ([user's guide](https://dl.dell.com/content/manual12109242-dell-u2723qe-monitor-user-s-guide.pdf?language=en-us)).
 
-## Estimate and calibration
+## Nits and percentage
 
-The first guess is a straight line: 0 nits is 0%, the rated maximum is 100%. Above the maximum the monitor stays at 100%.
+Each monitor is matched in one of two ways, chosen in the settings.
 
-It is only a guess. A monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. So the nits shown for the monitor are an estimate, marked with `~`, and 0% is shown as **Minimum**.
+**Brightness (nits)**, the default, needs the monitor's rated maximum. The first guess is a straight line: 0 nits is 0%, the rated maximum is 100%. Above the maximum the monitor stays at 100%. It is only a guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. So the nits shown for the monitor are an estimate, marked with `~`, and 0% is shown as **Minimum**.
 
-**Match by Eye** in the settings moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**.
+**Percentage** gives the monitor the same percentage as the built-in display's brightness slider. The value comes from `DisplayServicesGetBrightness`, which HDR content does not move. It is not the linear brightness: a slider at 75% is about 37% of the maximum luminance.
+
+A monitor whose maximum is not known is matched by percentage without changing the saved choice.
+
+**Match by Eye** moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**. Each monitor keeps its own values, separately for the two ways.
 
 ## When it reads and writes
 
-The app looks at the built-in display 4 to 10 times a second while sync is on or the panel is open, once a second while that display is off, and not at all otherwise. It writes only when the target changes, at most about 6 times a second, and reads the monitor back afterwards.
+The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes, at most about 6 times a second, and reads the monitor back afterwards.
 
-## Which monitor
+## Several monitors
 
-The app syncs one supported monitor. If two are connected, it always picks the same one, by its identifier, and leaves the other alone.
+Every monitor that answers over DDC/CI is synced. One that does not answer is asked again, less and less often, up to every 30 seconds; the others carry on. A screen without a DDC/CI connection is only mentioned when there is no other monitor.
 
-It does not remember the brightness the monitor had before. Turning sync off or quitting leaves the monitor as it is.
+This was tested with fake monitors only, never with two real ones.
+
+## Telling monitors apart
+
+Settings are saved under a hash of the EDID vendor, model name and serial number, so a monitor is found again on another port or dock and after a reboot. The model name is used rather than the product code, which may differ between a monitor's inputs.
+
+Without a serial number, monitors of the same model share their settings. They are still synced and stopped one by one.
+
+A calibration saved before there were settings per monitor moves to the first known model connected.
+
+The app does not remember the brightness a monitor had before. Turning sync off or quitting leaves the monitors as they are.
 
 ## Other apps
 
-If something else changes the monitor twice within 10 minutes, the app turns its sync off and says so, rather than fight. Turn off brightness sync in the other app, such as BetterDisplay, then turn sync on again.
+If something else changes a monitor twice within 10 minutes, the app stops syncing that monitor and says so, rather than fight. When no monitor is left to sync, it turns sync off. Turn off brightness sync in the other app, such as BetterDisplay, then turn sync off and on.
 
 ## Private APIs
 

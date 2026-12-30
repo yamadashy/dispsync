@@ -7,6 +7,8 @@ public protocol AdjustableDisplay {
     var name: String { get }
     /// What settings are saved under. See `monitorKey`.
     var settingsKey: String { get }
+    /// Where it is plugged in. Tells two monitors with the same `id` apart.
+    var port: String { get }
     /// Whether this very monitor is still there. Must be quick; checked before every write.
     var isConnected: Bool { get }
     func readBrightness() throws -> (current: UInt16, max: UInt16)
@@ -16,6 +18,7 @@ public protocol AdjustableDisplay {
 
 extension AdjustableDisplay {
     public var settingsKey: String { id }
+    public var port: String { "" }
 }
 
 /// What reading back after a write showed.

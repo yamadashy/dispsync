@@ -7,7 +7,7 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             displays
-            if let message = model.message { MessageBox(text: message, isWarning: model.isWarning) }
+            ForEach(model.messages) { MessageBox(text: $0.text, isWarning: $0.isWarning) }
             Divider()
             Toggle(isOn: Binding(get: { model.status.syncOn }, set: { model.syncChanged($0) })) {
                 Text(tr("Sync Brightness")).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
@@ -26,18 +26,16 @@ struct PanelView: View {
     private var displays: some View {
         let status = model.status
         return VStack(spacing: 8) {
-            let builtIn = status.mode == .percent
-                ? status.builtInPercent.map { tr("\($0)%") }
-                : status.nits.map { tr("\(Int($0.rounded())) nits") }
-            row(tr("Built-in Display"), builtIn ?? tr("Off"), dim: builtIn == nil)
-            if let name = status.displayName, let value = monitorValue {
-                row(name, value)
-            } else if status.problem == .noAnswer {
-                row(status.displayName ?? tr("External Monitor"), tr("No Response"), dim: true)
-            } else if status.problem == .unsupported {
-                row(tr("External Monitor"), tr("Not Supported"), dim: true)
-            } else {
-                row(tr("External Monitor"), tr("Not Connected"), dim: true)
+            row(tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
+            ForEach(status.monitors) { monitor in
+                if let value = value(of: monitor) {
+                    row(monitor.name, value)
+                } else {
+                    row(monitor.name, tr("No Response"), dim: true)
+                }
+            }
+            if status.monitors.isEmpty {
+                row(tr("External Monitor"), tr(status.problem == .unsupported ? "Not Supported" : "Not Connected"), dim: true)
             }
             if model.noWrite {
                 Text(tr("No-write mode")).font(.caption).foregroundStyle(.secondary)
@@ -46,11 +44,21 @@ struct PanelView: View {
         }
     }
 
-    private var monitorValue: String? {
+    /// In the unit of the monitors' modes, in both if they differ.
+    private var builtInValue: String? {
         let status = model.status
-        guard let current = status.currentPercent else { return nil }
-        if status.mode == .percent { return tr("\(current)%") }
-        guard let nits = status.currentNits else { return nil }
+        let nits = status.nits.map { tr("\(Int($0.rounded())) nits") }
+        let percent = status.builtInPercent.map { tr("\($0)%") }
+        let modes = Set(status.monitors.map(\.mode))
+        if modes == [.percent] { return percent }
+        guard modes.count > 1, let nits, let percent else { return nits }
+        return "\(nits) · \(percent)"
+    }
+
+    private func value(of monitor: MonitorStatus) -> String? {
+        guard let current = monitor.currentPercent else { return nil }
+        if monitor.mode == .percent { return tr("\(current)%") }
+        guard let nits = monitor.currentNits else { return nil }
         // A monitor at 0% still shines, so there is no number to give.
         return current == 0 || nits < 0.5 ? tr("Minimum") : tr("~\(Int(nits.rounded())) nits")
     }

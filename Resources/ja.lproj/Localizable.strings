@@ -13,6 +13,8 @@
 "Settings" = "設定";
 "Language" = "言語";
 "System Default" = "システムに合わせる";
+"Display" = "設定するディスプレイ";
+"Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "ほかのアプリも %@ の明るさを変えているため、このモニターの同期を止めました。BetterDisplay の輝度の同期をオフにしてから、「明るさを同期」を一度オフにして、もう一度オンにしてください。";
 "Displays" = "ディスプレイ";
 "No external display is connected." = "外部ディスプレイは接続されていません。";
 "Match" = "合わせ方";

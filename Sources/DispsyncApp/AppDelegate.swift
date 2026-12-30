@@ -138,14 +138,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let old = model.status
         // Redraw the hidden panel only for changes that matter outside it.
         guard status != old,
-              popover.isShown || isSettingsOpen || status.syncOn != old.syncOn || status.problem != old.problem else { return }
+              popover.isShown || isSettingsOpen || status.syncOn != old.syncOn || status.problem != old.problem
+                || status.monitors.map(\.problem) != old.monitors.map(\.problem) else { return }
         model.status = status
-        if status.problem == .conflict && old.problem != .conflict { settings.set(false, forKey: "syncOn") }
+        // The engine turned the switch off itself.
+        if !status.syncOn && !conflicting(status).isSubset(of: conflicting(old)) { settings.set(false, forKey: "syncOn") }
         showIcon(status)
     }
 
+    private func conflicting(_ status: SyncStatus) -> Set<String> {
+        Set(status.monitors.filter { $0.problem == .conflict }.map(\.id))
+    }
+
     private func showIcon(_ status: SyncStatus) {
-        let image = status.problem == .conflict
+        let image = !conflicting(status).isEmpty
             ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "dispsync")
             : Self.mark
         image?.isTemplate = true
