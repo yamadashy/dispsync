@@ -104,7 +104,7 @@ struct AboutPage: View {
             VStack(spacing: 2) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
                     .accessibilityHidden(true)
-                Text(verbatim: "dispsync").font(.system(size: 20, weight: .semibold))
+                Text(verbatim: "Dispsync").font(.system(size: 20, weight: .semibold))
                 if let version = Self.version {
                     Text(tr("Version \(version)")).foregroundStyle(.secondary)
                 }

@@ -13,10 +13,10 @@ struct SettingsSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
-                Text(verbatim: "dispsync").font(.system(size: 18, weight: .semibold))
+                Text(verbatim: "Dispsync").font(.system(size: 18, weight: .semibold))
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "dispsync"))
+            .accessibilityLabel(Text(verbatim: "Dispsync"))
             .padding(.leading, 4)
             .padding(.top, 42)
             .padding(.bottom, 14)
@@ -28,7 +28,7 @@ struct SettingsSidebar: View {
                         .padding(EdgeInsets(top: 12, leading: 6, bottom: 3, trailing: 6))
                     ForEach(model.status.monitors) { row(.monitor($0.id), $0.name, symbol: "display") }
                     if model.status.monitors.isEmpty { noMonitor }
-                    row(.about, tr("About dispsync"), symbol: "info.circle").padding(.top, 14)
+                    row(.about, tr("About Dispsync"), symbol: "info.circle").padding(.top, 14)
                 }
                 // Room for the focus ring.
                 .padding(2)
