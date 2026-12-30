@@ -1,0 +1,97 @@
+import Foundation
+import IOKit
+import NitsCore
+
+/// An external display reached over DDC/CI. The I2C calls and timings follow m1ddc
+/// (MIT, see THIRD_PARTY_LICENSES).
+struct ExternalDisplay {
+    private typealias CreateService = @convention(c) (CFAllocator?, io_service_t) -> Unmanaged<CFTypeRef>?
+    private typealias Transfer = @convention(c) (CFTypeRef, UInt32, UInt32, UnsafeMutableRawPointer, UInt32) -> IOReturn
+
+    let name: String
+    private let service: CFTypeRef
+    private let readI2C: Transfer
+    private let writeI2C: Transfer
+
+    /// Pairs each external framebuffer (which knows the name) with its DDC service.
+    /// Both registry paths contain the same "dispextN".
+    static func all() throws -> [ExternalDisplay] {
+        let ioKit = "/System/Library/Frameworks/IOKit.framework/IOKit"
+        let create = try privateSymbol("IOAVServiceCreateWithService", in: ioKit, as: CreateService.self)
+        let read = try privateSymbol("IOAVServiceReadI2C", in: ioKit, as: Transfer.self)
+        let write = try privateSymbol("IOAVServiceWriteI2C", in: ioKit, as: Transfer.self)
+
+        var names: [String: String] = [:]
+        for framebuffer in RegistryEntry.all(ofClass: "IOMobileFramebufferShim") {
+            let attributes = framebuffer["DisplayAttributes"] as? [String: Any]
+            let product = attributes?["ProductAttributes"] as? [String: Any]
+            if let port = port(in: framebuffer.path), let name = product?["ProductName"] as? String {
+                names[port] = name
+            }
+        }
+        return RegistryEntry.all(ofClass: "DCPAVServiceProxy").compactMap { proxy in
+            guard proxy["Location"] as? String == "External",
+                  let port = port(in: proxy.path), let name = names[port],
+                  let service = create(kCFAllocatorDefault, proxy.id)?.takeRetainedValue()
+            else { return nil }
+            return ExternalDisplay(name: name, service: service, readI2C: read, writeI2C: write)
+        }
+    }
+
+    /// Picks the display whose name contains `query`, or the only one connected.
+    static func find(matching query: String?) throws -> ExternalDisplay {
+        let displays = try all()
+        guard !displays.isEmpty else { throw Failure("no external display with a DDC connection was found") }
+        let names = displays.map(\.name).joined(separator: ", ")
+        let matches = displays.filter { query == nil || $0.name.localizedCaseInsensitiveContains(query!) }
+        guard let match = matches.first else { throw Failure("no external display matches \"\(query!)\"; found: \(names)") }
+        guard matches.count == 1 else {
+            throw Failure("more than one external display matches; choose one with --display. Found: \(names)")
+        }
+        return match
+    }
+
+    private static func port(in path: String) -> String? {
+        path.range(of: "dispext[0-9]+", options: .regularExpression).map { String(path[$0]) }
+    }
+
+    /// Asks the monitor for its brightness. Changes nothing.
+    func readBrightness() throws -> (current: UInt16, max: UInt16) {
+        for _ in 0..<4 {
+            var reply = [UInt8](repeating: 0, count: 12)
+            if send(DDCPacket.read(DDCPacket.luminance)) {
+                usleep(50_000)
+                if readI2C(service, DDCPacket.chipAddress, UInt32(DDCPacket.dataAddress), &reply, UInt32(reply.count)) == 0 {
+                    switch DDCPacket.parseReply(reply, code: DDCPacket.luminance) {
+                    case .value(let current, let max) where max > 0: return (current, max)
+                    case .unsupported: throw Failure("\(name) does not support brightness over DDC")
+                    default: break
+                    }
+                }
+            }
+            usleep(50_000)
+        }
+        throw Failure("\(name) did not answer over DDC (check that DDC/CI is on in the monitor's menu)")
+    }
+
+    /// CHANGES the monitor's brightness, then reads it back to confirm.
+    func writeBrightness(_ value: UInt16) throws {
+        guard send(DDCPacket.write(DDCPacket.luminance, value: value)) else {
+            throw Failure("\(name) rejected the DDC write")
+        }
+        usleep(100_000)
+        let now = try readBrightness().current
+        guard now == value else { throw Failure("wrote \(value) but \(name) reports \(now)") }
+    }
+
+    /// Sends the packet twice, as m1ddc does, because monitors sometimes miss the first one.
+    private func send(_ packet: [UInt8]) -> Bool {
+        var packet = packet
+        for _ in 0..<2 {
+            usleep(10_000)
+            guard writeI2C(service, DDCPacket.chipAddress, UInt32(DDCPacket.dataAddress), &packet, UInt32(packet.count)) == 0
+            else { return false }
+        }
+        return true
+    }
+}
