@@ -53,13 +53,15 @@ struct SettingsView: View {
 
     private var match: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Without a known maximum only the percentage works. The saved choice stays as it is.
             Picker(tr("Match"), selection: Binding(
-                get: { model.monitorSettings.mode }, set: { model.monitorSettings.mode = $0 })
+                get: { model.usesPercent ? .percent : .nits }, set: { model.monitorSettings.mode = $0 })
             ) {
                 Text(tr("Brightness (nits)")).tag(MatchMode.nits)
                 Text(tr("Percentage")).tag(MatchMode.percent)
             }
             .fixedSize()
+            .disabled(model.current?.maxNitsUnknown == true)
             if let note = model.matchNote {
                 Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

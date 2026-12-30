@@ -89,7 +89,7 @@ final class PanelModel: ObservableObject {
         }
     }
 
-    private var usesPercent: Bool { current?.maxNitsUnknown == true || monitorSettings.mode == .percent }
+    var usesPercent: Bool { current?.maxNitsUnknown == true || monitorSettings.mode == .percent }
 
     /// Match by Eye has its own values for each mode; this is the one in use.
     var activeCalibration: Calibration {
@@ -97,9 +97,9 @@ final class PanelModel: ObservableObject {
         set { if usesPercent { monitorSettings.percent = newValue } else { monitorSettings.nits = newValue } }
     }
 
-    /// Why the saved choice is not the mode in use.
+    /// Why percentage is used and cannot be changed.
     var matchNote: String? {
-        guard let current, current.maxNitsUnknown, monitorSettings.mode == .nits else { return nil }
+        guard let current, current.maxNitsUnknown else { return nil }
         return tr("Using percentage: \(current.name)’s maximum nits is unknown.")
     }
 
