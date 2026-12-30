@@ -63,9 +63,9 @@ The table is applied again after wake and after a change of display, resolution 
 - **Colours**: the patches are drawn in the monitor's own colour space, so macOS does not convert them. A tint that is already on stays on: the app reads the table, divides that tint out of what it draws, and writes nothing until **Use This**.
 - It needs the built-in display on and neither screen mirrored. Brightness sync carries on meanwhile, and so do automatic brightness and True Tone.
 
-## Match Displays
+## Match Color & Brightness
 
-**Match Displays** in the settings opens a full-screen window on both screens and goes through the color (the three rounds of the picker above, and a check), a bright level and a dark level. Then it shows your own desktop again, with a small bar to compare with before.
+**Match Color & Brightness** in the settings opens a full-screen window on both screens and goes through the color (the three rounds of the picker above, and a check), a bright level and a dark level. Then it shows your own desktop again, with a small bar to compare with before.
 
 **Color check.** After the third round, both screens show the same six ordinary colors, and the monitor has its new tint. Unlike the patches of the picker, which are raw values so that nothing converts the two whites, these go through each screen’s color profile, like your windows and photos. **Choose Again** goes back to the first round.
 

@@ -29,8 +29,8 @@
 "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.";
 "Displays" = "Displays";
 "No external display is connected." = "No external display is connected.";
-"Match Displays" = "Match Displays";
-"Color and brightness, step by step in about a minute" = "Color and brightness, step by step in about a minute";
+"Match Color & Brightness" = "Match Color & Brightness";
+"Step by step, in about a minute" = "Step by step, in about a minute";
 "Start…" = "Start…";
 "Sync Based On" = "Sync Based On";
 "Brightness (nits)" = "Brightness (nits)";
@@ -105,7 +105,7 @@
 "Click Start on your MacBook’s screen" = "Click Start on your MacBook’s screen";
 "Click the color closest to your MacBook’s screen" = "Click the color closest to your MacBook’s screen";
 "Drag until it is as bright as your MacBook" = "Drag until it is as bright as your MacBook";
-"Match Displays…" = "Match Displays…";
+"Match Color & Brightness…" = "Match Color & Brightness…";
 "Paper" = "Paper";
 "Light skin" = "Light skin";
 "Dark skin" = "Dark skin";

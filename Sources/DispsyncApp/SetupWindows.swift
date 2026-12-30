@@ -41,7 +41,7 @@ final class SetupWindows {
         monitor = PickerPanel(on: screens.monitor, showing: PlainView(SetupLook.background))
         setup = GuidedSetup(for: status, settings: settings) { [weak self] in self?.end($0) }
         for panel in [builtIn, monitor] {
-            panel.title = tr("Match Displays")
+            panel.title = tr("Match Color & Brightness…")
             panel.key = { [weak self] in self?.press($0) ?? false }
         }
     }
@@ -380,7 +380,7 @@ private final class SetupBarPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        title = tr("Match Displays")
+        title = tr("Match Color & Brightness…")
         contentView = view
     }
 

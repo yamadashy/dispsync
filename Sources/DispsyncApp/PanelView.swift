@@ -49,7 +49,7 @@ struct PanelView: View {
 
     private func matchRow(obstacle: String? = nil) -> some View {
         MenuRow(
-            title: tr("Match Displays…"), symbol: "display.2", obstacle: obstacle, hovered: $hovered,
+            title: tr("Match Color & Brightness…"), symbol: "display.2", obstacle: obstacle, hovered: $hovered,
             action: model.openSetupEntry)
     }
 

@@ -62,7 +62,7 @@ open dist/Dispsync.app
     - **Language**: English or Japanese, or the same as your Mac.
     - **Open at Login** starts Dispsync with your Mac. Move the app to `/Applications` first.
   - **Displays** has a page for each connected monitor. Its settings are remembered when you plug it in again:
-    - **Match Displays**, also in the panel, guides you through color and brightness, full screen. Nothing is saved until you choose **Use These Settings**.
+    - **Match Color & Brightness**, also in the panel, guides you through both, full screen. Nothing is saved until you choose **Use These Settings**.
     - **Sync Based On**: by brightness in nits, or by percentage.
     - **Brightness** fine-tunes the match by eye, for bright and dark separately.
     - **Color** adjusts the monitor's color. **Match Color…** finds it for you: click the closest patch, three times. The sliders fine-tune it: warmer or cooler, greener or pinker.

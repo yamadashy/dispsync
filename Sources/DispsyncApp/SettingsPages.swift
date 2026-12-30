@@ -93,7 +93,7 @@ private struct GuidedSetupRow: View {
     var body: some View {
         let reason = problem?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
         SettingsRow(
-            title: tr("Match Displays"), note: reason ?? tr("Color and brightness, step by step in about a minute"),
+            title: tr("Match Color & Brightness"), note: reason ?? tr("Step by step, in about a minute"),
             isFirst: true
         ) {
             Button {

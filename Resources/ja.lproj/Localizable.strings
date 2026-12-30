@@ -29,8 +29,8 @@
 "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "ほかのアプリも %@ の明るさを変えているため、このモニターの同期を止めました。BetterDisplay の輝度の同期をオフにしてから、「明るさを同期」を一度オフにして、もう一度オンにしてください。";
 "Displays" = "ディスプレイ";
 "No external display is connected." = "外部ディスプレイは接続されていません。";
-"Match Displays" = "画面を合わせる";
-"Color and brightness, step by step in about a minute" = "色味と明るさを、案内に沿って1分ほどで";
+"Match Color & Brightness" = "色味と明るさを合わせる";
+"Step by step, in about a minute" = "案内に沿って1分ほどで";
 "Start…" = "はじめる…";
 "Sync Based On" = "同期の基準";
 "Brightness (nits)" = "明るさ（nits）";
@@ -105,7 +105,7 @@
 "Click Start on your MacBook’s screen" = "MacBook の画面で「はじめる」をクリック";
 "Click the color closest to your MacBook’s screen" = "MacBook の画面にいちばん近い色をクリック";
 "Drag until it is as bright as your MacBook" = "MacBook と同じ明るさになるまで動かす";
-"Match Displays…" = "画面を合わせる…";
+"Match Color & Brightness…" = "色味と明るさを合わせる…";
 "Paper" = "紙";
 "Light skin" = "明るい肌";
 "Dark skin" = "濃い肌";
