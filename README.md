@@ -55,6 +55,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
     - **Sync Based On**: by brightness in nits, or by percentage.
     - **Brightness** fine-tunes the match by eye, for bright and dark separately.
     - **Color** adjusts the monitor's color. **Match Color…** finds it for you: click the closest patch, three times. The sliders fine-tune it: warmer or cooler, greener or pinker.
+  - **About dispsync** has a button that checks GitHub for a newer version. dispsync never checks by itself.
 
 There is also a command line tool. See [docs/cli.md](docs/cli.md).
 

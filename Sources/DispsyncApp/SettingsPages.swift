@@ -97,6 +97,7 @@ private extension View {
 
 struct AboutPage: View {
     private static let repository = "https://github.com/yamadashy/dispsync"
+    fileprivate static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     var body: some View {
         SettingsPageLayout {
@@ -104,12 +105,13 @@ struct AboutPage: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
                     .accessibilityHidden(true)
                 Text(verbatim: "dispsync").font(.system(size: 20, weight: .semibold))
-                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                if let version = Self.version {
                     Text(tr("Version \(version)")).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 12)
+            SettingsGroup { UpdateRow() }
             SettingsGroup {
                 link("GitHub", note: "yamadashy/dispsync", to: Self.repository, isFirst: true)
                 link(tr("Report a Problem"), to: Self.repository + "/issues")
@@ -129,5 +131,43 @@ struct AboutPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Looks for an update only when asked to, and answers in the same row.
+private struct UpdateRow: View {
+    var check = UpdateCheck()
+    @State private var isChecking = false
+    @State private var outcome: UpdateCheck.Outcome?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        SettingsRow(title: tr("Updates"), note: answer, isFirst: true) {
+            if case .available(_, let page) = outcome {
+                Button(tr("Download…")) { openURL(page) }
+            } else {
+                Button(tr("Check for Updates…"), action: run).disabled(isChecking)
+            }
+        }
+    }
+
+    private var answer: String? {
+        if isChecking { return tr("Checking…") }
+        return switch outcome {
+        case .latest: tr("You have the latest version.")
+        case .available(let version, _): tr("Version \(version) is available.")
+        case .noRelease: tr("No release has been published yet.")
+        case .failed: tr("Could not check. Try again later.")
+        case nil: nil
+        }
+    }
+
+    private func run() {
+        isChecking = true
+        Task { @MainActor in
+            outcome = await check.run(current: AboutPage.version ?? "")
+            isChecking = false
+            if let answer { AccessibilityNotification.Announcement(answer).post() }
+        }
     }
 }

@@ -16,6 +16,14 @@
 "System Default" = "システムに合わせる";
 "About dispsync" = "dispsync について";
 "Version %@" = "バージョン %@";
+"Updates" = "アップデート";
+"Check for Updates…" = "アップデートを確認…";
+"Checking…" = "確認中…";
+"You have the latest version." = "最新バージョンです";
+"Version %@ is available." = "バージョン %@ があります";
+"Download…" = "ダウンロード…";
+"Could not check. Try again later." = "確認できませんでした。あとでもう一度お試しください";
+"No release has been published yet." = "公開されたバージョンはまだありません";
 "Report a Problem" = "問題を報告";
 "License" = "ライセンス";
 "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "ほかのアプリも %@ の明るさを変えているため、このモニターの同期を止めました。BetterDisplay の輝度の同期をオフにしてから、「明るさを同期」を一度オフにして、もう一度オンにしてください。";

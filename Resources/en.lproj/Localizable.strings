@@ -16,6 +16,14 @@
 "System Default" = "System Default";
 "About dispsync" = "About dispsync";
 "Version %@" = "Version %@";
+"Updates" = "Updates";
+"Check for Updates…" = "Check for Updates…";
+"Checking…" = "Checking…";
+"You have the latest version." = "You have the latest version.";
+"Version %@ is available." = "Version %@ is available.";
+"Download…" = "Download…";
+"Could not check. Try again later." = "Could not check. Try again later.";
+"No release has been published yet." = "No release has been published yet.";
 "Report a Problem" = "Report a Problem";
 "License" = "License";
 "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on." = "Stopped syncing %@ because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.";
