@@ -166,48 +166,110 @@ final class SetupHoldButton: SetupButton {
     }
 }
 
-/// Where the monitor's brightness is between its ends. Only shows it: the arrows move it.
+/// Where the monitor's brightness is between its ends. Dragged by its knob, or clicked anywhere.
+/// The arrow keys come from the window, whatever has the focus.
 private final class SetupLevelView: NSView {
     var percent: Double? {
         didSet {
+            guard percent != oldValue else { return }
             needsDisplay = true
-            if percent != oldValue { NSAccessibility.post(element: self, notification: .valueChanged) }
+            NSAccessibility.post(element: self, notification: .valueChanged)
         }
     }
-    private let nudge: (Int) -> Void
+    var isEnabled = false {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            needsDisplay = true
+            setAccessibilityEnabled(isEnabled)
+        }
+    }
+    private let actions: SetupActions
 
-    init(label: String, nudge: @escaping (Int) -> Void) {
-        self.nudge = nudge
+    init(label: String, actions: SetupActions) {
+        self.actions = actions
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
         setAccessibilityLabel(label)
+        setAccessibilityEnabled(false)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private var knob: NSRect? {
+        percent.map {
+            NSRect(x: (bounds.width - bounds.height) * $0 / 100, y: 0, width: bounds.height, height: bounds.height)
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let thickness = bounds.height * 0.28
         let track = NSRect(x: 0, y: bounds.midY - thickness / 2, width: bounds.width, height: thickness)
         NSColor(white: 0.72, alpha: 1).setFill()
         NSBezierPath(roundedRect: track, xRadius: thickness / 2, yRadius: thickness / 2).fill()
-        guard let percent else { return }
-        let knob = NSRect(
-            x: (bounds.width - bounds.height) * percent / 100, y: 0, width: bounds.height, height: bounds.height)
-        NSColor(white: 0.42, alpha: 1).setFill()
+        guard let knob else { return }
+        NSColor(white: isEnabled ? 0.42 : 0.64, alpha: 1).setFill()
         NSBezierPath(ovalIn: knob).fill()
     }
 
-    override func accessibilityValue() -> Any? { percent.map { tr("\(Int($0.rounded()))%") } }
+    // MARK: Mouse
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, let knob else { return }
+        let start = convert(event.locationInWindow, from: nil).x
+        // Taken by the knob, it does not jump. Anywhere else, the knob goes to the pointer.
+        let grip = knob.minX...knob.maxX ~= start ? start - knob.midX : 0
+        if grip == 0 { drag(to: start) }
+        window?.trackEvents(
+            matching: [.leftMouseDragged, .leftMouseUp], timeout: NSEvent.foreverDuration, mode: .eventTracking
+        ) { [weak self] event, stop in
+            guard let event else { return }
+            guard let self, window != nil else { return stop.pointee = true }
+            if event.type == .leftMouseUp {
+                stop.pointee = true
+            } else {
+                drag(to: convert(event.locationInWindow, from: nil).x - grip)
+            }
+        }
+    }
+
+    private func drag(to x: CGFloat) {
+        guard isEnabled else { return }  // The screens may be prepared again meanwhile.
+        let share = (x - bounds.height / 2) / max(1, bounds.width - bounds.height)
+        actions.move(min(max(share, 0), 1) * 100)
+    }
+
+    // MARK: VoiceOver
+
+    override func accessibilityValue() -> Any? { percent.map { NSNumber(value: $0.rounded()) } }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: 0) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: 100) }
+    override func accessibilityValueDescription() -> String? { percent.map { tr("\(Int($0.rounded()))%") } }
+
+    override func setAccessibilityValue(_ value: Any?) {
+        if isEnabled, let value = value as? NSNumber { actions.move(value.doubleValue) }
+    }
 
     override func accessibilityPerformIncrement() -> Bool {
-        nudge(1)
-        return true
+        actions.nudge(1)
+        return isEnabled
     }
 
     override func accessibilityPerformDecrement() -> Bool {
-        nudge(-1)
-        return true
+        actions.nudge(-1)
+        return isEnabled
+    }
+}
+
+extension WhitePatchesView {
+    /// What to do on the monitor, and in which round.
+    func say(_ picker: WhitePicker) {
+        guard case .round(let round) = picker.stage else { return }
+        say(tr("Click the color closest to your MacBook’s screen") + "   "
+            + tr("\(round + 1) / \(WhitePicker.steps.count)"))
     }
 }
 
@@ -255,6 +317,8 @@ struct SetupActions {
     var back: () -> Void = {}
     var leave: () -> Void = {}
     var nudge: (Int) -> Void = { _ in }
+    /// Sets the monitor's brightness in percent.
+    var move: (Double) -> Void = { _ in }
 }
 
 /// One screen of one step, except the monitor's in the colour step, which is the picker's own.
@@ -267,6 +331,8 @@ final class SetupScreenView: PlainView {
     private let scale: CGFloat
     private var level: SetupLevelView?
     private var progress: NSTextField?
+    /// In the brightness steps, and what it says once there is something to compare.
+    private var instruction: (label: NSTextField, text: String)?
     private var waiting: [SetupButton] = []
 
     /// The built-in display's side.
@@ -296,7 +362,13 @@ final class SetupScreenView: PlainView {
         let text = step == .white
             ? tr("On \(monitorName), choose the color closest to this one.")
             : tr("Adjust \(monitorName) until it is as bright as this screen.")
-        announcement = text
+        let heading = label(text, 36, .semibold, white: 0.3)
+        if step == .white {
+            announcement = text
+        } else {
+            instruction = (heading, text)
+            heading.stringValue = ""
+        }
         let back = SetupButton(tr("Back"), .quietGrey, scale: 1.2 * scale, press: actions.back)
         let cancel = SetupButton(tr("Cancel"), .quietGrey, scale: 1.2 * scale, press: actions.leave)
         buttons = [back, cancel]
@@ -305,7 +377,7 @@ final class SetupScreenView: PlainView {
         progress = step == .white ? count : nil
         let row = NSStackView(views: [back, cancel])
         row.spacing = 12 * scale
-        place(stack([label(text, 36, .semibold, white: 0.3), step == .white ? count : dots, row], spacing: 22), atBottom: true)
+        place(stack([heading, step == .white ? count : dots, row], spacing: 22), atBottom: true)
     }
 
     /// The monitor's side.
@@ -323,6 +395,7 @@ final class SetupScreenView: PlainView {
             mark.contentTintColor = SetupLook.gold
             mark.setAccessibilityElement(false)
             place(stack([mark, label(monitorName, 28, .medium, white: 0.66)], spacing: 30), atBottom: false)
+            place(label(tr("Click Start on your MacBook’s screen"), 24, white: 0.56), atBottom: true)
             return
         }
         let darker = SetupButton("←", .outlined, scale: 1.5 * scale) { actions.nudge(-1) }
@@ -332,16 +405,18 @@ final class SetupScreenView: PlainView {
             button.setPeriodicDelay(0.4, interval: 0.06)
             button.setAccessibilityLabel(name)
         }
-        let level = SetupLevelView(label: tr("\(monitorName) brightness"), nudge: actions.nudge)
+        let level = SetupLevelView(label: tr("\(monitorName) brightness"), actions: actions)
         self.level = level
-        level.widthAnchor.constraint(equalToConstant: 340 * scale).isActive = true
-        level.heightAnchor.constraint(equalToConstant: 22 * scale).isActive = true
+        level.widthAnchor.constraint(equalToConstant: 460 * scale).isActive = true
+        level.heightAnchor.constraint(equalToConstant: 34 * scale).isActive = true
         let next = SetupButton(tr("Next"), .grey, scale: 1.3 * scale, press: actions.next)
         buttons = [darker, brighter, next]
         waiting = buttons
         let row = NSStackView(views: [darker, level, brighter])
         row.spacing = 18 * scale
-        place(stack([row, next], spacing: 26), atBottom: true)
+        let heading = label("", 26, .medium, white: 0.42)
+        instruction = (heading, tr("Drag until it is as bright as your MacBook"))
+        place(stack([heading, row, next], spacing: 26), atBottom: true)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -355,7 +430,16 @@ final class SetupScreenView: PlainView {
         if let progress, case .round(let round) = setup.picker.stage {
             progress.stringValue = tr("\(round + 1) / \(WhitePicker.steps.count)")
         }
+        if let instruction {
+            let text = setup.isReady ? instruction.text : tr("Preparing the screens…")
+            if instruction.label.stringValue != text {
+                instruction.label.stringValue = text
+                // Once is enough, and the built-in display's says more.
+                if window != nil, level == nil { SetupLook.announce(text) }
+            }
+        }
         level?.percent = setup.percent
+        level?.isEnabled = setup.isReady
         // Until the built-in display has reached its level there is nothing to compare with.
         for button in waiting where button.isEnabled != setup.isReady { button.isEnabled = setup.isReady }
     }
@@ -414,7 +498,10 @@ final class SetupBarView: NSView {
         let row = NSStackView(views: [hold, back, again, cancel, use])
         row.spacing = 4
         row.setCustomSpacing(14, after: cancel)
-        let content = NSStackView(views: [row])
+        let heading = NSTextField(labelWithString: tr("Done. Compare your own windows on both displays."))
+        heading.font = .systemFont(ofSize: 15, weight: .medium)
+        heading.textColor = NSColor(white: 0.86, alpha: 1)
+        let content = NSStackView(views: [heading, row])
         content.orientation = .vertical
         content.spacing = 8
         if turnsSyncOn {
@@ -428,7 +515,7 @@ final class SetupBarView: NSView {
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            content.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            content.topAnchor.constraint(equalTo: topAnchor, constant: 16),
             content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: turnsSyncOn ? -14 : -12),
         ])
         frame.size = fittingSize

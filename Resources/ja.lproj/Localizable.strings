@@ -101,3 +101,7 @@
 "Done. Compare your own windows on both displays." = "できました。いつものウインドウを、2つの画面で見比べてください。";
 "Showing the picture from before" = "調整前を表示しています";
 "Showing the new picture" = "調整後を表示しています";
+"Preparing the screens…" = "画面の明るさを準備しています…";
+"Click Start on your MacBook’s screen" = "MacBook の画面で「はじめる」をクリック";
+"Click the color closest to your MacBook’s screen" = "MacBook の画面にいちばん近い色をクリック";
+"Drag until it is as bright as your MacBook" = "MacBook と同じ明るさになるまで動かす";

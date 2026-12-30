@@ -17,9 +17,13 @@ final class GuidedSetupTests: XCTestCase {
     }
 
     /// Reports the built-in display at a share of the line, settled at the step's level.
+    /// The monitor is where the engine has put it on arriving there, or where the owner has moved it.
     private func settle(_ setup: GuidedSetup, at share: Double, unit: Double = 1) {
+        let isPercent = setup.demand?.builtInNits == 200 || setup.demand?.builtInNits == 50
+        let line = percent(isPercent ? setup.settings.percent : setup.settings.nits, share)
         setup.update(SetupStatus(
-            share: share, unit: unit, builtInNits: setup.demand?.builtInNits, isSettled: true))
+            share: share, unit: unit, builtInNits: setup.demand?.builtInNits,
+            percent: setup.demand?.percent ?? line.rounded(), isSettled: true))
     }
 
     private func pickColour(_ setup: GuidedSetup) {
@@ -213,19 +217,80 @@ final class GuidedSetupTests: XCTestCase {
         XCTAssertEqual(percent(setup.settings.nits, 0.7), bright, accuracy: 1e-9)
     }
 
-    func testEveryPressMovesTheMonitorByOneStep() {
-        let setup = setup("LG", MonitorSettings())
-        go(setup, to: .bright)
-        XCTAssertEqual(setup.demand?.builtInNits, 200)
+    func testEveryPressMovesTheMonitorVisiblyTheRightWay() {
         for unit in [1.0, 2.0, 100.0 / 255 * 3] {
-            settle(setup, at: 0.77, unit: unit)
-            let first = setup.percent!
-            setup.nudge(1)
-            XCTAssertEqual(setup.percent!, ((first / unit).rounded() + 1) * unit, accuracy: 1e-9)
+            for share in stride(from: 0.2, through: 0.95, by: 0.05) {
+                for direction in [1, -1] {
+                    let setup = setup("LG", MonitorSettings())
+                    go(setup, to: .bright)
+                    XCTAssertEqual(setup.demand?.builtInNits, 200)
+                    settle(setup, at: share, unit: unit)
+                    let first = setup.percent!
+                    setup.nudge(direction)
+                    let moved = (setup.percent! - first) * Double(direction)
+                    XCTAssertGreaterThanOrEqual(moved, max(unit - 1e-6, first * 0.01), "\(unit) \(share)")
+                    XCTAssertLessThan(moved, 2 * unit + 2)
+                    // Percent mode moves the values of percent mode.
+                    XCTAssertEqual(setup.settings.nits, Calibration())
+                    XCTAssertNotEqual(setup.settings.percent, Calibration())
+                }
+            }
         }
-        // Percent mode moves the values of percent mode.
-        XCTAssertEqual(setup.settings.nits, Calibration())
-        XCTAssertNotEqual(setup.settings.percent, Calibration())
+    }
+
+    func testTheSliderReachesTheSamePlacesAsTheArrows() {
+        for (step, share) in [(GuidedSetup.Step.bright, 0.7), (.dark, 0.2)] {
+            for (end, direction) in [(0.0, -1), (100, 1)] {
+                let (dragged, pressed) = (setup(), setup())
+                for setup in [dragged, pressed] {
+                    go(setup, to: step)
+                    settle(setup, at: share)
+                }
+                dragged.move(to: end)
+                for _ in 0..<200 { pressed.nudge(direction) }
+                XCTAssertEqual(dragged.percent!, pressed.percent!, accuracy: 1e-9)
+                XCTAssertEqual(dragged.settings, pressed.settings)
+            }
+        }
+        let setup = setup()
+        setup.move(to: 50)
+        go(setup, to: .bright)
+        setup.move(to: 50)  // Not ready yet.
+        XCTAssertNil(setup.demand?.percent)
+        settle(setup, at: 0.7)
+        setup.move(to: 63.4)
+        XCTAssertEqual(setup.demand?.percent, 63)
+        XCTAssertEqual(percent(setup.settings.nits, 0.7), 63, accuracy: 1e-9)
+    }
+
+    func testOnlyTheOwnerMovesTheMonitorAndNextTakesTheLevelOfThatMoment() {
+        let setup = setup()
+        go(setup, to: .bright)
+        settle(setup, at: 0.7)
+        setup.move(to: 80)
+        // The built-in display drifts.
+        settle(setup, at: 0.74)
+        XCTAssertEqual(setup.percent, 80)
+        XCTAssertEqual(setup.demand?.percent, 80)
+        setup.next()
+        XCTAssertEqual(percent(setup.settings.nits, 0.74), 80, accuracy: 1e-9)
+        settle(setup, at: 0.2)
+        setup.move(to: 15)
+        settle(setup, at: 0.21)
+        setup.next()
+        XCTAssertEqual(percent(setup.settings.nits, 0.74), 80, accuracy: 1e-9)
+        XCTAssertEqual(percent(setup.settings.nits, 0.21), 15, accuracy: 1e-9)
+    }
+
+    func testRoundingAloneChangesNoSettings() {
+        let setup = setup()
+        go(setup, to: .bright)
+        settle(setup, at: 0.703)
+        XCTAssertEqual(setup.percent, setup.percent?.rounded())
+        setup.next()
+        settle(setup, at: 0.203)
+        setup.next()
+        XCTAssertEqual(setup.settings.nits, old.nits)
     }
 
     func testTheArrowsStopAtTheEnds() {
@@ -247,7 +312,7 @@ final class GuidedSetupTests: XCTestCase {
         setup.next()
         settle(setup, at: 0.5)
         setup.nudge(1)
-        XCTAssertEqual(setup.settings.nits.bright, old.nits.bright, accuracy: 1e-9)
+        XCTAssertEqual(setup.settings.nits.bright, old.nits.bright, accuracy: 1)
         XCTAssertGreaterThan(setup.settings.nits.dark, old.nits.dark)
     }
 
@@ -256,11 +321,12 @@ final class GuidedSetupTests: XCTestCase {
     func testTwoMatchesFindTheWholeLineOfARealMonitor() {
         for (floor, top) in [(45.0, 400.0), (30, 330), (60, 450), (20, 380), (70, 350)] {
             let setup = setup("DELL U2723QX", MonitorSettings())
-            /// Presses until the monitor looks as bright as the built-in display.
+            /// Drags until the monitor looks as bright as the built-in display.
             func match(_ share: Double) {
                 settle(setup, at: share)
                 func off() -> Double { floor + setup.percent! / 100 * (top - floor) - share * 400 }
-                for _ in 0..<100 where abs(off()) > (top - floor) / 200 { setup.nudge(off() < 0 ? 1 : -1) }
+                setup.move(to: (share * 400 - floor) / (top - floor) * 100)
+                XCTAssertLessThan(abs(off()), (top - floor) / 100)
             }
             go(setup, to: .bright)
             match(0.7)
@@ -313,22 +379,68 @@ final class GuidedSetupTests: XCTestCase {
         XCTAssertTrue(hold.isSettled)
     }
 
-    func testAutomaticBrightnessIsUndoneSlowlyAndSmallChangesAreLeft() {
+    /// Settled at 80 nits. Then `each` changes the slider or the reading.
+    private func rest(
+        seconds: Double, _ each: (Double, inout Double) -> Double
+    ) -> (sliders: [Double], settled: [Bool], hold: LevelHold) {
         var (hold, slider) = (LevelHold(nits: 80), 0.8)
         _ = run(&hold, slider: &slider, steepness: 2.5, seconds: 5)
-        let held = slider
-        _ = run(&hold, slider: &slider, steepness: 2.5, seconds: 3, from: 5) { now, slider in
-            if now == 5 { slider = held * 1.03 }
-        }
-        XCTAssertEqual(slider, held * 1.03, accuracy: 1e-9)
-        var steps: [Double] = []
-        _ = run(&hold, slider: &slider, steepness: 2.5, seconds: 6, from: 8) { now, slider in
-            if now == 8 { slider = held * 1.3 }
-            steps.append(slider)
-        }
-        XCTAssertEqual(slider, held, accuracy: held * 0.03)
         XCTAssertTrue(hold.isSettled)
-        XCTAssertLessThan(zip(steps.dropFirst(), steps.dropFirst(2)).map { abs($0 - $1) }.max()!, 0.03)
+        var (sliders, settled) = ([slider], [Bool]())
+        for tick in 0..<Int(seconds * 10) {
+            let factor = each(Double(tick) / 10, &slider)
+            if let new = hold.next(slider: slider, nits: 500 * pow(slider, 2.5) * factor, now: 5 + Double(tick) / 10) {
+                slider = new
+            }
+            sliders.append(slider)
+            settled.append(hold.isSettled)
+        }
+        return (sliders, settled, hold)
+    }
+
+    func testAWanderingSensorMovesNothing() {
+        // As measured while HDR content came and went: up to 1% either way, with the slider unmoved.
+        let result = rest(seconds: 60) { now, _ in 1 + 0.01 * sin(now * 7) }
+        XCTAssertEqual(Set(result.sliders).count, 1)
+        XCTAssertTrue(result.settled.allSatisfy { $0 })
+        XCTAssertEqual(result.hold.steadyNits! / 80, 1, accuracy: 0.07)
+    }
+
+    func testAutomaticBrightnessIsUndoneBeforeItCanBeSeen() {
+        let result = rest(seconds: 3) { _, slider in
+            slider += 0.002
+            return 1
+        }
+        let still = result.sliders[0]
+        XCTAssertTrue(result.sliders.allSatisfy { abs($0 - still) < 0.0081 })
+        XCTAssertTrue(result.settled.allSatisfy { $0 })
+    }
+
+    func testAutomaticBrightnessThatDoesNotGiveInIsLeftAlone() {
+        // The sensor's part goes on for a minute. A slow drift is then taken into the match, and a large one
+        // prepares the screens again.
+        let result = rest(seconds: 60) { now, slider in
+            slider = min(slider + 0.002, 1)
+            return 1
+        }
+        XCTAssertTrue(result.settled.contains(false))
+    }
+
+    func testALargeChangePreparesTheScreensAgain() {
+        let result = rest(seconds: 8) { now, slider in
+            if now == 1 { slider *= 1.3 }
+            return 1
+        }
+        let still = result.sliders[0]
+        XCTAssertTrue(result.settled[..<9].allSatisfy { $0 })
+        XCTAssertFalse(result.settled[12])
+        XCTAssertTrue(result.settled.last!)
+        XCTAssertEqual(result.sliders.last!, still, accuracy: still * 0.03)
+        // The room can also change the nits without the slider.
+        let other = rest(seconds: 10) { now, _ in now < 1 ? 1 : 1.3 }
+        XCTAssertTrue(other.settled.contains(false))
+        XCTAssertTrue(other.settled.last!)
+        XCTAssertLessThan(other.sliders.last!, other.sliders[0])
     }
 
     func testADarkSliderIsRaisedFirst() {

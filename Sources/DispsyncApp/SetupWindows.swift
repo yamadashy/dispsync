@@ -49,7 +49,8 @@ final class SetupWindows {
     private var actions: SetupActions {
         SetupActions(
             next: { [weak self] in self?.perform { $0.next() } }, back: { [weak self] in self?.perform { $0.back() } },
-            leave: { [weak self] in self?.setup.leave() }, nudge: { [weak self] in self?.nudge($0) })
+            leave: { [weak self] in self?.setup.leave() }, nudge: { [weak self] in self?.nudge($0) },
+            move: { [weak self] percent in self?.perform { $0.move(to: percent) } })
     }
 
     func show() {
@@ -116,6 +117,7 @@ final class SetupWindows {
         let space = monitor.matchScreen()
         monitorView?.paint(in: space)
         if let patchesView, setup.step == .white {
+            patchesView.say(setup.picker)
             patchesView.show(setup.picker, preview: preview(), colorSpace: space, pause: pause)
         }
     }

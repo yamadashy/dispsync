@@ -30,6 +30,8 @@ public final class GuidedSetup {
     private let before: MonitorSettings
     private let ended: (End) -> Void
     private var reading: SetupStatus?
+    /// What the owner has set the monitor to in this step. Nil while it is where the step began.
+    private var chosen: Double?
     /// The bright match, kept while the dark one is made.
     private var bright: SetupLevels.Match?
     /// The calibration that the dark step began with, for going back.
@@ -56,7 +58,7 @@ public final class GuidedSetup {
         }
         return SetupDemand(
             monitorID: monitorID, settings: settings, showsBefore: showsBefore,
-            builtInNits: level.map { SetupLevels.nits($0, maxNits: maxNits, mode: mode) })
+            builtInNits: level.map { SetupLevels.nits($0, maxNits: maxNits, mode: mode) }, percent: chosen)
     }
 
     /// The tint to show instead of the saved one, or nil for that one. The picker draws its patches
@@ -72,7 +74,7 @@ public final class GuidedSetup {
         reading = status.flatMap { $0.builtInNits == demand?.builtInNits ? $0 : nil }
     }
 
-    /// False until the built-in display has reached the step's level.
+    /// False until both displays are at rest at the step's level, and again if a large change moves them.
     public var isReady: Bool {
         switch step {
         case .bright, .dark: reading?.isSettled == true && reading?.share != nil
@@ -80,11 +82,8 @@ public final class GuidedSetup {
         }
     }
 
-    /// The monitor's brightness, 0-100, in the brightness steps.
-    public var percent: Double? {
-        guard step == .bright || step == .dark, let share = reading?.share else { return nil }
-        return SetupLevels.percent(calibration, at: share)
-    }
+    /// The monitor's brightness, 0-100, in the brightness steps. Only the owner moves it.
+    public var percent: Double? { step == .bright || step == .dark ? chosen ?? reading?.percent : nil }
 
     // MARK: What the owner does
 
@@ -97,11 +96,11 @@ public final class GuidedSetup {
         case .white:
             break
         case .bright:
-            guard let share = reading?.share else { return }
-            bright = SetupLevels.Match(share: share, percent: SetupLevels.percent(calibration, at: share))
+            bright = takeMatch()
             afterBright = calibration
             enter(.dark)
         case .dark:
+            _ = takeMatch()
             enter(.done)
         case .done:
             end(.use(settings))
@@ -116,19 +115,54 @@ public final class GuidedSetup {
         enter(.bright)
     }
 
-    /// One step of the monitor's brightness: 1 is brighter, -1 darker. Nothing happens at the end of the range.
+    /// One press of an arrow: 1 is brighter, -1 darker. Nothing happens at the end of the range.
+    ///
+    /// It moves the monitor by about 2%, which is about what one can see, and by at least one of its own steps.
     public func nudge(_ direction: Int) {
+        guard let reading, let shown = percent else { return }
+        // The monitor may start between two places. Then the first press is a little longer, not shorter.
+        let place = (shown / reading.unit - Double(direction) * 1e-6).rounded(direction > 0 ? .up : .down)
+        move(toPlace: place + Double(direction) * max(1, (place * 0.02).rounded()))
+    }
+
+    /// The slider was dragged or clicked. Beyond what a calibration can reach, it stops there, like the arrows.
+    public func move(to percent: Double) {
+        guard let reading else { return }
+        move(toPlace: (percent / reading.unit).rounded())
+    }
+
+    /// Places are whole steps of the monitor.
+    private func move(toPlace wanted: Double) {
         guard !isFinished, isReady, let reading, let share = reading.share, let shown = percent else { return }
-        // From what the monitor really shows, so that every press can be seen.
-        let next = ((shown / reading.unit).rounded() + Double(direction)) * reading.unit
-        guard (-0.001...100.001).contains(next) else { return }
-        let match = SetupLevels.Match(share: share, percent: next)
-        let new = switch step {
-        case .bright: SetupLevels.movingBright(of: calibration, to: match)
-        case .dark: bright.flatMap { SetupLevels.moving(calibration, to: match, keeping: $0) }
-        default: Calibration?.none
+        let unit = reading.unit
+        let place = (shown / unit).rounded()
+        var next = min(max(wanted, 0), (100 / unit + 1e-6).rounded(.down))
+        while next != place {
+            let percent = min(next * unit, 100)
+            if let new = solved(SetupLevels.Match(share: share, percent: percent)) {
+                (calibration, chosen) = (new, percent)
+                return
+            }
+            next += next < place ? 1 : -1
         }
-        if let new { calibration = new }
+    }
+
+    private func solved(_ match: SetupLevels.Match) -> Calibration? {
+        step == .bright
+            ? SetupLevels.movingBright(of: calibration, to: match)
+            : bright.flatMap { SetupLevels.moving(calibration, to: match, keeping: $0) }
+    }
+
+    /// The match as it is right now. The built-in display may have drifted a little since the last press, while
+    /// the monitor stayed, so the calibration is worked out again.
+    private func takeMatch() -> SetupLevels.Match? {
+        guard let reading, let share = reading.share, let percent else { return nil }
+        // Where the line gives the same monitor value anyway, rounding is no reason to move it.
+        let line = SetupLevels.percent(calibration, at: share)
+        if abs(line - percent) > reading.unit * 0.5 + 1e-6, let new = solved(.init(share: share, percent: percent)) {
+            calibration = new
+        }
+        return SetupLevels.Match(share: share, percent: SetupLevels.percent(calibration, at: share))
     }
 
     public func back() {
@@ -174,7 +208,7 @@ public final class GuidedSetup {
     private func enter(_ new: Step) {
         step = new
         showsBefore = false
-        reading = nil
+        (reading, chosen) = (nil, nil)
     }
 
     private func end(_ end: End) {

@@ -10,21 +10,30 @@ public struct SetupDemand: Equatable {
     public var showsBefore = false
     /// The level to bring the built-in display to and hold it at. Nil for its brightness from before.
     public var builtInNits: Double?
+    /// What the owner has set the monitor to at that level, 0-100. Until then it stays where the settings put
+    /// it when the level was reached.
+    public var percent: Double?
 }
 
 /// How the engine gets on with it.
 public struct SetupStatus: Equatable {
     /// How far along the calibration's line the built-in display is now, 0-1. Nil if it is off.
+    /// At a level, from the last second's readings.
     public var share: Double?
     /// The smallest step of the monitor's brightness, in percent.
     public var unit = 1.0
     /// The level this is about, as in SetupDemand.
     public var builtInNits: Double?
-    /// Whether the built-in display has reached it.
+    /// Where the monitor is kept at that level, 0-100. Nil until the level is reached for the first time.
+    public var percent: Double?
+    /// Whether both displays are at rest there.
     public var isSettled = false
 
-    public init(share: Double? = nil, unit: Double = 1, builtInNits: Double? = nil, isSettled: Bool = false) {
-        (self.share, self.unit, self.builtInNits, self.isSettled) = (share, unit, builtInNits, isSettled)
+    public init(
+        share: Double? = nil, unit: Double = 1, builtInNits: Double? = nil, percent: Double? = nil, isSettled: Bool = false
+    ) {
+        (self.share, self.unit, self.builtInNits) = (share, unit, builtInNits)
+        (self.percent, self.isSettled) = (percent, isSettled)
     }
 }
 

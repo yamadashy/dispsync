@@ -78,9 +78,11 @@ At 70% and 20%, the whole range of **Bright** or **Dark** alone fits between the
 
 **Solving for both.** **Bright** and **Dark** are the ends of the line, and each acts on every level between them. So in the dark step the line turns around the bright match, which stays as it was, and both values are worked out from the two matches. They can lie outside the range of the sliders in the settings.
 
-**Holding the level.** Only the slider of the built-in display can be set, and the nits it gives differ between Macs. So the app moves it, measures, and moves it again. Automatic brightness stays on; if it moves the display by more than about 12% for a second, the app slowly moves it back.
+**Holding the level.** Only the slider of the built-in display can be set, and the nits it gives differ between Macs. So the app moves it, measures, and moves it again. Until both displays are at rest, the screens say **Preparing the screens…** and the controls are off. Automatic brightness stays on; the app undoes its small steps on the slider before they can be seen. After a change by hand, or of more than about 12% for a second, it prepares the screens again.
 
-**Following.** The monitor follows the built-in display during the setup even with sync off. Other monitors are left as they are until it ends. **Use These Settings** saves and turns sync on.
+**Keeping still.** While you compare, the monitor does not follow the built-in display: only the slider and the arrows move it. **Next** takes the level of the built-in display at that moment, from the last second’s readings, so a small drift is part of the match. (The readings wander by about 1% while HDR content comes or goes.)
+
+**Following.** While a level is being prepared and in the last step, the monitor follows the built-in display, even with sync off. Other monitors are left as they are until it ends. **Use These Settings** saves and turns sync on.
 
 **Putting back.** Any other way out restores the built-in brightness, the monitor's brightness and its tint; the settings were never changed. That covers Cancel, Esc, sleep, unplugging, mirroring, switching users and quitting. The old values are also saved while the setup runs, so after a crash the next launch puts them back, and an unplugged monitor gets its own when it returns while the app runs. A display that shows something the setup did not write is left alone.
 

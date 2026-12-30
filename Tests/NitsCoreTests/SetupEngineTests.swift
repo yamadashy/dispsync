@@ -33,7 +33,9 @@ private final class Desk {
     var time = 1000.0
     var slider: Double? = 0.6
     var sliderWrites: [Double] = []
-    var nits: Double? { slider.flatMap { $0 > 0 ? 500 * pow($0, 2.5) : nil } }
+    /// What the sensor reads differently from what the slider gives.
+    var wander: (TimeInterval) -> Double = { _ in 1 }
+    var nits: Double? { slider.flatMap { $0 > 0 ? 500 * pow($0, 2.5) * wander(time) : nil } }
     lazy var dell = Monitor(self, "A", "DELL U2723QX", 93)
     lazy var lg = Monitor(self, "L", "LG", 40)
     lazy var displays = [dell]
@@ -105,6 +107,71 @@ final class SetupEngineTests: XCTestCase {
         XCTAssertEqual(Double(dell.value), 90 * share - 5 * (1 - share), accuracy: 0.51)
         XCTAssertEqual(engine.status.setup?.isSettled, true)
         XCTAssertNil(engine.status.monitors.first?.problem)
+    }
+
+    func testAWanderingSensorDoesNotMoveTheMonitor() {
+        let engine = desk.engine()
+        desk.wander = { 1 + 0.01 * sin($0 * 7) }
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 6)
+        XCTAssertEqual(engine.status.setup?.isSettled, true)
+        let (value, writes, sliders) = (dell.value, dell.writes.count, desk.sliderWrites.count)
+        let percent = engine.status.setup?.percent
+        XCTAssertEqual(percent, Double(value))
+        desk.run(engine, for: 60) { XCTAssertEqual(engine.status.setup?.percent, percent) }
+        // Also a drift of 6% stays where it is.
+        desk.wander = { _ in 1.06 }
+        desk.run(engine, for: 20) { XCTAssertEqual(engine.status.setup?.isSettled, true) }
+        XCTAssertEqual(engine.status.setup!.share!, desk.nits! / 400, accuracy: 1e-9)
+        XCTAssertEqual(dell.writes.count, writes)
+        XCTAssertEqual(desk.sliderWrites.count, sliders)
+    }
+
+    func testTheOwnersValueIsShownAndStaysThroughALargeChange() {
+        let engine = desk.engine()
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 6)
+        var chosen = demand(level: 280)
+        chosen.percent = 71
+        engine.setSetup(chosen)
+        desk.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 71)
+        XCTAssertEqual(engine.status.setup?.percent, 71)
+        let writes = dell.writes.count
+        desk.slider! *= 0.7
+        desk.run(engine, for: 0.5)
+        XCTAssertEqual(engine.status.setup?.isSettled, false)
+        desk.run(engine, for: 6)
+        XCTAssertEqual(engine.status.setup?.isSettled, true)
+        XCTAssertEqual(desk.nits!, 280, accuracy: 15)
+        XCTAssertEqual(dell.writes.count, writes)
+    }
+
+    func testADragDoesNotFloodTheMonitor() {
+        let engine = desk.engine()
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 6)
+        let (writes, start) = (dell.writes.count, desk.time)
+        var chosen = demand(level: 280)
+        desk.run(engine, for: 3) {
+            chosen.percent = 60 + ((self.desk.time - start) * 10).rounded()
+            engine.setSetup(chosen)
+        }
+        desk.run(engine, for: 2)
+        XCTAssertEqual(Double(dell.value), chosen.percent)
+        XCTAssertLessThan(dell.writes.count - writes, 22)
+        XCTAssertGreaterThan(dell.writes.count - writes, 8)
+        XCTAssertNil(engine.status.monitors.first?.problem)
+    }
+
+    func testTheStepWaitsForTheMonitorToo() {
+        let engine = desk.engine()
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 10) {
+            guard engine.status.setup?.isSettled == true else { return }
+            XCTAssertEqual(engine.status.setup?.percent, Double(self.dell.value))
+        }
+        XCTAssertEqual(engine.status.setup?.isSettled, true)
     }
 
     func testAWholeSetupNeverLooksLikeAnotherApp() {

@@ -103,9 +103,14 @@ final class WhitePatchesView: PlainView {
     private var focus = WhitePicker.Place.centre
     private var showsFocus = false
     private var reveal: DispatchWorkItem?
+    /// What to do, below the patches, for the guided setup. A grey that does not draw the eye.
+    private let caption = NSTextField(labelWithString: "")
 
     init() {
         super.init(.black)
+        caption.textColor = NSColor(white: 0.56, alpha: 1)
+        caption.isHidden = true
+        addSubview(caption)
         ring.isHidden = true
         ring.setAccessibilityElement(false)
         addSubview(ring)
@@ -156,15 +161,31 @@ final class WhitePatchesView: PlainView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: reveal)
     }
 
+    func say(_ text: String) {
+        guard caption.stringValue != text else { return }
+        caption.stringValue = text
+        caption.isHidden = false
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         // Square patches with wide gaps, the same whatever the shape of the screen.
         let unit = min(bounds.width, bounds.height) / 100
         let (side, pitch) = (22 * unit, 30 * unit)
+        // Some more room between the patches and the words.
+        let middle = bounds.midY + (caption.isHidden ? 0 : 3 * unit)
+        if !caption.isHidden {
+            caption.font = .systemFont(ofSize: 2.4 * unit, weight: .medium)
+            let size = caption.fittingSize
+            let low = middle - pitch - side / 2
+            caption.frame = NSRect(
+                x: bounds.midX - size.width / 2, y: low - 5.5 * unit - size.height, width: size.width, height: size.height)
+        }
         for patch in patches {
             patch.frame = NSRect(
                 x: bounds.midX + CGFloat(patch.place.column) * pitch - side / 2,
-                y: bounds.midY - CGFloat(patch.place.row) * pitch - side / 2, width: side, height: side)
+                y: middle - CGFloat(patch.place.row) * pitch - side / 2, width: side, height: side)
         }
         placeRing()
     }

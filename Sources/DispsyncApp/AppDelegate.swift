@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             screens: screens, monitor: monitor, settings: model.settings(of: monitor), syncIsOn: latest.syncOn,
             preview: { [whiteTint] in whiteTint?.preview(on: screens.gamma) ?? .straight },
             apply: { [worker, whiteTint] demand, tint in
-                worker?.perform { $0.setSetup(demand) }
+                worker?.setSetup(demand)
                 whiteTint?.show(tint, for: key)
             },
             finished: { [weak self] in self?.setupEnded($0, monitor) },

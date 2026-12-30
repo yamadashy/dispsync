@@ -134,6 +134,10 @@ public final class SyncEngine {
         /// What to put back. Nothing is written before it is known.
         var before: SetupRecord?
         var hold: LevelHold?
+        /// Where the monitor is kept at the level, so that only the owner moves it. Nil until the level is reached.
+        var kept: UInt16?
+        /// The monitor has confirmed that value.
+        var isMonitorAtRest = false
         /// The slider is not where it was before.
         var isBuiltInMoved = false
         /// Other than now, the monitor was left alone when the setup began.
@@ -276,6 +280,8 @@ public final class SyncEngine {
         setup?.demand = demand
         if demand.builtInNits != old || setup?.hold == nil {
             setup?.hold = demand.builtInNits.map(LevelHold.init)
+            setup?.kept = nil
+            setup?.isMonitorAtRest = false
         }
         if demand.builtInNits == nil { returnBuiltIn() }
     }
@@ -342,7 +348,15 @@ public final class SyncEngine {
             saveSetup()
             writeSlider(new)
         }
+        if setup?.kept == nil, let hold = setup?.hold, hold.isSettled {
+            setup?.kept = target(monitors[index], with: current.demand.settings, nits: hold.steadyNits)
+        }
+        let id = monitors[index].id
         if let target = target(monitors[index]) { follow(target, at: index) } else { checkIfDue(index) }
+        if let kept = setup?.kept, let link = monitors.first(where: { $0.id == id })?.link,
+           !writesAllowed || (link.value == kept && link.isConfirmed) {
+            setup?.isMonitorAtRest = true
+        }
     }
 
     /// Before each write, so that not even a crash leaves something nobody knows about.
@@ -533,12 +547,16 @@ public final class SyncEngine {
 
     private func target(_ monitor: Monitor) -> UInt16? {
         guard let setup, setup.demand.monitorID == monitor.id else { return target(monitor, with: monitor.settings) }
+        if let kept = setup.kept, let link = monitor.link {
+            return setup.demand.percent.map { UInt16(min(max($0 / 100, 0), 1) * Double(link.max) + 0.5) } ?? kept
+        }
         guard setup.demand.showsBefore else { return target(monitor, with: setup.demand.settings) }
         return status.syncOn ? target(monitor, with: monitor.settings) : setup.before?.value
     }
 
-    private func target(_ original: Monitor, with settings: MonitorSettings) -> UInt16? {
-        guard let link = original.link, let nits = status.nits else { return nil }
+    /// `nits` is the built-in display's, if other than the last reading.
+    private func target(_ original: Monitor, with settings: MonitorSettings, nits: Double? = nil) -> UInt16? {
+        guard let link = original.link, let nits = nits ?? status.nits else { return nil }
         var monitor = original
         monitor.settings = settings
         switch monitor.mode {
@@ -715,11 +733,14 @@ public final class SyncEngine {
         guard setup.before != nil, let monitor = monitors.first(where: { $0.id == setup.demand.monitorID }),
               let link = monitor.link else { return nil }
         let isPercent = monitor.maxNits == nil || setup.demand.settings.mode == .percent
-        let share = isPercent ? slider : status.nits.flatMap { nits in monitor.maxNits.map { nits / $0 } }
+        let nits = setup.hold?.steadyNits ?? status.nits
+        let share = isPercent ? slider : nits.flatMap { nits in monitor.maxNits.map { nits / $0 } }
+        let kept = setup.kept == nil ? nil : target(monitor)
         // Whole DDC/CI units, about 1% on a monitor with a finer scale.
         let unit = max(1, (Double(link.max) / 100).rounded()) / Double(link.max) * 100
         return SetupStatus(
             share: status.nits == nil ? nil : share, unit: unit, builtInNits: setup.demand.builtInNits,
-            isSettled: setup.hold?.isSettled ?? true)
+            percent: kept.map { Double($0) / Double(link.max) * 100 },
+            isSettled: setup.hold.map { $0.isSettled && setup.isMonitorAtRest } ?? true)
     }
 }

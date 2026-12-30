@@ -13,6 +13,7 @@ final class Worker {
     private var scheduled: DispatchWorkItem?
     private var activity: NSObjectProtocol?
     private let slid = LatestValues<SliderTarget, Double>()
+    private let demanded = LatestValues<Int, SetupDemand?>()
 
     /// `onStatus` is called on the main queue.
     init(
@@ -53,6 +54,14 @@ final class Worker {
         guard slid.put(value, for: target) else { return }
         perform { [slid] engine in
             for (target, value) in slid.take() { engine.setBrightness(value, of: target) }
+        }
+    }
+
+    /// What the guided setup wants, or nil to end it. Replaced in the same way while its slider is dragged.
+    func setSetup(_ demand: SetupDemand?) {
+        guard demanded.put(demand, for: 0) else { return }
+        perform { [demanded] engine in
+            for (_, demand) in demanded.take() { engine.setSetup(demand) }
         }
     }
 
