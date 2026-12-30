@@ -53,6 +53,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
   - **Displays** holds the settings of each connected monitor, remembered when you plug it in again:
     - **Match**: by brightness in nits, or by percentage.
     - **Match by Eye** fine-tunes the match, for bright and dark separately, and adjusts the monitor's white: warmer or cooler, greener or pinker.
+    - **Match White…** finds that white for you: click the closest patch, three times.
 
 There is also a command line tool. See [docs/cli.md](docs/cli.md).
 

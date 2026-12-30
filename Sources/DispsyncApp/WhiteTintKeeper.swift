@@ -19,6 +19,8 @@ final class WhiteTintKeeper {
 
     func settingsChanged(for key: String) { tinter.settingsChanged(for: key) }
 
+    func preview(on display: GammaDisplay) -> TintPreview { tinter.preview(on: display) }
+
     /// macOS may reset a table a while after it announces a change, and a monitor may take time to show up.
     private func checkSoon() {
         tinter.displaysChanged()

@@ -14,6 +14,7 @@ struct WhiteTintSliders: View {
             slider(tr("Green"), tr("Pink"), white.pink) {
                 model.monitorSettings.white = WhiteTint(cool: white.cool, pink: $0)
             }
+            if let current = model.current { MatchWhiteButton(model: model, monitor: current) }
         }
     }
 
@@ -31,6 +32,35 @@ struct WhiteTintSliders: View {
                 .frame(width: 28, alignment: .trailing)
         }
     }
+}
+
+/// Opens the picker, or says why it cannot be used now.
+private struct MatchWhiteButton: View {
+    let model: PanelModel
+    let monitor: MonitorStatus
+    @State private var problem: WhitePickerProblem?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(tr("Match White…")) {
+                check()
+                if problem == nil { model.matchWhite(monitor) }
+            }
+            .controlSize(.small)
+            .disabled(problem != nil)
+            if let problem {
+                Text(problem.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear(perform: check)
+        .onChange(of: monitor.id) { check() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            check()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in check() }
+    }
+
+    private func check() { problem = model.whitePickerProblem(monitor) }
 }
 
 extension PanelModel {

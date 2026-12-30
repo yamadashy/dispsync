@@ -23,6 +23,9 @@ final class PanelModel: ObservableObject {
     var settingsChanged: (String, MonitorSettings) -> Void = { _, _ in }
     var slid: (SliderTarget, Double) -> Void = { _, _ in }
     var openSettings: () -> Void = {}
+    /// Opens the picker for a monitor.
+    var matchWhite: (MonitorStatus) -> Void = { _ in }
+    var whitePickerProblem: (MonitorStatus) -> WhitePickerProblem? = { _ in nil }
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
 
@@ -106,6 +109,14 @@ final class PanelModel: ObservableObject {
             edited[key] = newValue
             settingsChanged(key, newValue)
         }
+    }
+
+    /// For a monitor that need not be the one being set up any more.
+    func setWhite(_ white: WhiteTint, of monitor: MonitorStatus) {
+        var settings = settings(of: status.monitors.first { $0.id == monitor.id } ?? monitor)
+        settings.white = white
+        edited[monitor.settingsKey] = settings
+        settingsChanged(monitor.settingsKey, settings)
     }
 
     var usesPercent: Bool { current?.maxNitsUnknown == true || monitorSettings.mode == .percent }

@@ -54,6 +54,15 @@ With both sliders at 0 the app does not read or write the table at all. Setting 
 
 The table is applied again after wake and after a change of display, resolution or colour profile. It is not watched in between. So if another app such as f.lux writes its own table, that one stays, until one of these events or until a slider is moved.
 
+### Match White
+
+**Match White…** shows a plain grey, at 85%, on the built-in display and up to nine patches of that grey on the monitor: warmer to cooler from left to right, greener to pinker from top to bottom, with the present tint in the middle. Click the closest one, or use the arrow keys and Return. After three rounds the monitor shows the result over the whole screen, and only **Use This** saves it. Esc cancels, and so do sleep and a change of the displays.
+
+- **Steps**: 12, 5 and 2 on the sliders' scale. From 0 they reach every tint in the range to within 1, and each round covers more than the round before can have left. A step of 2 is roughly the smallest difference one can see (about 0.001 in u′v′). At the end of the range the grid has fewer patches.
+- **Brightness**: the patches of one round have the same calculated luminance, so only the colour differs. The result is shown as bright as the tint will make it.
+- **Colours**: the patches are drawn in the monitor's own colour space, so macOS does not convert them. A tint that is already on stays on: the app reads the table, divides that tint out of what it draws, and writes nothing until **Use This**.
+- It needs the built-in display on and neither screen mirrored. Brightness sync carries on meanwhile, and so do automatic brightness and True Tone.
+
 ## When it reads and writes
 
 The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes or its slider is moved, so nothing is written until you turn sync on or move that monitor's slider. It writes at most about 6 times a second, and reads the monitor back afterwards.
@@ -87,7 +96,7 @@ dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
 
 - `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. Quit a running copy first.
-- `--render-panel DIR`: draws the panel and the settings window with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
+- `--render-panel DIR`: draws the panel, the settings window and the white picker with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment
 

@@ -6,7 +6,9 @@ import NitsCore
 public struct GammaScreen: GammaDisplay {
     private typealias CreateInfo = @convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?
 
-    private let display: CGDirectDisplayID
+    public let display: CGDirectDisplayID
+    /// As in MonitorStatus.
+    public let monitorID: String
     public let settingsKey: String
     public var id: String { "\(display)/\(settingsKey)" }
     public var isBuiltIn: Bool { CGDisplayIsBuiltin(display) != 0 }
@@ -26,7 +28,7 @@ public struct GammaScreen: GammaDisplay {
                   let info = createInfo(id)?.takeRetainedValue() as? [String: Any],
                   let path = info["IODisplayLocation"] as? String,
                   let monitor = monitors.first(where: { path.contains("/\($0.port)@") }) else { return nil }
-            return GammaScreen(display: id, settingsKey: monitor.settingsKey)
+            return GammaScreen(display: id, monitorID: monitor.monitorID, settingsKey: monitor.settingsKey)
         }
     }
 

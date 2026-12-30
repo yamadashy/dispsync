@@ -17,6 +17,11 @@ public protocol AdjustableDisplay {
 }
 
 extension AdjustableDisplay {
+    /// Differs between all monitors connected at one time. MonitorStatus has it as its `id`.
+    public var monitorID: String { "\(id)@\(port)" }
+}
+
+extension AdjustableDisplay {
     public var settingsKey: String { id }
     public var port: String { "" }
 }

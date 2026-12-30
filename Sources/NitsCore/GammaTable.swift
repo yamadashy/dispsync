@@ -10,11 +10,17 @@ public struct GammaTable: Equatable {
         (self.red, self.green, self.blue) = (red, green, blue)
     }
 
+    /// The monitor's own curve, as a power.
+    static let power = 2.2
+    static let straight = GammaTable(red: [0, 1], green: [0, 1], blue: [0, 1])
+
+    var channels: [[Float]] { [red, green, blue] }
+
     /// Scales this table, so a calibration in it is kept. The monitor's own curve is taken as a power
     /// of 2.2, with which one factor gives the same share of light at every grey.
     func tinted(_ tint: WhiteTint) -> GammaTable {
         func scale(_ channel: [Float], _ light: Double) -> [Float] {
-            let factor = Float(pow(light, 1 / 2.2))
+            let factor = Float(pow(light, 1 / Self.power))
             return channel.map { $0 * factor }
         }
         let light = tint.light
@@ -24,8 +30,7 @@ public struct GammaTable: Equatable {
 
     /// False for a broken table, or one that is dimmed so far that it is probably only passing.
     var isUsable: Bool {
-        let channels = [red, green, blue]
-        return channels.allSatisfy { $0.count > 1 && $0.count == red.count && $0.allSatisfy(\.isFinite) }
+        channels.allSatisfy { $0.count > 1 && $0.count == red.count && $0.allSatisfy(\.isFinite) }
             && channels.joined().max()! >= 0.5
     }
 
@@ -34,13 +39,26 @@ public struct GammaTable: Equatable {
         func close(_ a: [Float], _ b: [Float]) -> Bool {
             guard a.count > 1, b.count > 1 else { return false }
             return a.indices.allSatisfy { index in
-                let place = Float(index) / Float(a.count - 1) * Float(b.count - 1)
-                let low = min(Int(place), b.count - 2)
-                let value = b[low] + (b[low + 1] - b[low]) * (place - Float(low))
-                return abs(a[index] - value) < 0.0015  // less than the smallest slider step
+                // Less than the smallest slider step.
+                abs(a[index] - Self.value(in: b, at: Float(index) / Float(a.count - 1))) < 0.0015
             }
         }
         return close(red, other.red) && close(green, other.green) && close(blue, other.blue)
+    }
+
+    /// What a channel makes of a value, 0-1, between its entries too.
+    static func value(in channel: [Float], at value: Float) -> Float {
+        let place = min(max(value, 0), 1) * Float(channel.count - 1)
+        let low = min(Int(place), channel.count - 2)
+        return channel[low] + (channel[low + 1] - channel[low]) * (place - Float(low))
+    }
+
+    /// The other way round: the value, 0-1, that a rising channel turns into this one.
+    static func position(in channel: [Float], of value: Float) -> Float {
+        guard let high = channel.firstIndex(where: { $0 >= value }) else { return 1 }
+        guard high > 0 else { return 0 }
+        let part = (value - channel[high - 1]) / (channel[high] - channel[high - 1])
+        return (Float(high - 1) + part) / Float(channel.count - 1)
     }
 }
 

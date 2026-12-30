@@ -72,6 +72,41 @@ final class WhiteTinterTests: XCTestCase {
         }
     }
 
+    // MARK: The preview
+
+    func testThePreviewKnowsTheTintInPlaceAndWritesNothing() {
+        let tinter = tinter()
+        /// What a grey drawn for this tint makes the monitor get.
+        func shows(_ tint: WhiteTint, line: UInt = #line) {
+            let colour = tinter.preview(on: dell).colours([tint], asBrightAs: tint, grey: 0.85)[0]
+            let later = base.tinted(tint)
+            for (now, drawn, later) in [
+                (dell.table.red, colour.red, later.red), (dell.table.green, colour.green, later.green),
+                (dell.table.blue, colour.blue, later.blue),
+            ] {
+                XCTAssertEqual(
+                    GammaTable.value(in: now, at: Float(drawn)), GammaTable.value(in: later, at: 0.85),
+                    accuracy: 1e-4, line: line)
+            }
+        }
+        shows(WhiteTint(cool: 12))
+        XCTAssertEqual(dell.writes, 0)
+        set(warm, tinter)
+        shows(WhiteTint(cool: 12))
+        shows(warm)
+        XCTAssertEqual(dell.writes, 1)
+        // Another app has replaced the table, so the tint in the settings is not in place.
+        dell.table = base
+        shows(warm)
+        XCTAssertEqual(dell.writes, 1)
+    }
+
+    func testThePreviewTouchesNothingInNoWriteMode() {
+        let colour = tinter(writesAllowed: false).preview(on: dell).colours([WhiteTint()], asBrightAs: WhiteTint(), grey: 0.85)[0]
+        XCTAssertEqual(colour.red, 0.85, accuracy: 1e-6)
+        XCTAssertEqual(dell.reads + dell.writes, 0)
+    }
+
     // MARK: Zero
 
     func testNothingIsTouchedAtZero() {

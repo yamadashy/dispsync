@@ -2,7 +2,7 @@ import AppKit
 import NitsCore
 import SwiftUI
 
-/// Draws the panel and the settings window with made-up values into PNG files, in the language the app runs in. Touches no display.
+/// Draws the panel, the settings window and the white picker with made-up values into PNG files, in the language the app runs in. Touches no display.
 /// Run it from the built bundle, which holds the translations.
 func renderPanel(into folder: URL) throws {
     guard Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil else {
@@ -102,14 +102,47 @@ func renderPanel(into folder: URL) throws {
             try draw(frame, in: window, appearance, to: folder.appending(path: "settings-\(name)-\(language)-\(look).png"))
         }
     }
+    try renderWhitePicker(into: folder, language)
 }
 
-private func draw(_ view: NSView, in window: NSWindow, _ appearance: NSAppearance.Name, to file: URL) throws {
+/// The first round on each screen, and the result with the built-in display on the left.
+private func renderWhitePicker(into folder: URL, _ language: String) throws {
+    let (builtIn, external) = (NSSize(width: 1512, height: 982), NSSize(width: 1920, height: 1080))
+    func render(_ picker: WhitePicker) -> (reference: WhiteReferenceView, monitor: WhitePatchesView) {
+        let (reference, monitor) = (WhiteReferenceView(monitorName: "DELL U2723QX"), WhitePatchesView())
+        reference.frame.size = builtIn
+        monitor.frame.size = external
+        reference.show(picker.stage, colorSpace: .deviceRGB)
+        monitor.show(picker, preview: .straight, colorSpace: .deviceRGB, pause: false)
+        return (reference, monitor)
+    }
+    func save(_ view: NSView, _ name: String) throws {
+        let window = KeyLookingWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        try draw(view, in: window, .aqua, scale: 1, to: folder.appending(path: "picker-\(name)-\(language).png"))
+    }
+    let picker = WhitePicker(start: WhiteTint()) { _ in }
+    let first = render(picker)
+    try save(first.monitor, "grid")
+    try save(first.reference, "reference")
+    for column in [-1, 1, 1] { picker.choose(WhitePicker.Place(column: column, row: 0)) }
+    let result = render(picker)
+    let both = PlainView(.black)
+    both.frame.size = NSSize(width: builtIn.width + 40 + external.width, height: external.height)
+    result.monitor.frame.origin.x = builtIn.width + 40
+    both.addSubview(result.reference)
+    both.addSubview(result.monitor)
+    try save(both, "result")
+}
+
+private func draw(
+    _ view: NSView, in window: NSWindow, _ appearance: NSAppearance.Name, scale: CGFloat = 2, to file: URL
+) throws {
     window.appearance = NSAppearance(named: appearance)
     view.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     guard let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2),
+        bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale),
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw Failure("no bitmap") }
     bitmap.size = view.bounds.size

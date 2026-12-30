@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var worker: Worker!
     private var whiteTint: WhiteTintKeeper!
     private var settingsWindow: NSWindow?
+    private var whitePicker: WhitePickerWindows?
 
     init(noWrite: Bool, opensPanel: Bool) {
         self.noWrite = noWrite
@@ -45,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.slid = { [worker] target, value in worker?.setBrightness(value, of: target) }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
+        model.whitePickerProblem = { WhitePickerScreens.find(for: $0).problem }
+        model.matchWhite = { [weak self] in self?.matchWhite($0) }
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
         NSApp.mainMenu = Self.menu()
 
@@ -93,6 +96,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()  // macOS may refuse to activate an app without windows
         worker.perform { $0.setPanelOpen(true) }  // it shows what the monitor allows
+    }
+
+    private func matchWhite(_ monitor: MonitorStatus) {
+        guard whitePicker == nil, case .success(let screens) = WhitePickerScreens.find(for: monitor) else { return }
+        whitePicker = WhitePickerWindows(
+            screens: screens, monitorName: monitor.name, start: model.settings(of: monitor).white,
+            preview: { [whiteTint] in whiteTint?.preview(on: screens.gamma) ?? .straight }
+        ) { [weak self] tint in
+            guard let self else { return }
+            whitePicker = nil
+            if let tint { model.setWhite(tint, of: monitor) }
+            if isSettingsOpen { settingsWindow?.makeKeyAndOrderFront(nil) }
+        }
+        whitePicker?.show()
     }
 
     func windowWillClose(_ notification: Notification) {

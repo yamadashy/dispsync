@@ -313,7 +313,7 @@ public final class SyncEngine {
             (knownMaxNits(ofDisplayNamed: display.name) == nil ? 1 : 0, display.id, display.port)
         }
         monitors = displays.sorted { order($0) < order($1) }.map { display in
-            let id = "\(display.id)@\(display.port)"
+            let id = display.monitorID
             let old = monitors.first { $0.id == id }
             if let old, old.link != nil { return old }
             let maxNits = knownMaxNits(ofDisplayNamed: display.name)

@@ -63,6 +63,16 @@ public final class WhiteTinter {
         for display in findDisplays() { restore(display) }
     }
 
+    /// For drawing what a tint would look like on this display. Changes nothing.
+    public func preview(on display: GammaDisplay) -> TintPreview {
+        guard writesAllowed, !stopped, !display.isBuiltIn, let shown = try? display.readTable(), shown.isUsable
+        else { return .straight }
+        if let old = applied[display.id], old.written.contains(where: shown.isClose) {
+            return TintPreview(base: old.base, shown: shown)
+        }
+        return TintPreview(base: shown, shown: shown)
+    }
+
     private func update(_ display: GammaDisplay, automatic: Bool) {
         guard !display.isBuiltIn else { return }
         let tint = loadTint(display.settingsKey)
