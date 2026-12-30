@@ -32,6 +32,28 @@ The built-in display's slider sets the same 0 to 1 value as the system's, throug
 
 Each monitor has a slider only while sync is off, because sync would undo what it does. It writes the monitor's DDC/CI brightness, keeping only the newest value while the last write is recent. What it writes is not taken for another app's change when sync is turned on.
 
+## White
+
+The other two sliders of **Match by Eye** change the monitor's white through its gamma table in macOS, not over DDC/CI. The monitor's own settings stay as they are. The adjustment belongs to the monitor: it is the same for both ways of matching, and applies whenever the app runs, with sync on or off. A monitor without DDC/CI is not in the settings, so it cannot be adjusted.
+
+The app scales the table that is there, which may hold a calibration. The strongest colour stays at its level and the others are lowered, so nothing clips, but white gets a little darker. From a 6500 K white, the ends of the sliders come to about:
+
+| End | White | Brightness |
+|---|---|---|
+| Warm | 5550 K | -9% |
+| Cool | 7950 K | -17% |
+| Green | greener | -3% |
+| Pink | pinker | -8% |
+| Cool and Pink | 8300 K, pinker | -24% |
+
+These are calculated for an sRGB monitor with a gamma of 2.2, not measured. The brightness match does not make up for the darker white; use **Bright** for that.
+
+On some Macs, reported for M5 Pro and M5 Max, macOS accepts the table but the picture does not change ([discussion](https://github.com/waydabber/BetterDisplay/discussions/5217)), and the app cannot detect this. On an M5 Pro with macOS 27.0.1, a Dell U2723QX did change.
+
+With both sliders at 0 the app does not read or write the table at all. Setting them to 0 or quitting puts the old table back, on that monitor only. If the app crashes, macOS is expected to do so; if the tint stays, log out and in.
+
+The table is applied again after wake and after a change of display, resolution or colour profile. It is not watched in between. So if another app such as f.lux writes its own table, that one stays, until one of these events or until a slider is moved.
+
 ## When it reads and writes
 
 The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes or its slider is moved, so nothing is written until you turn sync on or move that monitor's slider. It writes at most about 6 times a second, and reads the monitor back afterwards.
@@ -64,7 +86,7 @@ dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 
 Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
 
-- `--no-write`: never writes to a monitor, sets the built-in display's brightness or registers the login item. Quit a running copy first.
+- `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. Quit a running copy first.
 - `--render-panel DIR`: draws the panel and the settings window with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment

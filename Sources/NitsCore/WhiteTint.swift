@@ -31,10 +31,4 @@ public struct WhiteTint: Equatable {
         let top = max(0, green, blue)
         return (exp(-top), exp(green - top), exp(blue - top))
     }
-
-    /// The luminance of white that is left, 0-1, with the weights of sRGB. A wide-gamut monitor differs slightly.
-    public var luminance: Double {
-        let light = light
-        return 0.2126 * light.red + 0.7152 * light.green + 0.0722 * light.blue
-    }
 }

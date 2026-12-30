@@ -8,14 +8,15 @@ final class WhiteTintTests: XCTestCase {
         XCTAssertEqual(tint.light.red, red, accuracy: 0.001, line: line)
         XCTAssertEqual(tint.light.green, green, accuracy: 0.001, line: line)
         XCTAssertEqual(tint.light.blue, blue, accuracy: 0.001, line: line)
-        XCTAssertEqual(tint.luminance, luminance, accuracy: 0.001, line: line)
+        // With the weights of sRGB. docs/how-it-works.md gives these numbers.
+        let left = 0.2126 * tint.light.red + 0.7152 * tint.light.green + 0.0722 * tint.light.blue
+        XCTAssertEqual(left, luminance, accuracy: 0.001, line: line)
     }
 
     func testNeutralChangesNothing() {
         XCTAssertTrue(WhiteTint().isNeutral)
         XCTAssertFalse(WhiteTint(pink: 1).isNeutral)
         XCTAssertTrue(WhiteTint().light == (1, 1, 1))
-        XCTAssertEqual(WhiteTint().luminance, 1, accuracy: 1e-12)
     }
 
     func testTheEnds() {

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let popover = NSPopover()
     private var statusItem: NSStatusItem!
     private var worker: Worker!
+    private var whiteTint: WhiteTintKeeper!
     private var settingsWindow: NSWindow?
 
     init(noWrite: Bool, opensPanel: Bool) {
@@ -34,9 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         let store = MonitorSettingsStore(defaults: settings)
         worker = Worker(writesAllowed: !noWrite, store: store) { [weak self] in self?.show($0) }
-        model.settingsChanged = { [worker] key, new in
+        whiteTint = WhiteTintKeeper(writesAllowed: !noWrite, store: store)
+        model.settingsChanged = { [worker, whiteTint] key, new in
             store.save(new, for: key)
             worker?.perform { $0.setSettings(new, for: key) }
+            whiteTint?.settingsChanged(for: key)
         }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
         model.slid = { [worker] target, value in worker?.setBrightness(value, of: target) }
