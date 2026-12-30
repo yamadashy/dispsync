@@ -43,7 +43,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
 
 ## 📊 Usage
 
-- **Restore Original Brightness** stops syncing and puts the monitor back as it was.
+- Turning sync off or quitting leaves the monitor at its current brightness.
 - The gear button opens the settings:
   - **Language**: English or Japanese, or the same as your Mac.
   - **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.

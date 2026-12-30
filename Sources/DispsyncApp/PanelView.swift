@@ -57,22 +57,12 @@ struct PanelView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Button(tr("Restore Original Brightness"), action: model.restore)
-                    .disabled(model.status.savedValue == nil)
-                Spacer()
-                if model.status.savedValue != nil {
-                    Text(tr("Stops syncing")).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            HStack {
-                Spacer()
-                Button(action: model.openSettings) { Image(systemName: "gearshape") }
-                    .accessibilityLabel(tr("Settings"))
-                    .help(tr("Settings"))
-                Button(tr("Quit"), action: model.quit)
-            }
+        HStack {
+            Spacer()
+            Button(action: model.openSettings) { Image(systemName: "gearshape") }
+                .accessibilityLabel(tr("Settings"))
+                .help(tr("Settings"))
+            Button(tr("Quit"), action: model.quit)
         }
     }
 }

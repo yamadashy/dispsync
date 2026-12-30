@@ -26,11 +26,11 @@ It is only a guess. A monitor at 0% is not at 0 nits, and its real maximum diffe
 
 The app looks at the built-in display 4 to 10 times a second while sync is on or the panel is open, once a second while that display is off, and not at all otherwise. It writes only when the target changes, at most about 6 times a second, and reads the monitor back afterwards.
 
-## The saved value and the one-monitor rule
+## Which monitor
 
-Before the first write, the monitor's brightness is saved. **Restore Original Brightness** writes it back and, once the monitor confirms it, removes it.
+The app syncs one supported monitor. If two are connected, it always picks the same one, by its identifier, and leaves the other alone.
 
-While a value is saved, dispsync changes only that monitor, so the value is never applied to another one or lost. To give up the value instead, quit the app and delete `~/Library/Application Support/dispsync/saved-brightness.json`.
+It does not remember the brightness the monitor had before. Turning sync off or quitting leaves the monitor as it is.
 
 ## Other apps
 
@@ -44,7 +44,7 @@ dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 
 Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
 
-- `--no-write`: never writes to a monitor, saves a brightness or registers the login item. Quit a running copy first.
+- `--no-write`: never writes to a monitor or registers the login item. Quit a running copy first.
 - `--render-panel DIR`: draws the panel and the settings window with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment

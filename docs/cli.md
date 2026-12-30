@@ -23,7 +23,9 @@ The tool does not use the app's **Match by Eye** calibration.
 
 ## The saved value
 
-Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/dispsync/saved-brightness.json`. The app uses the same file. If the value cannot be saved, nothing is written.
+Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/dispsync/saved-brightness.json`. If the value cannot be saved, nothing is written.
+
+The app neither reads nor writes this file. A value that an earlier version of the app saved there stays, and `restore` goes back to it. While the app is syncing, it undoes what `once` and `restore` write, so turn its sync off first.
 
 Running `once` again keeps the first value, so `restore` always goes back to the original. `restore` removes the file once the monitor confirms the value. If it fails, the file stays.
 

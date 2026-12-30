@@ -17,7 +17,6 @@ final class PanelModel: ObservableObject {
 
     var syncChanged: (Bool) -> Void = { _ in }
     var calibrationChanged: (Calibration) -> Void = { _ in }
-    var restore: () -> Void = {}
     var openSettings: () -> Void = {}
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -83,20 +82,14 @@ final class PanelModel: ObservableObject {
             return tr("The built-in display is off, so the external monitor is left as it is.")
         case .notConnected:
             return status.syncOn ? tr("Sync will resume when you connect the monitor.") : nil
-        case .otherDisplay(let saved):
-            return tr("The saved original brightness belongs to another monitor (\(saved)). No other monitor is changed until you connect that one and click “Restore Original Brightness”.")
         case .unknownModel(let model):
             return tr("Can’t sync because the maximum brightness of \(model) is unknown.")
         case .noAnswer:
             return tr("The monitor isn’t responding. Check that DDC/CI is on in the monitor’s menu. Retrying automatically.")
         case .notTaken:
             return tr("\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
-        case .saveFailed:
-            return tr("The original brightness can’t be saved, so \(name) hasn’t been changed. Retrying automatically.")
         case .conflict:
             return tr("Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
-        case .restoreFailed:
-            return tr("Couldn’t restore the original brightness. If brightness sync is on in BetterDisplay, turn it off and try again.")
         }
     }
 }

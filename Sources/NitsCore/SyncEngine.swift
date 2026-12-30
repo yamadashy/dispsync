@@ -4,15 +4,11 @@ public struct SyncStatus: Equatable {
     public enum Problem: Equatable {
         case builtInOff
         case notConnected
-        /// The saved brightness belongs to a monitor that is not connected, but another one is.
-        case otherDisplay(savedName: String)
         case unknownModel(name: String)
         case noAnswer
         case notTaken
-        case saveFailed
         /// Something else kept changing the monitor, so sync was turned off.
         case conflict
-        case restoreFailed
     }
 
     public var syncOn = false
@@ -22,8 +18,6 @@ public struct SyncStatus: Equatable {
     /// An estimate of what the monitor shows, from its rated maximum and the calibration.
     public var currentNits: Double?
     public var targetPercent: Int?
-    /// What "put back" would go back to, in percent of the monitor's range.
-    public var savedValue: Int?
     public var problem: Problem?
     public init() {}
 }
@@ -39,7 +33,7 @@ public struct NoWriteDisplay: AdjustableDisplay {
     public func sendBrightness(_ value: UInt16) throws { throw Failure("no-write mode: \(value) was not sent") }
 }
 
-/// Keeps one monitor at the built-in display's luminance.
+/// Keeps one supported monitor at the built-in display's luminance.
 ///
 /// Call everything from one serial queue. Each `tick` looks at the newest luminance and
 /// does at most one write, so writes never overlap and nothing old is ever queued.
@@ -85,7 +79,6 @@ public final class SyncEngine {
 
     public private(set) var status = SyncStatus()
 
-    private let changer: BrightnessChanger
     private let writesAllowed: Bool
     private let readNits: () -> Double?
     private let findDisplays: () throws -> [AdjustableDisplay]
@@ -102,16 +95,14 @@ public final class SyncEngine {
 
     /// `readNits` returns nil when the built-in display is off or gone.
     public init(
-        changer: BrightnessChanger, writesAllowed: Bool,
+        writesAllowed: Bool,
         readNits: @escaping () -> Double?, findDisplays: @escaping () throws -> [AdjustableDisplay],
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
-        self.changer = changer
         self.writesAllowed = writesAllowed
         self.readNits = readNits
         self.findDisplays = findDisplays
         self.now = now
-        refreshSaved()
     }
 
     // MARK: What the owner does
@@ -127,27 +118,8 @@ public final class SyncEngine {
 
     public func setPanelOpen(_ open: Bool) {
         panelOpen = open
-        refreshSaved()
         // Without sync, nothing kept track of the monitor while the panel was closed.
         if open && !status.syncOn { lookAgain() }
-    }
-
-    /// Turns sync off and puts the saved value back.
-    public func restoreOriginal() {
-        setSync(false)
-        guard writesAllowed else { return }
-        do {
-            guard let saved = try changer.store.load() else { return }
-            let displays = try findDisplays()
-            if let display = displays.first(where: { $0.id == saved.displayID }) {
-                try changer.restore(saved, on: display)
-            } else {
-                status.problem = displays.isEmpty ? .notConnected : .otherDisplay(savedName: saved.displayName)
-            }
-        } catch {
-            status.problem = .restoreFailed
-        }
-        refreshSaved()
     }
 
     // MARK: What the system does
@@ -199,34 +171,23 @@ public final class SyncEngine {
         guard now() >= retryAt else { return }
         retryAt = now() + Timing.lookForDisplay
         guard let displays = try? findDisplays(), !displays.isEmpty else { return fail(.notConnected) }
-        let display: AdjustableDisplay
-        do {
-            if let saved = try changer.store.load() {
-                guard let match = displays.first(where: { $0.id == saved.displayID }) else {
-                    return fail(.otherDisplay(savedName: saved.displayName))
-                }
-                display = match
-            } else {
-                let known = displays.filter { knownMaxNits(ofDisplayNamed: $0.name) != nil }
-                display = known.min { $0.id < $1.id } ?? displays[0]
-            }
-        } catch {
-            return fail(.saveFailed)
-        }
+        // With several supported monitors, always the same one.
+        let known = displays.filter { knownMaxNits(ofDisplayNamed: $0.name) != nil }
+        let display = known.min { $0.id < $1.id } ?? displays[0]
         guard let maxNits = knownMaxNits(ofDisplayNamed: display.name) else {
             return fail(.unknownModel(name: display.name))
         }
         guard let (current, max) = try? display.readBrightness() else { return lose(.noAnswer) }
         monitor = Monitor(display: display, max: max, maxNits: maxNits, value: current, seen: current, lastCheck: now())
         switch status.problem {
-        case .notConnected, .noAnswer, .otherDisplay, .unknownModel: status.problem = nil
+        case .notConnected, .noAnswer, .unknownModel: status.problem = nil
         default: break
         }
     }
 
     /// The conflict message stays until the owner turns sync on again.
     private func fail(_ problem: SyncStatus.Problem) {
-        if status.syncOn || (status.problem != .conflict && status.problem != .restoreFailed) {
+        if status.syncOn || status.problem != .conflict {
             status.problem = problem
         }
     }
@@ -255,7 +216,7 @@ public final class SyncEngine {
         checkIfDue()
         guard writesAllowed, status.syncOn, let monitor else { return }
         if target == monitor.value {
-            if monitor.isConfirmed && (status.problem == .notTaken || status.problem == .saveFailed) {
+            if monitor.isConfirmed && status.problem == .notTaken {
                 status.problem = nil
             }
             return
@@ -269,21 +230,6 @@ public final class SyncEngine {
     private func write(_ target: UInt16, to monitor: Monitor) {
         var monitor = monitor
         guard monitor.display.isConnected else { return lookAgain() }
-        do {
-            if try changer.existingSave(for: monitor.display) == nil {
-                // Read again: this is the value the owner gets back.
-                guard let current = try? monitor.display.readBrightness().current else { return lose(.noAnswer) }
-                monitor.observed(current, at: now())
-                self.monitor = monitor
-                if current == target { return }
-                try changer.store.save(SavedBrightness(
-                    displayID: monitor.display.id, displayName: monitor.display.name, value: current, savedAt: Date()))
-                refreshSaved()
-            }
-        } catch {
-            status.problem = .saveFailed
-            return waitBeforeRetry()
-        }
         do {
             try monitor.display.sendBrightness(target)
         } catch {
@@ -331,7 +277,7 @@ public final class SyncEngine {
             if !monitor.isConfirmed && sinceWrite >= Timing.settle {
                 monitor.observed(shown, at: now())
                 retryDelay = Timing.retry.lowerBound
-                if status.problem == .notTaken || status.problem == .saveFailed { status.problem = nil }
+                if status.problem == .notTaken { status.problem = nil }
             }
         } else if !monitor.isConfirmed && sinceWrite < Timing.giveUp
             && (shown == monitor.seen || monitor.written.contains(shown)) {
@@ -359,10 +305,6 @@ public final class SyncEngine {
     private var recentConflicts: [TimeInterval] { conflicts.filter { now() - $0 < Timing.conflictWindow } }
 
     // MARK: Reporting
-
-    private func refreshSaved() {
-        status.savedValue = (try? changer.store.load()).flatMap { $0 }.map { Int($0.value) }
-    }
 
     private func report() {
         func percent(_ value: UInt16?) -> Int? {

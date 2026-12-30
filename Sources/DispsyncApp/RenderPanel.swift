@@ -19,30 +19,27 @@ func renderPanel(into folder: URL) throws {
         return status
     }
     func synced(_ problem: SyncStatus.Problem? = nil) -> SyncStatus {
-        status { ($0.syncOn, $0.currentPercent, $0.savedValue, $0.problem) = (true, 77, 93, problem) }
+        status { ($0.syncOn, $0.currentPercent, $0.problem) = (true, 77, problem) }
     }
     /// No monitor is attached in these states.
     func unattached(_ problem: SyncStatus.Problem) -> SyncStatus {
         status {
-            ($0.syncOn, $0.savedValue, $0.problem) = (true, 93, problem)
+            ($0.syncOn, $0.problem) = (true, problem)
             ($0.displayName, $0.currentPercent) = (nil, nil)
         }
     }
     let states: [(String, SyncStatus)] = [
         ("sync-off", status { _ in }),
         ("sync-on", synced()),
-        ("minimum", status { ($0.syncOn, $0.nits, $0.currentPercent, $0.savedValue) = (true, 4, 0, 93) }),
+        ("minimum", status { ($0.syncOn, $0.nits, $0.currentPercent) = (true, 4, 0) }),
         ("built-in-off", status {
-            ($0.syncOn, $0.nits, $0.currentPercent, $0.savedValue, $0.problem) = (true, nil, 77, 93, .builtInOff)
+            ($0.syncOn, $0.nits, $0.currentPercent, $0.problem) = (true, nil, 77, .builtInOff)
         }),
         ("not-connected", unattached(.notConnected)),
-        ("other-display", unattached(.otherDisplay(savedName: "DELL U2723QE"))),
         ("unknown-model", unattached(.unknownModel(name: "DELL U3223QE"))),
         ("no-answer", unattached(.noAnswer)),
         ("not-taken", synced(.notTaken)),
-        ("save-failed", synced(.saveFailed)),
-        ("conflict", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 52, .conflict) }),
-        ("restore-failed", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 77, .restoreFailed) }),
+        ("conflict", status { ($0.currentPercent, $0.problem) = (52, .conflict) }),
         // The no-write label.
         ("notes", status { _ in }),
     ]

@@ -37,7 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             bright: settings.double(forKey: "calibrationBright"), dark: settings.double(forKey: "calibrationDark"))
         model.calibrationChanged = { [weak self] in self?.setCalibration($0) }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
-        model.restore = { [weak self] in self?.restore() }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
@@ -135,11 +134,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         worker.perform { $0.setCalibration(calibration) }
     }
 
-    private func restore() {
-        setSync(false)
-        worker.perform { $0.restoreOriginal() }
-    }
-
     private func show(_ status: SyncStatus) {
         let old = model.status
         // Redraw the hidden panel only for changes that matter outside it.
@@ -151,8 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func showIcon(_ status: SyncStatus) {
-        let needsAttention = status.problem == .conflict || status.problem == .restoreFailed
-        let image = needsAttention
+        let image = status.problem == .conflict
             ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "dispsync")
             : Self.mark
         image?.isTemplate = true

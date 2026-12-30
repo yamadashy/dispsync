@@ -17,7 +17,7 @@ final class Worker {
     init(writesAllowed: Bool, onStatus: @escaping (SyncStatus) -> Void) {
         self.onStatus = onStatus
         engine = SyncEngine(
-            changer: BrightnessChanger(store: .standard), writesAllowed: writesAllowed,
+            writesAllowed: writesAllowed,
             readNits: builtIn.read,
             findDisplays: {
                 let displays = try ExternalDisplay.all()

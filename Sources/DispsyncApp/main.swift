@@ -1,7 +1,7 @@
 import AppKit
 import NitsCore
 
-// --no-write           never write to a monitor, save anything or register the login item
+// --no-write           never write to a monitor or register the login item
 // --open-panel         open the panel at launch
 // --render-panel DIR   draw the panel and the settings window into PNG files and quit
 let arguments = CommandLine.arguments.dropFirst()
@@ -14,7 +14,7 @@ if let index = arguments.firstIndex(of: "--render-panel"), let folder = argument
 }
 
 // Only one copy: the lock is released when the process ends, however it ends.
-let lockFile = SavedBrightnessStore.standard.file.deletingLastPathComponent().appending(path: "app.lock")
+let lockFile = URL.applicationSupportDirectory.appending(path: "dispsync/app.lock")
 try? FileManager.default.createDirectory(at: lockFile.deletingLastPathComponent(), withIntermediateDirectories: true)
 let lock = open(lockFile.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
 guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {

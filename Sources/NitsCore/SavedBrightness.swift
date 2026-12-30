@@ -1,6 +1,6 @@
 import Foundation
 
-/// The brightness a monitor had before dispsync first changed it.
+/// The brightness a monitor had before the command line tool first changed it.
 public struct SavedBrightness: Codable, Equatable {
     public let displayID: String
     public let displayName: String
@@ -13,7 +13,7 @@ public struct SavedBrightnessStore {
     public let file: URL
     public init(file: URL) { self.file = file }
 
-    /// The one file shared by the app and the command-line tool.
+    /// The command line tool's file. The app does not use it.
     public static let standard = SavedBrightnessStore(
         file: URL.applicationSupportDirectory.appending(path: "dispsync/saved-brightness.json"))
 

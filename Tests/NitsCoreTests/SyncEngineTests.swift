@@ -37,18 +37,13 @@ private final class World {
     var nits: Double? = 200
     var displays: [Monitor] = []
     var searches = 0
-    let folder = FileManager.default.temporaryDirectory.appending(path: "dispsync-\(UUID().uuidString)")
-    lazy var store = SavedBrightnessStore(file: folder.appending(path: "saved.json"))
     lazy var dell = Monitor(self, id: "A", name: "DELL U2723QX", value: 93)
 
     init() { displays = [dell] }
 
     func engine(writesAllowed: Bool = true) -> SyncEngine {
-        var changer = BrightnessChanger(store: store)
-        changer.now = { self.time }
-        changer.pause = { self.time += 0.05 }
-        return SyncEngine(
-            changer: changer, writesAllowed: writesAllowed, readNits: { self.nits },
+        SyncEngine(
+            writesAllowed: writesAllowed, readNits: { self.nits },
             findDisplays: {
                 self.searches += 1
                 return writesAllowed ? self.displays : self.displays.map { NoWriteDisplay($0) }
@@ -72,7 +67,6 @@ final class SyncEngineTests: XCTestCase {
     private var dell: World.Monitor { world.dell }
 
     override func setUp() { world = World() }
-    override func tearDown() { try? FileManager.default.removeItem(at: world.folder) }
 
     private func synced() -> SyncEngine {
         let engine = world.engine()
@@ -101,7 +95,6 @@ final class SyncEngineTests: XCTestCase {
         world.run(engine, for: 1)
         XCTAssertEqual(engine.status.currentNits!, 465, accuracy: 1e-9)
         XCTAssertEqual(dell.values, [])
-        XCTAssertNil(try world.store.load())
     }
 
     func testTurningOffStopsWriting() {
@@ -120,9 +113,7 @@ final class SyncEngineTests: XCTestCase {
         world.nits = 100
         world.run(engine, for: 20)
         XCTAssertEqual(engine.status.targetPercent, 25)
-        engine.restoreOriginal()
         XCTAssertEqual(dell.values, [])
-        XCTAssertNil(try world.store.load())
         XCTAssertThrowsError(try NoWriteDisplay(dell).sendBrightness(1))
         XCTAssertEqual(dell.values, [])
     }
@@ -164,43 +155,6 @@ final class SyncEngineTests: XCTestCase {
         engine.setCalibration(Calibration(bright: -20))
         world.run(engine, for: 1)
         XCTAssertEqual(dell.value, 40)
-    }
-
-    // MARK: Saving and restoring
-
-    func testSavesBeforeTheFirstWriteAndRestores() throws {
-        let engine = synced()
-        XCTAssertEqual(engine.status.savedValue, 93)
-        world.nits = 100
-        world.run(engine, for: 2)
-        XCTAssertEqual(try world.store.load()?.value, 93)
-        engine.restoreOriginal()
-        XCTAssertEqual(dell.value, 93)
-        XCTAssertFalse(engine.status.syncOn)
-        XCTAssertNil(engine.status.savedValue)
-        world.run(engine, for: 20)
-        XCTAssertEqual(dell.value, 93)
-    }
-
-    func testDoesNotWriteIfSavingFailsAndRecovers() throws {
-        try Data().write(to: world.folder)  // a file where the folder should be
-        let engine = world.engine()
-        engine.setSync(true)
-        world.run(engine, for: 20)
-        XCTAssertEqual(dell.values, [])
-        XCTAssertEqual(engine.status.problem, .saveFailed)
-        try FileManager.default.removeItem(at: world.folder)
-        world.run(engine, for: 40)
-        XCTAssertEqual(dell.values, [50])
-        XCTAssertNil(engine.status.problem)
-    }
-
-    func testRestoreWithTheMonitorGoneKeepsTheSave() {
-        let engine = synced()
-        world.displays = []
-        engine.restoreOriginal()
-        XCTAssertEqual(engine.status.problem, .notConnected)
-        XCTAssertEqual(engine.status.savedValue, 93)
     }
 
     // MARK: Something else changes the monitor
@@ -300,27 +254,30 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertNil(engine.status.problem)
     }
 
-    func testNeverWritesToAnotherMonitorAfterASwap() {
+    func testFollowsTheMonitorThatReplacesTheOldOne() {
         let engine = synced()
-        let other = World.Monitor(world, id: "B", name: "DELL U2723QE", value: 70)
         dell.isConnected = false
-        world.displays = [other]
+        world.displays = [World.Monitor(world, id: "B", name: "DELL U2723QE", value: 70)]
         world.nits = 100
-        world.run(engine, for: 30)
         engine.displaysChanged()
-        world.run(engine, for: 30)
-        XCTAssertEqual(other.values, [])
-        XCTAssertEqual(dell.values, [50])
-        XCTAssertEqual(engine.status.problem, .otherDisplay(savedName: "DELL U2723QX"))
-        engine.restoreOriginal()
-        XCTAssertEqual(other.values, [])
-        // Both connected: only the saved one is used.
-        world.displays = [other, dell]
-        dell.isConnected = true
-        engine.setSync(true)
         world.run(engine, for: 3)
-        XCTAssertEqual(dell.value, 25)
-        XCTAssertEqual(other.values, [])
+        XCTAssertEqual(world.displays[0].values, [25])
+        XCTAssertEqual(dell.values, [50])
+        XCTAssertNil(engine.status.problem)
+    }
+
+    func testOfSeveralMonitorsAlwaysSyncsTheSameSupportedOne() {
+        let unknown = World.Monitor(world, id: "0", name: "LG", value: 70)
+        let second = World.Monitor(world, id: "B", name: "DELL U2723QE", value: 70)
+        for displays in [[unknown, second, dell], [dell, second, unknown]] {
+            world.displays = displays
+            let engine = world.engine()
+            engine.setSync(true)
+            world.run(engine, for: 3)
+            XCTAssertEqual(engine.status.displayName, "DELL U2723QX")
+        }
+        XCTAssertEqual(second.values, [])
+        XCTAssertEqual(unknown.values, [])
     }
 
     func testUnknownModelIsLeftAlone() {
