@@ -28,8 +28,8 @@ final class CalibrationTests: XCTestCase {
     }
 
     func testEveryAllowedSettingGivesARisingLine() {
-        for bright in stride(from: -40.0, through: 40, by: 5) {
-            for dark in stride(from: -25.0, through: 25, by: 5) {
+        for bright in stride(from: -70.0, through: 100, by: 5) {
+            for dark in stride(from: -200.0, through: 25, by: 5) {
                 let values = stride(from: 0.0, through: 700, by: 10).map { percent($0, bright: bright, dark: dark) }
                 XCTAssertEqual(values, values.sorted())
                 XCTAssertTrue(values.allSatisfy { (0...100).contains($0) })
@@ -64,7 +64,7 @@ final class CalibrationTests: XCTestCase {
 
     func testBadStoredValuesAreCleaned() {
         XCTAssertEqual(Calibration(bright: .nan, dark: .infinity), Calibration())
-        XCTAssertEqual(Calibration(bright: 999, dark: -999), Calibration(bright: 40, dark: -25))
+        XCTAssertEqual(Calibration(bright: 999, dark: -999), Calibration(bright: 100, dark: -200))
     }
 
     func testKnownModels() {

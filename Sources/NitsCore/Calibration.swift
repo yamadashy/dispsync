@@ -6,8 +6,13 @@ public func knownMaxNits(ofDisplayNamed name: String) -> Double? {
 /// A correction made by eye: how many percent to add at each end of the straight line.
 /// Moving one end does not move the other.
 public struct Calibration: Equatable {
+    /// What the sliders in the settings offer.
     public static let brightRange = -40.0...40.0
     public static let darkRange = -25.0...25.0
+    /// What the guided setup may find. It matches two levels between the ends, so the ends themselves can
+    /// lie further out. The line still rises, whatever the two are.
+    static let brightLimits = -70.0...100.0
+    static let darkLimits = -200.0...25.0
 
     /// Added at the monitor's rated maximum.
     public let bright: Double
@@ -18,8 +23,8 @@ public struct Calibration: Equatable {
         func clean(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : 0
         }
-        self.bright = clean(bright, Self.brightRange)
-        self.dark = clean(dark, Self.darkRange)
+        self.bright = clean(bright, Self.brightLimits)
+        self.dark = clean(dark, Self.darkLimits)
     }
 }
 

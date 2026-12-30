@@ -61,7 +61,8 @@ public struct MonitorSettingsStore {
             // The old keys stay, so an older version of the app still finds them.
             settings.nits = Calibration(
                 bright: defaults.double(forKey: "calibrationBright"), dark: defaults.double(forKey: "calibrationDark"))
-            save(settings, for: key)
+            // Without them there is nothing to move, and nothing the owner has set.
+            if settings != MonitorSettings() { save(settings, for: key) }
             defaults.set(true, forKey: "calibrationMoved")
         }
         return settings

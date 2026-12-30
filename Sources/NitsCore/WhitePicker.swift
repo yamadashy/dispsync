@@ -39,6 +39,8 @@ public final class WhitePicker {
     /// The best tint so far, and in the end the result.
     public private(set) var best: WhiteTint
     private let start: WhiteTint
+    /// What each round began with.
+    private var earlier: [WhiteTint] = []
     private let finish: (WhiteTint?) -> Void
 
     public init(start: WhiteTint, finish: @escaping (WhiteTint?) -> Void) {
@@ -74,12 +76,21 @@ public final class WhitePicker {
     /// Goes on to the next round, or to the result.
     public func choose(_ place: Place) {
         guard case .round(let round) = stage, let patch = patches.first(where: { $0.place == place }) else { return }
+        earlier.append(best)
         best = patch.tint
         stage = round + 1 < Self.steps.count ? .round(round + 1) : .result
     }
 
+    /// Goes back one round. Returns false if this is the first.
+    public func back() -> Bool {
+        guard stage != .finished, let last = earlier.popLast() else { return false }
+        (stage, best) = (.round(earlier.count), last)
+        return true
+    }
+
     public func startOver() {
         guard stage != .finished else { return }
+        earlier = []
         (stage, best) = (.round(0), start)
     }
 

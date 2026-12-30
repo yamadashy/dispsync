@@ -51,6 +51,8 @@ public struct SyncStatus: Equatable {
     public var monitors: [MonitorStatus] = []
     /// What concerns all monitors. Each has its own besides.
     public var problem: Problem?
+    /// While a guided setup runs and its monitor answers.
+    public var setup: SetupStatus?
     public init() {}
 }
 
@@ -89,6 +91,8 @@ public final class SyncEngine {
         static let keepLooking = 10.0
         static let retry = 2.0...30.0
         static let conflictWindow = 600.0
+        /// How long to look at the monitors for a reason other than sync, such as finding new ones.
+        static let brief = 10.0
     }
 
     /// What is known about a monitor that answers.
@@ -124,6 +128,18 @@ public final class SyncEngine {
         var mode: MatchMode { maxNits == nil ? .percent : settings.mode }
     }
 
+    /// A guided setup in progress.
+    private struct Setup {
+        var demand: SetupDemand
+        /// What to put back. Nothing is written before it is known.
+        var before: SetupRecord?
+        var hold: LevelHold?
+        /// The slider is not where it was before.
+        var isBuiltInMoved = false
+        /// Other than now, the monitor was left alone when the setup began.
+        let hadConflict: Bool
+    }
+
     private struct Backoff {
         var retryAt = -Double.infinity
         var delay = Timing.retry.lowerBound
@@ -144,7 +160,7 @@ public final class SyncEngine {
     private var slider: Double?
     /// What a monitor's slider asked for and is still to be written. Only the newest.
     private var wanted: [String: UInt16] = [:]
-    /// What the sliders have just written, so that a late report of it is not taken for another app's.
+    /// What was just written, so that when the monitors are looked for again, a late report of it is not taken for another app's.
     private var ownWrites: [String: (values: [UInt16], at: TimeInterval)] = [:]
     private var panelOpen = false
     private var asleep = false
@@ -158,11 +174,17 @@ public final class SyncEngine {
     private var backoffs: [String: Backoff] = [:]
     private var conflicts: [String: [TimeInterval]] = [:]
     private var lastNitsChange = -Double.infinity
+    private var setup: Setup?
+    /// What earlier setups could not put back yet. Tried only while the engine is active anyway.
+    private var unrestored: [SetupRecord]
+    private let saveUnrestored: ([SetupRecord]) -> Void
+    private var briefUntil = -Double.infinity
 
     /// `readNits` and `readSlider` return nil when the built-in display is off or gone.
     /// `readSlider` gives the system's brightness slider, 0-1, and `writeSlider` sets it. `hasOtherScreen` tells whether
     /// any screen besides the built-in one is there, with or without DDC/CI. `loadSettings` gets
-    /// a monitor's settings key and whether its model is known.
+    /// a monitor's settings key and whether its model is known. `unrestored` is what `saveUnrestored`
+    /// got last, maybe in an earlier run of the app.
     public init(
         writesAllowed: Bool,
         readNits: @escaping () -> Double?, readSlider: @escaping () -> Double? = { nil },
@@ -170,6 +192,7 @@ public final class SyncEngine {
         findDisplays: @escaping () throws -> [AdjustableDisplay],
         hasOtherScreen: @escaping () -> Bool = { false },
         loadSettings: @escaping (String, Bool) -> MonitorSettings = { _, _ in MonitorSettings() },
+        unrestored: [SetupRecord] = [], saveUnrestored: @escaping ([SetupRecord]) -> Void = { _ in },
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.writesAllowed = writesAllowed
@@ -179,7 +202,10 @@ public final class SyncEngine {
         self.findDisplays = findDisplays
         self.hasOtherScreen = hasOtherScreen
         self.loadSettings = loadSettings
+        self.unrestored = unrestored
+        self.saveUnrestored = saveUnrestored
         self.now = now
+        if !unrestored.isEmpty { lookBriefly() }
     }
 
     // MARK: What the owner does
@@ -204,7 +230,7 @@ public final class SyncEngine {
             writeSlider(min(max(value / 100, 0), 1))
         case .monitor(let id):
             // With sync on, the monitor follows the built-in display.
-            guard !status.syncOn, let link = monitors.first(where: { $0.id == id })?.link else { return }
+            guard !status.syncOn, setup?.demand.monitorID != id, let link = monitors.first(where: { $0.id == id })?.link else { return }
             wanted[id] = UInt16(min(max(value.rounded(), 0), Double(link.max)))
         }
     }
@@ -230,6 +256,138 @@ public final class SyncEngine {
         if opened && !status.syncOn { lookAgain() }
     }
 
+    // MARK: Guided setup
+
+    /// Takes over one monitor and the built-in display, or changes what they are to show. The other monitors
+    /// are left as they are meanwhile. Nil ends it and puts both back.
+    ///
+    /// Putting back is confirmed by later ticks, unless something else has changed a display since.
+    public func setSetup(_ demand: SetupDemand?) {
+        guard let demand, !asleep else { return endSetup(atOnce: false) }
+        if setup?.demand.monitorID != demand.monitorID {
+            endSetup(atOnce: false)
+            let id = demand.monitorID
+            setup = Setup(demand: demand, hadConflict: problems[id] == .conflict)
+            (problems[id], conflicts[id], wanted[id]) = (nil, nil, nil)
+            // Without sync, nothing kept track of the monitor.
+            if !status.syncOn { lookAgain() }
+        }
+        let old = setup?.demand.builtInNits
+        setup?.demand = demand
+        if demand.builtInNits != old || setup?.hold == nil {
+            setup?.hold = demand.builtInNits.map(LevelHold.init)
+        }
+        if demand.builtInNits == nil { returnBuiltIn() }
+    }
+
+    /// Ends the setup and leaves the monitor as it is, because its settings are now the saved ones.
+    public func keepSetup() {
+        returnBuiltIn()
+        setup = nil
+        saveUnrestored(unrestored)
+    }
+
+    /// For when there will be no more ticks: ends the setup and writes what has to be put back right now.
+    public func endSetupAtOnce() { endSetup(atOnce: true) }
+
+    /// Follows the displays for a few seconds, also without sync. Writes only what a setup left behind.
+    public func lookBriefly() { briefUntil = now() + Timing.brief }
+
+    private func returnBuiltIn() {
+        guard writesAllowed, setup?.isBuiltInMoved == true, let slider = setup?.before?.slider else { return }
+        setup?.isBuiltInMoved = false
+        writeSlider(slider)
+    }
+
+    private func endSetup(atOnce: Bool) {
+        guard let ended = setup else { return }
+        returnBuiltIn()
+        setup = nil
+        let id = ended.demand.monitorID
+        if ended.hadConflict { problems[id] = .conflict }
+        guard var record = ended.before, writesAllowed else { return }
+        if record.writtenSlider == nil { record.slider = nil }
+        // With sync on, following the built-in display brings the monitor back.
+        let follows = status.syncOn && problems[id] != .conflict
+        if record.written.isEmpty || (follows && !atOnce) { record.value = nil }
+        if let value = record.value, let index = monitors.firstIndex(where: { $0.id == id }),
+           let link = monitors[index].link, link.value != value {
+            write(value, at: index)
+        }
+        if !record.isDone { unrestored.append(record) }
+        saveUnrestored(unrestored)
+        lookBriefly()
+    }
+
+    private func runSetup() {
+        guard let current = setup,
+              let index = monitors.firstIndex(where: { $0.id == current.demand.monitorID }),
+              let link = monitors[index].link else { return }
+        if current.before == nil {
+            guard let slider else { return }  // The built-in display is off.
+            var before = SetupRecord(
+                settingsKey: monitors[index].display.settingsKey, value: link.value, slider: slider)
+            // What an earlier setup has not put back yet is older than what is there now.
+            if let old = unrestored.first(where: { $0.settingsKey == before.settingsKey }) {
+                before.value = old.value ?? before.value
+                before.written = old.written
+            }
+            before.slider = unrestored.compactMap(\.slider).first ?? slider
+            unrestored.removeAll { $0.settingsKey == before.settingsKey }
+            setup?.before = before
+        }
+        if let slider, let new = setup?.hold?.next(slider: slider, nits: status.nits, now: now()), writesAllowed {
+            setup?.isBuiltInMoved = true
+            setup?.before?.writtenSlider = new
+            saveSetup()
+            writeSlider(new)
+        }
+        if let target = target(monitors[index]) { follow(target, at: index) } else { checkIfDue(index) }
+    }
+
+    /// Before each write, so that not even a crash leaves something nobody knows about.
+    private func saveSetup() {
+        guard let before = setup?.before else { return }
+        saveUnrestored(unrestored + [before])
+    }
+
+    /// Whether the engine decides what this monitor shows.
+    private func isInCharge(of id: String) -> Bool {
+        guard let setup else { return status.syncOn }
+        return setup.demand.monitorID == id && setup.before != nil
+    }
+
+    /// Puts back what is still left of earlier setups and confirms it.
+    private func restore() {
+        guard writesAllowed, !unrestored.isEmpty else { return }
+        let old = unrestored
+        for index in unrestored.indices {
+            if let before = unrestored[index].slider, let slider {
+                // Someone else's change stays.
+                if !SetupRecord.isSame(slider, before), let written = unrestored[index].writtenSlider,
+                   SetupRecord.isSame(slider, written) {
+                    writeSlider(before)
+                } else {
+                    unrestored[index].slider = nil
+                }
+            }
+            guard let value = unrestored[index].value,
+                  let place = monitors.firstIndex(where: { $0.display.settingsKey == unrestored[index].settingsKey }),
+                  let link = monitors[place].link else { continue }
+            if status.syncOn && problems[monitors[place].id] != .conflict {
+                unrestored[index].value = nil
+            } else if link.isConfirmed {
+                if link.value != value, unrestored[index].written.contains(link.value) {
+                    write(value, at: place)
+                } else {
+                    unrestored[index].value = nil
+                }
+            }
+        }
+        unrestored.removeAll(where: \.isDone)
+        if unrestored != old { saveUnrestored(unrestored) }
+    }
+
     // MARK: What the system does
 
     /// A display came or went. An old handle may now lead to another monitor, so drop them all.
@@ -237,9 +395,11 @@ public final class SyncEngine {
         wanted = [:]
         lookAgain()
         scanUntil = now() + Timing.keepLooking
+        if !unrestored.isEmpty { lookBriefly() }
     }
 
     public func willSleep() {
+        endSetup(atOnce: true)
         asleep = true
         monitors = []
         wanted = [:]
@@ -255,12 +415,15 @@ public final class SyncEngine {
     public var nextTick: TimeInterval? {
         guard isActive else { return nil }
         if !wanted.isEmpty { return 0.05 }
+        if setup != nil { return 0.1 }
         if status.nits == nil { return 1 }
         return now() - lastNitsChange < 2 ? 0.1 : 0.25
     }
 
     /// A slider's last value is written even if the panel closes right after.
-    private var isActive: Bool { !asleep && (status.syncOn || panelOpen || !wanted.isEmpty) }
+    private var isActive: Bool {
+        !asleep && (status.syncOn || panelOpen || !wanted.isEmpty || setup != nil || now() < briefUntil)
+    }
 
     public func tick() {
         guard isActive else { return }
@@ -270,6 +433,11 @@ public final class SyncEngine {
         slider = readSlider().flatMap { (0...1).contains($0) ? $0 : nil }
 
         if isScanDue { scan() }
+        guard setup == nil else {
+            runSetup()
+            return report()
+        }
+        restore()
         for id in monitors.map(\.id) {
             // Looked up each time, because finding one monitor gone drops them all.
             guard let index = monitors.firstIndex(where: { $0.id == id }), monitors[index].link != nil else { continue }
@@ -364,7 +532,15 @@ public final class SyncEngine {
     // MARK: Following
 
     private func target(_ monitor: Monitor) -> UInt16? {
-        guard let link = monitor.link, let nits = status.nits else { return nil }
+        guard let setup, setup.demand.monitorID == monitor.id else { return target(monitor, with: monitor.settings) }
+        guard setup.demand.showsBefore else { return target(monitor, with: setup.demand.settings) }
+        return status.syncOn ? target(monitor, with: monitor.settings) : setup.before?.value
+    }
+
+    private func target(_ original: Monitor, with settings: MonitorSettings) -> UInt16? {
+        guard let link = original.link, let nits = status.nits else { return nil }
+        var monitor = original
+        monitor.settings = settings
         switch monitor.mode {
         case .nits:
             guard let maxNits = monitor.maxNits else { return nil }
@@ -381,7 +557,7 @@ public final class SyncEngine {
         let id = monitors[index].id
         checkIfDue(index)
         // The check may have lost this monitor, or all of them.
-        guard writesAllowed, status.syncOn, monitors.indices.contains(index), monitors[index].id == id,
+        guard writesAllowed, isInCharge(of: id), monitors.indices.contains(index), monitors[index].id == id,
               let link = monitors[index].link, problems[id] != .conflict
         else { return }
         if target == link.value {
@@ -403,7 +579,6 @@ public final class SyncEngine {
         guard writesAllowed, !status.syncOn, let value = wanted[id], let link = monitors[index].link else { return }
         if value != link.value {
             guard now() - link.lastWrite >= Timing.betweenWrites else { return }
-            ownWrites[id] = ((recentOwnWrite(id)?.values ?? []) + [value], now())
         }
         wanted[id] = nil
         if value != link.value { write(value, at: index) }
@@ -412,12 +587,18 @@ public final class SyncEngine {
     private func write(_ target: UInt16, at index: Int) {
         let display = monitors[index].display
         guard display.isConnected else { return displaysChanged() }
+        if setup?.demand.monitorID == monitors[index].id, setup?.before?.written.contains(target) == false {
+            setup?.before?.written.append(target)
+            saveSetup()
+        }
         do {
             try display.sendBrightness(target)
         } catch {
             return lose(index)
         }
         guard var link = monitors[index].link else { return }
+        let id = monitors[index].id
+        ownWrites[id] = ((recentOwnWrite(id)?.values ?? []) + [target], now())
         if link.isConfirmed { link.lastCheck = now() }
         link.isConfirmed = false
         link.written.append(target)
@@ -453,9 +634,9 @@ public final class SyncEngine {
         defer { monitors[index].link = link }
 
         // Not in charge of the monitor right now, so any value is fine.
-        guard status.syncOn, writesAllowed, problems[id] != .conflict, target(monitor) != nil else {
+        guard isInCharge(of: id), writesAllowed, problems[id] != .conflict, target(monitor) != nil else {
             // It may not report what its slider just wrote yet.
-            if !status.syncOn && !link.isConfirmed && now() - link.lastWrite < Timing.giveUp
+            if !isInCharge(of: id) && !link.isConfirmed && now() - link.lastWrite < Timing.giveUp
                 && shown != link.value && (shown == link.seen || link.written.contains(shown)) { return }
             return link.observed(shown, at: now())
         }
@@ -524,7 +705,21 @@ public final class SyncEngine {
         status.builtInPercent = isBuiltInAdjustable(nits: status.nits, slider: slider)
             ? slider.map { Int(($0 * 100).rounded()) } : nil
 
+        status.setup = setup.flatMap(setupStatus)
+
         let off = status.nits == nil || (slider == nil && monitors.contains { $0.mode == .percent })
         status.problem = screenProblem ?? (off && status.syncOn ? .builtInOff : nil)
+    }
+
+    private func setupStatus(_ setup: Setup) -> SetupStatus? {
+        guard setup.before != nil, let monitor = monitors.first(where: { $0.id == setup.demand.monitorID }),
+              let link = monitor.link else { return nil }
+        let isPercent = monitor.maxNits == nil || setup.demand.settings.mode == .percent
+        let share = isPercent ? slider : status.nits.flatMap { nits in monitor.maxNits.map { nits / $0 } }
+        // Whole DDC/CI units, about 1% on a monitor with a finer scale.
+        let unit = max(1, (Double(link.max) / 100).rounded()) / Double(link.max) * 100
+        return SetupStatus(
+            share: status.nits == nil ? nil : share, unit: unit, builtInNits: setup.demand.builtInNits,
+            isSettled: setup.hold?.isSettled ?? true)
     }
 }
