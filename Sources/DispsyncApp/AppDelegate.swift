@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.refreshLogin()
         let window = settingsWindow ?? makeSettingsWindow()
         settingsWindow = window
+        fitSettingsToScreen()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()  // macOS may refuse to activate an app without windows
@@ -126,9 +127,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         window.isReleasedWhenClosed = false
         window.collectionBehavior = .moveToActiveSpace
         window.delegate = self
-        window.setContentSize(content.sizeThatFits(in: NSSize(width: 360, height: 1000)))
+        window.setContentSize(content.view.fittingSize)
         window.center()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(fitSettingsToScreen),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
         return window
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) { fitSettingsToScreen() }
+
+    @objc private func fitSettingsToScreen() {
+        guard let window = settingsWindow, let screen = window.screen ?? .main else { return }
+        let height = window.contentRect(forFrameRect: screen.visibleFrame).height
+        if model.settingsMaxHeight != height { model.settingsMaxHeight = height }
     }
 
     /// The language or the login item may have changed in System Settings meanwhile.

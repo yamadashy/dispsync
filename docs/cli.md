@@ -19,7 +19,7 @@ swift build -c release
 - `--display NAME` (`status`, `once`): part of the monitor's name. Needed if more than one external display is connected.
 - `--max-nits N` (`status`, `once`): the monitor's maximum in nits. The Dell U2723QX and U2723QE are known to be 400. Other monitors need this option.
 
-The tool does not use the app's **Match by Eye** calibration.
+The tool does not use the app's **Brightness** adjustment.
 
 ## The saved value
 

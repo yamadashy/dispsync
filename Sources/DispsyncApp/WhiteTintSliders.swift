@@ -1,56 +1,54 @@
 import NitsCore
 import SwiftUI
 
-/// The part of Match by Eye that adjusts the monitor's white.
-struct WhiteTintSliders: View {
+/// The part of the settings that adjusts the monitor's white.
+struct WhiteSection: View {
     @ObservedObject var model: PanelModel
 
     var body: some View {
         let white = model.monitorSettings.white
-        VStack(alignment: .leading, spacing: 8) {
-            slider(tr("Warm"), tr("Cool"), white.cool) {
+        Section {
+            if let current = model.current { MatchWhiteRow(model: model, monitor: current) }
+            CentredSliderRow(
+                title: tr("Warm"), symbol: "thermometer.medium", end: tr("Cool"), value: white.cool, range: WhiteTint.range
+            ) {
                 model.monitorSettings.white = WhiteTint(cool: $0, pink: white.pink)
             }
-            slider(tr("Green"), tr("Pink"), white.pink) {
+            CentredSliderRow(
+                title: tr("Green"), symbol: "drop.halffull", end: tr("Pink"), value: white.pink, range: WhiteTint.range
+            ) {
                 model.monitorSettings.white = WhiteTint(cool: white.cool, pink: $0)
             }
-            if let current = model.current { MatchWhiteButton(model: model, monitor: current) }
-        }
-    }
-
-    private func slider(
-        _ low: String, _ high: String, _ value: Double, set: @escaping (Double) -> Void
-    ) -> some View {
-        HStack(spacing: 8) {
-            Text(low).font(.callout).frame(width: 68, alignment: .leading)
-            Slider(value: Binding(get: { value }, set: { set($0.rounded()) }), in: WhiteTint.range)
-                .controlSize(.small)
-                .accessibilityLabel("\(low) – \(high)")
-            Text(high).font(.callout).frame(width: 44, alignment: .leading)
-            Text(value == 0 ? "0" : String(format: "%+.0f", value))
-                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .trailing)
+            SettingsResetRow(
+                hint: tr("Use the sliders for fine adjustment."), label: tr("Reset Color"), isEnabled: !white.isNeutral
+            ) {
+                model.monitorSettings.resetWhite()
+            }
+        } header: {
+            MonitorSectionHeader(title: tr("Color"), model: model)
         }
     }
 }
 
 /// Opens the picker, or says why it cannot be used now.
-private struct MatchWhiteButton: View {
+private struct MatchWhiteRow: View {
     let model: PanelModel
     let monitor: MonitorStatus
     @State private var problem: WhitePickerProblem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button(tr("Match White…")) {
+        HStack(spacing: 10) {
+            SettingsLabel(
+                problem?.text ?? tr("Click the closest color, three times."), symbol: "square.grid.3x3.middle.filled")
+                .foregroundStyle(problem == nil ? .primary : .secondary)
+            Spacer()
+            Button(tr("Match Color…")) {
                 check()
                 if problem == nil { model.matchWhite(monitor) }
             }
-            .controlSize(.small)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(problem != nil)
-            if let problem {
-                Text(problem.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
         }
         .onAppear(perform: check)
         .onChange(of: monitor.id) { check() }
@@ -61,14 +59,4 @@ private struct MatchWhiteButton: View {
     }
 
     private func check() { problem = model.whitePickerProblem(monitor) }
-}
-
-extension PanelModel {
-    var isMatchedByEye: Bool { activeCalibration != Calibration() || !monitorSettings.white.isNeutral }
-
-    /// Resets the values of the mode in use, and the white, which both modes share.
-    func resetMatchByEye() {
-        activeCalibration = Calibration()
-        monitorSettings.white = WhiteTint()
-    }
 }

@@ -152,7 +152,7 @@ private final class PickerPanel: NSPanel {
         appearance = NSAppearance(named: .aqua)
         // The last round's steps are only one or two levels of 8 bits.
         depthLimit = .sixtyfourBitRGB
-        title = tr("Match White…")
+        title = tr("Match Color…")
         contentView = view
         setFrame(screen.frame, display: false)
     }

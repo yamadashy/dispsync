@@ -4,10 +4,10 @@ import Foundation
 /// What the owner chose for one monitor.
 public struct MonitorSettings: Equatable {
     public var mode: MatchMode
-    /// Match by Eye has its own values for each mode.
+    /// The brightness adjustment has its own values for each mode.
     public var nits: Calibration
     public var percent: Calibration
-    /// Part of Match by Eye too, but the same for both modes.
+    /// The same for both modes.
     public var white: WhiteTint
 
     public init(
@@ -16,6 +16,17 @@ public struct MonitorSettings: Equatable {
     ) {
         (self.mode, self.nits, self.percent, self.white) = (mode, nits, percent, white)
     }
+
+    public subscript(mode: MatchMode) -> Calibration {
+        get { mode == .percent ? percent : nits }
+        set { if mode == .percent { percent = newValue } else { nits = newValue } }
+    }
+
+    /// Leaves the other mode's values and the white alone.
+    public mutating func resetBrightness(for mode: MatchMode) { self[mode] = Calibration() }
+
+    /// Leaves the brightness alone.
+    public mutating func resetWhite() { white = WhiteTint() }
 }
 
 /// Names a monitor by what its EDID says, so it is found again on another port or after a reboot.

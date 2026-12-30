@@ -33,6 +33,24 @@ final class MonitorSettingsTests: XCTestCase {
         XCTAssertEqual(store.load("b", knownModel: false), MonitorSettings())
     }
 
+    func testEachResetLeavesTheOtherValuesAlone() {
+        let settings = MonitorSettings(
+            mode: .percent, nits: Calibration(bright: 3, dark: -4), percent: Calibration(bright: -5, dark: 6),
+            white: WhiteTint(cool: -7, pink: 3))
+
+        var changed = settings
+        changed.resetBrightness(for: .percent)
+        XCTAssertEqual(changed, MonitorSettings(mode: .percent, nits: settings.nits, white: settings.white))
+
+        changed = settings
+        changed.resetBrightness(for: .nits)
+        XCTAssertEqual(changed, MonitorSettings(mode: .percent, percent: settings.percent, white: settings.white))
+
+        changed = settings
+        changed.resetWhite()
+        XCTAssertEqual(changed, MonitorSettings(mode: .percent, nits: settings.nits, percent: settings.percent))
+    }
+
     func testSettingsSavedBeforeTheWhiteTintReadAsZero() {
         defaults.set(["mode": "percent", "bright": 3.0], forKey: "monitor.a")
         XCTAssertEqual(

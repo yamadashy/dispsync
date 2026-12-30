@@ -24,7 +24,7 @@ Each monitor is matched in one of two ways, chosen in the settings.
 
 A monitor whose maximum is not known is matched by percentage without changing the saved choice.
 
-**Match by Eye** moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**. Each monitor keeps its own values, separately for the two ways.
+**Brightness** in the settings moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**. Each monitor keeps its own values, separately for the two ways.
 
 ## Sliders
 
@@ -32,9 +32,9 @@ The built-in display's slider sets the same 0 to 1 value as the system's, throug
 
 Each monitor has a slider only while sync is off, because sync would undo what it does. It writes the monitor's DDC/CI brightness, keeping only the newest value while the last write is recent. What it writes is not taken for another app's change when sync is turned on.
 
-## White
+## Color
 
-The other two sliders of **Match by Eye** change the monitor's white through its gamma table in macOS, not over DDC/CI. The monitor's own settings stay as they are. The adjustment belongs to the monitor: it is the same for both ways of matching, and applies whenever the app runs, with sync on or off. A monitor without DDC/CI is not in the settings, so it cannot be adjusted.
+The two sliders under **Color** change the monitor's white through its gamma table in macOS, not over DDC/CI. The monitor's own settings stay as they are. The adjustment belongs to the monitor: it is the same for both ways of matching, and applies whenever the app runs, with sync on or off. A monitor without DDC/CI is not in the settings, so it cannot be adjusted.
 
 The app scales the table that is there, which may hold a calibration. The strongest colour stays at its level and the others are lowered, so nothing clips, but white gets a little darker. From a 6500 K white, the ends of the sliders come to about:
 
@@ -54,9 +54,9 @@ With both sliders at 0 the app does not read or write the table at all. Setting 
 
 The table is applied again after wake and after a change of display, resolution or colour profile. It is not watched in between. So if another app such as f.lux writes its own table, that one stays, until one of these events or until a slider is moved.
 
-### Match White
+### Match Color
 
-**Match White…** shows a plain grey, at 85%, on the built-in display and up to nine patches of that grey on the monitor: warmer to cooler from left to right, greener to pinker from top to bottom, with the present tint in the middle. Click the closest one, or use the arrow keys and Return. After three rounds the monitor shows the result over the whole screen, and only **Use This** saves it. Esc cancels, and so do sleep and a change of the displays.
+**Match Color…** shows a plain grey, at 85%, on the built-in display and up to nine patches of that grey on the monitor: warmer to cooler from left to right, greener to pinker from top to bottom, with the present tint in the middle. Click the closest one, or use the arrow keys and Return. After three rounds the monitor shows the result over the whole screen, and only **Use This** saves it. Esc cancels, and so do sleep and a change of the displays.
 
 - **Steps**: 12, 5 and 2 on the sliders' scale. From 0 they reach every tint in the range to within 1, and each round covers more than the round before can have left. A step of 2 is roughly the smallest difference one can see (about 0.001 in u′v′). At the end of the range the grid has fewer patches.
 - **Brightness**: the patches of one round have the same calculated luminance, so only the colour differs. The result is shown as bright as the tint will make it.
@@ -96,7 +96,7 @@ Dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 Run these on `dist/Dispsync.app/Contents/MacOS/dispsync`:
 
 - `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. Quit a running copy first.
-- `--render-panel DIR`: draws the panel, the settings window and the white picker with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
+- `--render-panel DIR`: draws the panel, the settings window and the color picker with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment
 

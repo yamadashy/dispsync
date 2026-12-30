@@ -5,48 +5,56 @@ struct SettingsView: View {
     @ObservedObject var model: PanelModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Picker(tr("Language"), selection: Binding(get: { model.language }, set: { model.setLanguage($0) })) {
+        Form {
+            general
+            displays
+            if model.current != nil {
+                brightness
+                WhiteSection(model: model)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        // As tall as its content, but it scrolls rather than leave the screen.
+        .frame(maxHeight: model.settingsMaxHeight)
+    }
+
+    private var general: some View {
+        Section(tr("General")) {
+            Picker(selection: Binding(get: { model.language }, set: { model.setLanguage($0) })) {
                 Text(tr("System Default")).tag(LanguageChoice.system)
                 // Each language is named in itself.
                 Text(verbatim: "English").tag(LanguageChoice.english)
                 Text(verbatim: "日本語").tag(LanguageChoice.japanese)
+            } label: {
+                SettingsLabel(tr("Language"), symbol: "globe")
             }
-            .fixedSize()
-            Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Toggle(tr("Open at Login"), isOn: Binding(
-                    get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
-                    .toggleStyle(.checkbox)
-                    .disabled(model.noWrite)
-                if let note = model.loginNote {
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
+                    SettingsLabel(tr("Open at Login"), symbol: "power")
                 }
+                .toggleStyle(.switch)
+                .disabled(model.noWrite)
+                if let note = model.loginNote { SettingsNote(note) }
             }
-            Divider()
-            displays
         }
-        .padding(20)
-        .frame(width: 360, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var displays: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(tr("Displays")).font(.headline)
+        Section(tr("Displays")) {
             if let current = model.current {
                 if model.status.monitors.count > 1 {
-                    Picker(tr("Display"), selection: Binding(get: { current.id }, set: { model.selected = $0 })) {
+                    Picker(selection: Binding(get: { current.id }, set: { model.selected = $0 })) {
                         ForEach(model.status.monitors) { Text($0.name).tag($0.id) }
+                    } label: {
+                        SettingsLabel(tr("Display"), symbol: "display")
                     }
-                    .fixedSize()
                 } else {
-                    Text(current.name)
+                    SettingsLabel(current.name, symbol: "display")
                 }
                 match
-                calibration
             } else {
-                Text(tr("No external display is connected.")).foregroundStyle(.secondary)
+                SettingsLabel(tr("No external display is connected."), symbol: "display").foregroundStyle(.secondary)
             }
         }
     }
@@ -54,52 +62,67 @@ struct SettingsView: View {
     private var match: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Without a known maximum only the percentage works. The saved choice stays as it is.
-            Picker(tr("Match"), selection: Binding(
-                get: { model.usesPercent ? .percent : .nits }, set: { model.monitorSettings.mode = $0 })
+            Picker(selection: Binding(
+                get: { model.modeInUse }, set: { model.monitorSettings.mode = $0 })
             ) {
                 Text(tr("Brightness (nits)")).tag(MatchMode.nits)
                 Text(tr("Percentage")).tag(MatchMode.percent)
+            } label: {
+                SettingsLabel(tr("Match"), symbol: "equal.circle")
             }
-            .fixedSize()
             .disabled(model.current?.maxNitsUnknown == true)
-            if let note = model.matchNote {
-                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            if let note = model.matchNote { SettingsNote(note) }
         }
     }
 
-    private var calibration: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(tr("Match by Eye"))
-                Spacer()
-                Button(tr("Reset")) { model.resetMatchByEye() }
-                    .controlSize(.small)
-                    .disabled(!model.isMatchedByEye)
-            }
-            slider(tr("Bright"), model.activeCalibration.bright, Calibration.brightRange) {
+    private var brightness: some View {
+        Section {
+            CentredSliderRow(
+                title: tr("Bright"), symbol: "sun.max", value: model.activeCalibration.bright,
+                range: Calibration.brightRange
+            ) {
                 model.activeCalibration = Calibration(bright: $0, dark: model.activeCalibration.dark)
             }
-            slider(tr("Dark"), model.activeCalibration.dark, Calibration.darkRange) {
+            CentredSliderRow(
+                title: tr("Dark"), symbol: "sun.min", value: model.activeCalibration.dark, range: Calibration.darkRange
+            ) {
                 model.activeCalibration = Calibration(bright: model.activeCalibration.bright, dark: $0)
             }
-            Text(tr("Drag right to make the external monitor brighter."))
-                .font(.caption).foregroundStyle(.secondary)
-            WhiteTintSliders(model: model)
+            SettingsResetRow(
+                hint: tr("Drag right to make the external monitor brighter."), label: tr("Reset Brightness"),
+                isEnabled: model.activeCalibration != Calibration()
+            ) {
+                model.monitorSettings.resetBrightness(for: model.modeInUse)
+            }
+        } header: {
+            MonitorSectionHeader(title: tr("Brightness"), model: model)
         }
     }
+}
 
-    private func slider(
-        _ label: String, _ value: Double, _ range: ClosedRange<Double>, set: @escaping (Double) -> Void
-    ) -> some View {
-        HStack(spacing: 8) {
-            Text(label).font(.callout).frame(width: 68, alignment: .leading)
-            Slider(value: Binding(get: { value }, set: { set($0.rounded()) }), in: range)
-                .controlSize(.small)
-                .accessibilityLabel(label)
-            Text(value == 0 ? "0" : String(format: "%+.0f", value))
-                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .trailing)
+/// Names the monitor too when there are several.
+struct MonitorSectionHeader: View {
+    let title: String
+    @ObservedObject var model: PanelModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            if model.status.monitors.count > 1, let current = model.current {
+                Text(current.name).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(1)
+            }
         }
+    }
+}
+
+/// A small explanation inside a row, in line with the row's name.
+private struct SettingsNote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 30)
     }
 }

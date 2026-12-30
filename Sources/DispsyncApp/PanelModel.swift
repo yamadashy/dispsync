@@ -96,6 +96,8 @@ final class PanelModel: ObservableObject {
 
     /// The monitor being set up in the settings window.
     @Published var selected: String?
+    /// How tall the settings can be on their screen.
+    @Published var settingsMaxHeight = CGFloat.infinity
 
     var current: MonitorStatus? { status.monitors.first { $0.id == selected } ?? status.monitors.first }
 
@@ -119,12 +121,12 @@ final class PanelModel: ObservableObject {
         settingsChanged(monitor.settingsKey, settings)
     }
 
-    var usesPercent: Bool { current?.maxNitsUnknown == true || monitorSettings.mode == .percent }
+    var modeInUse: MatchMode { current?.maxNitsUnknown == true ? .percent : monitorSettings.mode }
 
-    /// Match by Eye has its own values for each mode; this is the one in use.
+    /// Each mode has its own values; these are the ones in use.
     var activeCalibration: Calibration {
-        get { usesPercent ? monitorSettings.percent : monitorSettings.nits }
-        set { if usesPercent { monitorSettings.percent = newValue } else { monitorSettings.nits = newValue } }
+        get { monitorSettings[modeInUse] }
+        set { monitorSettings[modeInUse] = newValue }
     }
 
     /// Why percentage is used and cannot be changed.
