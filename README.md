@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="Resources/icon/AppIcon.svg" alt="dispsync" width="160" />
-  <h1>dispsync</h1>
+  <img src="Resources/icon/AppIcon.svg" alt="Dispsync" width="160" />
+  <h1>Dispsync</h1>
   <p>
     <b>Keep your external monitors as bright as your MacBook</b>
   </p>
@@ -8,14 +8,14 @@
 
 <hr />
 
-☀️ **dispsync** is a macOS menu bar app that matches external monitors to the built-in display. Change the brightness of your MacBook, and the monitors follow.
+☀️ **Dispsync** is a macOS menu bar app that matches external monitors to the built-in display. Change the brightness of your MacBook, and the monitors follow.
 
 For monitors it knows, it matches the actual brightness in nits, not the slider percentage, so the screens look alike. Other monitors follow the percentage.
 
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/panel/panel-sync-on-en-dark.png">
-    <img src="docs/panel/panel-sync-on-en-light.png" alt="The dispsync panel, showing both displays in nits" width="320" />
+    <img src="docs/panel/panel-sync-on-en-light.png" alt="The Dispsync panel, showing both displays in nits" width="320" />
   </picture>
 </div>
 
@@ -36,7 +36,7 @@ There is no download yet. Build it with Xcode or its command line tools:
 git clone https://github.com/yamadashy/dispsync.git
 cd dispsync
 ./scripts/build-app.sh
-open dist/dispsync.app
+open dist/Dispsync.app
 ```
 
 Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you turn sync on or move that monitor’s slider.
@@ -49,7 +49,7 @@ If another app such as BetterDisplay also syncs the brightness, turn that off fi
 - Turning sync off or quitting leaves the monitors at their current brightness.
 - **Settings…** (⌘,) opens the settings:
   - **Language**: English or Japanese, or the same as your Mac.
-  - **Open at Login** starts dispsync with your Mac. Move the app to `/Applications` first.
+  - **Open at Login** starts Dispsync with your Mac. Move the app to `/Applications` first.
   - **Displays** holds the settings of each connected monitor, remembered when you plug it in again:
     - **Match**: by brightness in nits, or by percentage.
     - **Match by Eye** fine-tunes the match, for bright and dark separately, and adjusts the monitor's white: warmer or cooler, greener or pinker.
@@ -59,7 +59,7 @@ There is also a command line tool. See [docs/cli.md](docs/cli.md).
 
 ## 🔍 How it works
 
-dispsync reads the built-in display's brightness from macOS and sets each monitor's over DDC/CI. A monitor's nits are an estimate from its rated maximum. Details are in [docs/how-it-works.md](docs/how-it-works.md).
+Dispsync reads the built-in display's brightness from macOS and sets each monitor's over DDC/CI. A monitor's nits are an estimate from its rated maximum. Details are in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## 📜 License
 

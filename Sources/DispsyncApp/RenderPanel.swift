@@ -6,7 +6,7 @@ import SwiftUI
 /// Run it from the built bundle, which holds the translations.
 func renderPanel(into folder: URL) throws {
     guard Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil else {
-        throw Failure("no translations here: run this from dist/dispsync.app")
+        throw Failure("no translations here: run this from dist/Dispsync.app")
     }
     let language = Bundle.main.preferredLocalizations.first ?? "en"
 

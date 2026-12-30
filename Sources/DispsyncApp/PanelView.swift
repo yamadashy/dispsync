@@ -28,7 +28,7 @@ struct PanelView: View {
             divider
             MenuRow(title: tr("Settings…"), symbol: "gearshape", key: ",", hovered: $hovered, action: model.openSettings)
             divider
-            MenuRow(title: tr("Quit dispsync"), key: "q", hovered: $hovered, action: model.quit)
+            MenuRow(title: tr("Quit Dispsync"), key: "q", hovered: $hovered, action: model.quit)
         }
         .padding([.horizontal, .bottom], 8)
         .padding(.top, 14)

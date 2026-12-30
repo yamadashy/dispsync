@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func showIcon(_ status: SyncStatus) {
         let image = !conflicting(status).isEmpty
-            ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "dispsync")
+            ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Dispsync")
             : Self.mark
         image?.isTemplate = true
         statusItem.button?.image = image
@@ -183,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private static let mark: NSImage? = {
         let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
         image?.size = NSSize(width: 18, height: 18)
-        image?.accessibilityDescription = "dispsync"
+        image?.accessibilityDescription = "Dispsync"
         return image
     }()
 

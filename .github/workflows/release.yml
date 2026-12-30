@@ -35,20 +35,20 @@ jobs:
       - run: ./scripts/build-app.sh
       - name: Zip the app
         run: |
-          app=dist/dispsync.app
+          app=dist/Dispsync.app
           test "$(lipo -archs "$app/Contents/MacOS/dispsync")" = arm64
           version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
-          zip="dispsync-$version-arm64.zip"
+          zip="Dispsync-$version-arm64.zip"
           mkdir dist/release
           # ditto keeps the signature and the permissions.
           ditto -c -k --sequesterRsrc --keepParent "$app" "dist/release/$zip"
           (cd dist/release && shasum -a 256 "$zip" > "$zip.sha256")
           ditto -x -k "dist/release/$zip" dist/unzipped
-          codesign --verify --strict --verbose=2 dist/unzipped/dispsync.app
-          test -x dist/unzipped/dispsync.app/Contents/MacOS/dispsync
+          codesign --verify --strict --verbose=2 dist/unzipped/Dispsync.app
+          test -x dist/unzipped/Dispsync.app/Contents/MacOS/dispsync
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dispsync
+          name: Dispsync
           path: dist/release/
           if-no-files-found: error
 
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dispsync
+          name: Dispsync
           path: release
       - name: Check the zip
         working-directory: release

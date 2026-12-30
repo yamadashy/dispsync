@@ -57,7 +57,7 @@ final class PanelModel: ObservableObject {
     }
 
     var loginNote: String? {
-        if loginNeedsApproval { return tr("Allow dispsync in System Settings under Login Items.") }
+        if loginNeedsApproval { return tr("Allow Dispsync in System Settings under Login Items.") }
         return loginFailed ? tr("Couldn’t change the setting.") : nil
     }
 

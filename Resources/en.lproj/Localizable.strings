@@ -52,8 +52,8 @@
 "Reference color" = "Reference color";
 "Open at Login" = "Open at Login";
 "Settings…" = "Settings…";
-"Quit dispsync" = "Quit dispsync";
-"Allow dispsync in System Settings under Login Items." = "Allow dispsync in System Settings under Login Items.";
+"Quit Dispsync" = "Quit Dispsync";
+"Allow Dispsync in System Settings under Login Items." = "Allow Dispsync in System Settings under Login Items.";
 "Couldn’t change the setting." = "Couldn’t change the setting.";
 "The built-in display is off, so the external monitor is left as it is." = "The built-in display is off, so the external monitor is left as it is.";
 "Sync will resume when you connect the monitor." = "Sync will resume when you connect the monitor.";

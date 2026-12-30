@@ -2,7 +2,7 @@
 
 ## The built-in display's nits
 
-dispsync reads `IOMFBBrightnessLevel` of the built-in display (`disp0`) from the I/O Registry. It is in nits, in 16.16 fixed point. This is the backlight level, which rises while HDR content is on screen although ordinary white stays the same. So dispsync divides it by the current HDR headroom.
+Dispsync reads `IOMFBBrightnessLevel` of the built-in display (`disp0`) from the I/O Registry. It is in nits, in 16.16 fixed point. This is the backlight level, which rises while HDR content is on screen although ordinary white stays the same. So dispsync divides it by the current HDR headroom.
 
 - `BrightnessMilliNits` in the registry (`value` and `uncalMilliNits`) looks like the answer, but holds factory calibration constants that do not change with the brightness. `status` and `watch` show them for comparison only.
 - Once settled, the level matches the linear brightness from DisplayServices times the top of the display's `backlight-marketing-table`. The two can differ for a moment during fast changes.
@@ -89,11 +89,11 @@ If something else changes a monitor twice within 10 minutes, the app stops synci
 
 ## Private APIs
 
-dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
+Dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
 
 ## Testing flags
 
-Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
+Run these on `dist/Dispsync.app/Contents/MacOS/dispsync`:
 
 - `--no-write`: never writes to a monitor, sets the built-in display's brightness, touches a gamma table or registers the login item. Quit a running copy first.
 - `--render-panel DIR`: draws the panel, the settings window and the white picker with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.

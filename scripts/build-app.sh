@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds dist/dispsync.app. Installs nothing.
+# Builds dist/Dispsync.app. Installs nothing.
 # DISPSYNC_VERSION sets the version, such as 0.2.0.
 set -eu
 version="${DISPSYNC_VERSION-0.1.0}"
@@ -11,8 +11,8 @@ if [ "$valid" = no ] || ! printf '%s\n' "$version" | grep -Eqx '(0|[1-9][0-9]*)(
 fi
 cd "$(dirname "$0")/.."
 swift build -c release --product DispsyncApp
-# A copy may be running from dist/dispsync.app, so build beside it and swap by renaming.
-app="dist/staging/dispsync.app"
+# A copy may be running from dist/Dispsync.app, so build beside it and swap by renaming.
+app="dist/staging/Dispsync.app"
 rm -rf dist/staging
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/DispsyncApp" "$app/Contents/MacOS/dispsync"
@@ -26,7 +26,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>io.github.yamadashy.dispsync</string>
-    <key>CFBundleName</key><string>dispsync</string>
+    <key>CFBundleName</key><string>Dispsync</string>
     <key>CFBundleExecutable</key><string>dispsync</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -41,8 +41,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-if [ -e dist/dispsync.app ]; then mv dist/dispsync.app "dist/previous-$(date +%Y%m%d-%H%M%S)-$$"; fi
-mv "$app" dist/dispsync.app
+if [ -e dist/Dispsync.app ]; then mv dist/Dispsync.app "dist/previous-$(date +%Y%m%d-%H%M%S)-$$"; fi
+mv "$app" dist/Dispsync.app
 rmdir dist/staging
 # Delete replaced bundles, except one that a copy still runs from.
 for old in dist/previous-*; do
@@ -53,4 +53,4 @@ for old in dist/previous-*; do
         rm -rf "$old"
     fi
 done
-echo "built $PWD/dist/dispsync.app"
+echo "built $PWD/dist/Dispsync.app"
