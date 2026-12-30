@@ -1,6 +1,14 @@
 #!/bin/sh
 # Builds dist/dispsync.app. Installs nothing.
+# DISPSYNC_VERSION sets the version, such as 0.2.0.
 set -eu
+version="${DISPSYNC_VERSION-0.1.0}"
+# The first pattern also rejects line breaks, which grep would treat as separate lines.
+case "$version" in *[!0-9.]*) valid=no ;; *) valid=yes ;; esac
+if [ "$valid" = no ] || ! printf '%s\n' "$version" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'; then
+    echo "DISPSYNC_VERSION must be three numbers such as 0.1.0" >&2
+    exit 1
+fi
 cd "$(dirname "$0")/.."
 swift build -c release --product DispsyncApp
 # A copy may be running from dist/dispsync.app, so build beside it and swap by renaming.
@@ -12,7 +20,7 @@ cp LICENSE THIRD_PARTY_LICENSES "$app/Contents/Resources/"
 cp Resources/icon/AppIcon.icns Resources/icon/MenuBarIcon.svg "$app/Contents/Resources/"
 # Plain files in the main bundle, where the app looks. SwiftPM's resource bundles do not fit a .app.
 cp -R Resources/*.lproj "$app/Contents/Resources/"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -22,8 +30,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>dispsync</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
