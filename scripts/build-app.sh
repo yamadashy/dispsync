@@ -8,7 +8,7 @@ app="dist/staging/dispsync.app"
 rm -rf dist/staging
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/DispsyncApp" "$app/Contents/MacOS/dispsync"
-cp THIRD_PARTY_LICENSES "$app/Contents/Resources/"
+cp LICENSE THIRD_PARTY_LICENSES "$app/Contents/Resources/"
 cp Resources/icon/AppIcon.icns Resources/icon/MenuBarIcon.svg "$app/Contents/Resources/"
 # Plain files in the main bundle, where the app looks. SwiftPM's resource bundles do not fit a .app.
 cp -R Resources/*.lproj "$app/Contents/Resources/"
