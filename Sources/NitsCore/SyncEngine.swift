@@ -1,10 +1,17 @@
 import Foundation
 
+/// What the monitor is matched to: the built-in display's luminance, or its slider percentage.
+public enum MatchMode: String, CaseIterable {
+    case nits
+    case percent
+}
+
 public struct SyncStatus: Equatable {
     public enum Problem: Equatable {
         case builtInOff
         case notConnected
-        case unknownModel(name: String)
+        /// A display is there, but there is no DDC/CI connection to it.
+        case unsupported
         case noAnswer
         case notTaken
         /// Something else kept changing the monitor, so sync was turned off.
@@ -13,6 +20,12 @@ public struct SyncStatus: Equatable {
 
     public var syncOn = false
     public var nits: Double?
+    /// The mode in use. It is percent for a monitor without a known maximum, whatever was chosen.
+    public var mode = MatchMode.nits
+    /// The attached monitor's maximum in nits is not known.
+    public var maxNitsUnknown = false
+    /// The built-in display's slider, only in percent mode.
+    public var builtInPercent: Int?
     public var displayName: String?
     public var currentPercent: Int?
     /// An estimate of what the monitor shows, from its rated maximum and the calibration.
@@ -33,7 +46,7 @@ public struct NoWriteDisplay: AdjustableDisplay {
     public func sendBrightness(_ value: UInt16) throws { throw Failure("no-write mode: \(value) was not sent") }
 }
 
-/// Keeps one supported monitor at the built-in display's luminance.
+/// Keeps one DDC/CI monitor in step with the built-in display.
 ///
 /// Call everything from one serial queue. Each `tick` looks at the newest luminance and
 /// does at most one write, so writes never overlap and nothing old is ever queued.
@@ -58,7 +71,8 @@ public final class SyncEngine {
     private struct Monitor {
         let display: AdjustableDisplay
         let max: UInt16
-        let maxNits: Double
+        /// Nil for a model that is not known.
+        let maxNits: Double?
         /// What it should be showing: the last value read or written.
         var value: UInt16
         var isConfirmed = true
@@ -81,10 +95,17 @@ public final class SyncEngine {
 
     private let writesAllowed: Bool
     private let readNits: () -> Double?
+    private let readSlider: () -> Double?
     private let findDisplays: () throws -> [AdjustableDisplay]
+    private let hasOtherScreen: () -> Bool
     private let now: () -> TimeInterval
 
+    private var chosenMode = MatchMode.nits
     private var calibration = Calibration()
+    private var percentCalibration = Calibration()
+    private var slider: Double?
+    /// The monitor that was found but did not answer.
+    private var silentName: String?
     private var panelOpen = false
     private var asleep = false
     private var monitor: Monitor?
@@ -93,15 +114,21 @@ public final class SyncEngine {
     private var conflicts: [TimeInterval] = []
     private var lastNitsChange = -Double.infinity
 
-    /// `readNits` returns nil when the built-in display is off or gone.
+    /// `readNits` and `readSlider` return nil when the built-in display is off or gone.
+    /// `readSlider` gives the system's brightness slider, 0-1. `hasOtherScreen` tells whether
+    /// any screen besides the built-in one is there, with or without DDC/CI.
     public init(
         writesAllowed: Bool,
-        readNits: @escaping () -> Double?, findDisplays: @escaping () throws -> [AdjustableDisplay],
+        readNits: @escaping () -> Double?, readSlider: @escaping () -> Double? = { nil },
+        findDisplays: @escaping () throws -> [AdjustableDisplay],
+        hasOtherScreen: @escaping () -> Bool = { false },
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.writesAllowed = writesAllowed
         self.readNits = readNits
+        self.readSlider = readSlider
         self.findDisplays = findDisplays
+        self.hasOtherScreen = hasOtherScreen
         self.now = now
     }
 
@@ -114,12 +141,19 @@ public final class SyncEngine {
         lookAgain()
     }
 
+    public func setMatchMode(_ new: MatchMode) { chosenMode = new }
+
+    /// The calibration of nits mode.
     public func setCalibration(_ new: Calibration) { calibration = new }
 
+    public func setPercentCalibration(_ new: Calibration) { percentCalibration = new }
+
+    /// Whether the panel or the settings window is on screen.
     public func setPanelOpen(_ open: Bool) {
+        let opened = open && !panelOpen
         panelOpen = open
         // Without sync, nothing kept track of the monitor while the panel was closed.
-        if open && !status.syncOn { lookAgain() }
+        if opened && !status.syncOn { lookAgain() }
     }
 
     // MARK: What the system does
@@ -152,6 +186,7 @@ public final class SyncEngine {
         status.nits = nits
 
         if monitor == nil { attach() }
+        slider = mode == .percent ? readSlider().flatMap { (0...1).contains($0) ? $0 : nil } : nil
         if monitor != nil {
             if let target = target(), status.syncOn { follow(target) } else { checkIfDue() }
         }
@@ -170,19 +205,28 @@ public final class SyncEngine {
     private func attach() {
         guard now() >= retryAt else { return }
         retryAt = now() + Timing.lookForDisplay
-        guard let displays = try? findDisplays(), !displays.isEmpty else { return fail(.notConnected) }
-        // With several supported monitors, always the same one.
-        let known = displays.filter { knownMaxNits(ofDisplayNamed: $0.name) != nil }
-        let display = known.min { $0.id < $1.id } ?? displays[0]
-        guard let maxNits = knownMaxNits(ofDisplayNamed: display.name) else {
-            return fail(.unknownModel(name: display.name))
+        silentName = nil
+        guard let displays = try? findDisplays(), !displays.isEmpty else {
+            return fail(hasOtherScreen() ? .unsupported : .notConnected)
         }
-        guard let (current, max) = try? display.readBrightness() else { return lose(.noAnswer) }
-        monitor = Monitor(display: display, max: max, maxNits: maxNits, value: current, seen: current, lastCheck: now())
-        switch status.problem {
-        case .notConnected, .noAnswer, .unknownModel: status.problem = nil
-        default: break
+        // Known models first, then always in the same order. The first that answers is the one.
+        let ordered = displays.sorted {
+            (knownMaxNits(ofDisplayNamed: $0.name) == nil ? 1 : 0, $0.id)
+                < (knownMaxNits(ofDisplayNamed: $1.name) == nil ? 1 : 0, $1.id)
         }
+        for display in ordered {
+            guard let (current, max) = try? display.readBrightness() else { continue }
+            monitor = Monitor(
+                display: display, max: max, maxNits: knownMaxNits(ofDisplayNamed: display.name),
+                value: current, seen: current, lastCheck: now())
+            switch status.problem {
+            case .notConnected, .unsupported, .noAnswer: status.problem = nil
+            default: break
+            }
+            return
+        }
+        silentName = ordered[0].name
+        lose(.noAnswer)
     }
 
     /// The conflict message stays until the owner turns sync on again.
@@ -206,10 +250,23 @@ public final class SyncEngine {
 
     // MARK: Following
 
+    private var mode: MatchMode {
+        if let monitor, monitor.maxNits == nil { return .percent }
+        return chosenMode
+    }
+
     private func target() -> UInt16? {
         guard let monitor, let nits = status.nits else { return nil }
-        return Mapping(ratedMaxNits: monitor.maxNits, calibration: calibration)?
-            .vcpValue(forNits: nits, monitorMax: monitor.max)
+        switch mode {
+        case .nits:
+            guard let maxNits = monitor.maxNits else { return nil }
+            return Mapping(ratedMaxNits: maxNits, calibration: calibration)?
+                .vcpValue(forNits: nits, monitorMax: monitor.max)
+        case .percent:
+            guard let slider else { return nil }
+            return Mapping(percentWith: percentCalibration)?
+                .vcpValue(forNits: slider * 100, monitorMax: monitor.max)
+        }
     }
 
     private func follow(_ target: UInt16) {
@@ -311,14 +368,18 @@ public final class SyncEngine {
             guard let value, let max = monitor?.max else { return nil }
             return Int((Double(value) / Double(max) * 100).rounded())
         }
-        status.displayName = monitor?.display.name
+        status.mode = mode
+        status.maxNitsUnknown = monitor.map { $0.maxNits == nil } ?? false
+        status.builtInPercent = mode == .percent && status.nits != nil ? slider.map { Int(($0 * 100).rounded()) } : nil
+        status.displayName = monitor?.display.name ?? (status.problem == .noAnswer ? silentName : nil)
         status.currentPercent = percent(monitor?.value)
-        status.currentNits = monitor.flatMap {
-            Mapping(ratedMaxNits: $0.maxNits, calibration: calibration)?
-                .nits(forPercent: Double($0.value) / Double($0.max) * 100)
+        status.currentNits = monitor.flatMap { monitor in
+            guard mode == .nits, let maxNits = monitor.maxNits else { return nil }
+            return Mapping(ratedMaxNits: maxNits, calibration: calibration)?
+                .nits(forPercent: Double(monitor.value) / Double(monitor.max) * 100)
         }
         status.targetPercent = percent(target())
-        if status.nits == nil {
+        if status.nits == nil || (mode == .percent && slider == nil) {
             if status.syncOn && status.problem == nil { status.problem = .builtInOff }
         } else if status.problem == .builtInOff {
             status.problem = nil

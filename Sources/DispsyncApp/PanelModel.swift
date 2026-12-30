@@ -6,6 +6,9 @@ import ServiceManagement
 final class PanelModel: ObservableObject {
     @Published var status = SyncStatus()
     @Published var calibration = Calibration() { didSet { calibrationChanged(calibration) } }
+    @Published var percentCalibration = Calibration() { didSet { percentCalibrationChanged(percentCalibration) } }
+    /// The saved choice. `status.mode` is the mode in use.
+    @Published var matchMode = MatchMode.nits { didSet { matchModeChanged(matchMode) } }
     @Published var opensAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var loginFailed = false
@@ -17,6 +20,8 @@ final class PanelModel: ObservableObject {
 
     var syncChanged: (Bool) -> Void = { _ in }
     var calibrationChanged: (Calibration) -> Void = { _ in }
+    var percentCalibrationChanged: (Calibration) -> Void = { _ in }
+    var matchModeChanged: (MatchMode) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -71,21 +76,33 @@ final class PanelModel: ObservableObject {
         }
     }
 
-    /// False for states that only need waiting.
-    var isWarning: Bool { status.problem != .notConnected && status.problem != .builtInOff }
+    /// Match by Eye has its own values for each mode; this is the one in use.
+    var activeCalibration: Calibration {
+        get { status.mode == .percent ? percentCalibration : calibration }
+        set { if status.mode == .percent { percentCalibration = newValue } else { calibration = newValue } }
+    }
+
+    /// Why the saved choice is not the mode in use.
+    var matchNote: String? {
+        guard matchMode == .nits, status.maxNitsUnknown, let name = status.displayName else { return nil }
+        return tr("Using percentage: \(name)’s maximum nits is unknown.")
+    }
+
+    /// False for states that are not a fault.
+    var isWarning: Bool { ![.notConnected, .builtInOff, .unsupported].contains(status.problem) }
 
     var message: String? {
-        let name = status.displayName ?? "DELL"
+        let name = status.displayName ?? tr("External Monitor")
         switch status.problem {
         case nil: return nil
         case .builtInOff:
             return tr("The built-in display is off, so the external monitor is left as it is.")
         case .notConnected:
             return status.syncOn ? tr("Sync will resume when you connect the monitor.") : nil
-        case .unknownModel(let model):
-            return tr("Can’t sync because the maximum brightness of \(model) is unknown.")
+        case .unsupported:
+            return tr("This display can’t be controlled over DDC/CI, so it isn’t synced.")
         case .noAnswer:
-            return tr("The monitor isn’t responding. Check that DDC/CI is on in the monitor’s menu. Retrying automatically.")
+            return tr("\(name) isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically.")
         case .notTaken:
             return tr("\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
         case .conflict:

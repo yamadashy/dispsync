@@ -24,6 +24,12 @@ public struct Calibration: Equatable {
 }
 
 extension Mapping {
+    /// Percent mode: the monitor follows the built-in display's slider. The "nits" of this line
+    /// are the slider's percentage, 0-100.
+    public init?(percentWith calibration: Calibration) {
+        self.init(ratedMaxNits: 100, calibration: calibration)
+    }
+
     /// The line from (0 nits, dark) to (rated maximum, 100 + bright), cut off at 0% and 100%.
     public init?(ratedMaxNits: Double, calibration: Calibration) {
         guard ratedMaxNits.isFinite, ratedMaxNits > 0 else { return nil }

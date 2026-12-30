@@ -24,6 +24,17 @@ struct SettingsView: View {
                 }
             }
             Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Picker(tr("Match"), selection: Binding(get: { model.matchMode }, set: { model.matchMode = $0 })) {
+                    Text(tr("Brightness (nits)")).tag(MatchMode.nits)
+                    Text(tr("Percentage")).tag(MatchMode.percent)
+                }
+                .fixedSize()
+                if let note = model.matchNote {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
             calibration
         }
         .padding(20)
@@ -36,15 +47,15 @@ struct SettingsView: View {
             HStack {
                 Text(tr("Match by Eye"))
                 Spacer()
-                Button(tr("Reset")) { model.calibration = Calibration() }
+                Button(tr("Reset")) { model.activeCalibration = Calibration() }
                     .controlSize(.small)
-                    .disabled(model.calibration == Calibration())
+                    .disabled(model.activeCalibration == Calibration())
             }
-            slider(tr("Bright"), model.calibration.bright, Calibration.brightRange) {
-                model.calibration = Calibration(bright: $0, dark: model.calibration.dark)
+            slider(tr("Bright"), model.activeCalibration.bright, Calibration.brightRange) {
+                model.activeCalibration = Calibration(bright: $0, dark: model.activeCalibration.dark)
             }
-            slider(tr("Dark"), model.calibration.dark, Calibration.darkRange) {
-                model.calibration = Calibration(bright: model.calibration.bright, dark: $0)
+            slider(tr("Dark"), model.activeCalibration.dark, Calibration.darkRange) {
+                model.activeCalibration = Calibration(bright: model.activeCalibration.bright, dark: $0)
             }
             Text(tr("Drag right to make the external monitor brighter."))
                 .font(.caption).foregroundStyle(.secondary)

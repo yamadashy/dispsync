@@ -26,24 +26,33 @@ struct PanelView: View {
     private var displays: some View {
         let status = model.status
         return VStack(spacing: 8) {
-            row(
-                tr("Built-in Display"),
-                status.nits.map { tr("\(Int($0.rounded())) nits") } ?? tr("Off"),
-                dim: status.nits == nil)
-            if let name = status.displayName, let current = status.currentPercent, let nits = status.currentNits {
-                // A monitor at 0% still shines, so there is no number to give.
-                row(name, current == 0 || nits < 0.5
-                    ? tr("Minimum") : tr("~\(Int(nits.rounded())) nits"))
+            let builtIn = status.mode == .percent
+                ? status.builtInPercent.map { tr("\($0)%") }
+                : status.nits.map { tr("\(Int($0.rounded())) nits") }
+            row(tr("Built-in Display"), builtIn ?? tr("Off"), dim: builtIn == nil)
+            if let name = status.displayName, let value = monitorValue {
+                row(name, value)
             } else if status.problem == .noAnswer {
-                row(tr("External Monitor"), tr("No Response"), dim: true)
+                row(status.displayName ?? tr("External Monitor"), tr("No Response"), dim: true)
+            } else if status.problem == .unsupported {
+                row(tr("External Monitor"), tr("Not Supported"), dim: true)
             } else {
-                row("DELL", tr("Not Connected"), dim: true)
+                row(tr("External Monitor"), tr("Not Connected"), dim: true)
             }
             if model.noWrite {
                 Text(tr("No-write mode")).font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private var monitorValue: String? {
+        let status = model.status
+        guard let current = status.currentPercent else { return nil }
+        if status.mode == .percent { return tr("\(current)%") }
+        guard let nits = status.currentNits else { return nil }
+        // A monitor at 0% still shines, so there is no number to give.
+        return current == 0 || nits < 0.5 ? tr("Minimum") : tr("~\(Int(nits.rounded())) nits")
     }
 
     private func row(_ name: String, _ value: String, dim: Bool = false) -> some View {

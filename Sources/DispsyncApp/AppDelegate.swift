@@ -36,6 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.calibration = Calibration(
             bright: settings.double(forKey: "calibrationBright"), dark: settings.double(forKey: "calibrationDark"))
         model.calibrationChanged = { [weak self] in self?.setCalibration($0) }
+        model.percentCalibration = Calibration(
+            bright: settings.double(forKey: "percentCalibrationBright"),
+            dark: settings.double(forKey: "percentCalibrationDark"))
+        model.percentCalibrationChanged = { [weak self] in self?.setPercentCalibration($0) }
+        model.matchMode = settings.string(forKey: "matchMode").flatMap(MatchMode.init(rawValue:)) ?? .nits
+        model.matchModeChanged = { [weak self] in self?.setMatchMode($0) }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
@@ -43,9 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.mainMenu = Self.menu()
 
         let calibration = model.calibration
+        let percentCalibration = model.percentCalibration
+        let matchMode = model.matchMode
         let syncOn = settings.bool(forKey: "syncOn")
         worker.perform {
             $0.setCalibration(calibration)
+            $0.setPercentCalibration(percentCalibration)
+            $0.setMatchMode(matchMode)
             if syncOn { $0.setSync(true) }
         }
         watchSystem()
@@ -74,10 +84,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverDidClose(_ notification: Notification) {
-        worker.perform { $0.setPanelOpen(false) }
+        let settingsOpen = isSettingsOpen
+        worker.perform { $0.setPanelOpen(settingsOpen) }
     }
 
     // MARK: Settings
+
+    private var isSettingsOpen: Bool { settingsWindow?.isVisible == true }
 
     private func openSettings() {
         popover.performClose(nil)
@@ -88,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()  // macOS may refuse to activate an app without windows
+        worker.perform { $0.setPanelOpen(true) }  // it shows what the monitor allows
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let panelShown = popover.isShown
+        worker.perform { $0.setPanelOpen(panelShown) }
     }
 
     private func makeSettingsWindow() -> NSWindow {
@@ -134,11 +153,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         worker.perform { $0.setCalibration(calibration) }
     }
 
+    private func setPercentCalibration(_ calibration: Calibration) {
+        settings.set(calibration.bright, forKey: "percentCalibrationBright")
+        settings.set(calibration.dark, forKey: "percentCalibrationDark")
+        worker.perform { $0.setPercentCalibration(calibration) }
+    }
+
+    private func setMatchMode(_ mode: MatchMode) {
+        settings.set(mode.rawValue, forKey: "matchMode")
+        worker.perform { $0.setMatchMode(mode) }
+    }
+
     private func show(_ status: SyncStatus) {
         let old = model.status
         // Redraw the hidden panel only for changes that matter outside it.
         guard status != old,
-              popover.isShown || status.syncOn != old.syncOn || status.problem != old.problem else { return }
+              popover.isShown || isSettingsOpen || status.syncOn != old.syncOn || status.problem != old.problem else { return }
         model.status = status
         if status.problem == .conflict && old.problem != .conflict { settings.set(false, forKey: "syncOn") }
         showIcon(status)

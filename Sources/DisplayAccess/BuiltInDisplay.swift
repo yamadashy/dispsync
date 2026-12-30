@@ -26,6 +26,8 @@ public struct BuiltInDisplay {
     private let backlight: RegistryEntry?
     private let getLinear: GetLinear
     private let getHeadroom: GetHeadroom
+    /// Only percent mode needs it, so nits mode works without it.
+    private let getSlider: GetLinear?
     /// The SDR maximum in nits, from the display's own table; nil if macOS does not publish it.
     public let sdrMax: Double?
 
@@ -49,6 +51,9 @@ public struct BuiltInDisplay {
         getHeadroom = try privateSymbol(
             "CoreDisplay_Display_GetCurrentHeadroom",
             in: "/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", as: GetHeadroom.self)
+        getSlider = try? privateSymbol(
+            "DisplayServicesGetBrightness",
+            in: "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", as: GetLinear.self)
         sdrMax = RegistryEntry.all(named: "backlight")
             .compactMap { $0["backlight-marketing-table"] as? Data }.first
             .flatMap { table in
@@ -63,6 +68,13 @@ public struct BuiltInDisplay {
 
     /// Only the luminance of ordinary white in nits, without the values that are just for show.
     public func readSDRWhite() throws -> Double { try readBacklight() / readHeadroom() }
+
+    /// The system's brightness slider, 0-1. HDR content does not move it.
+    public func readSlider() throws -> Double {
+        var value: Float = 0
+        guard let getSlider, getSlider(id, &value) == 0 else { throw Failure("could not read the built-in brightness") }
+        return Double(value)
+    }
 
     private func readBacklight() throws -> Double {
         guard let raw = framebuffer["IOMFBBrightnessLevel"] as? NSNumber else {

@@ -55,6 +55,17 @@ final class MappingTests: XCTestCase {
         for percent in [-1, 101, .nan, .infinity] as [Double] { XCTAssertNil(line.nits(forPercent: percent)) }
     }
 
+    func testPercentModeIsTheSameSliderPercentage() {
+        let same = Mapping(percentWith: Calibration())!
+        for percent in [0, 1, 50, 99, 100] as [Double] {
+            XCTAssertEqual(same.percent(forNits: percent)!, percent, accuracy: 1e-9)
+        }
+        XCTAssertEqual(same.vcpValue(forNits: 50, monitorMax: 255), 128)
+        let corrected = Mapping(percentWith: Calibration(bright: -20, dark: 10))!
+        XCTAssertEqual(corrected.percent(forNits: 0)!, 10, accuracy: 1e-9)
+        XCTAssertEqual(corrected.percent(forNits: 100)!, 80, accuracy: 1e-9)
+    }
+
     func testRejectsBadNits() {
         for nits in [-1, .nan, .infinity, -.infinity] as [Double] {
             XCTAssertNil(line.percent(forNits: nits))

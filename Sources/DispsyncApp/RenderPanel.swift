@@ -36,7 +36,7 @@ func renderPanel(into folder: URL) throws {
             ($0.syncOn, $0.nits, $0.currentPercent, $0.problem) = (true, nil, 77, .builtInOff)
         }),
         ("not-connected", unattached(.notConnected)),
-        ("unknown-model", unattached(.unknownModel(name: "DELL U3223QE"))),
+        ("unsupported", unattached(.unsupported)),
         ("no-answer", unattached(.noAnswer)),
         ("not-taken", synced(.notTaken)),
         ("conflict", status { ($0.currentPercent, $0.problem) = (52, .conflict) }),

@@ -8,6 +8,7 @@ private final class World {
         let name: String
         var value: UInt16
         var isConnected = true
+        var max: UInt16 = 100
         var answers = true
         var takesWrites = true
         var writes: [(time: Double, value: UInt16)] = []
@@ -22,7 +23,7 @@ private final class World {
             reads += 1
             world.time += 0.07
             guard answers else { throw Failure("silent") }
-            return (value, 100)
+            return (value, max)
         }
 
         func sendBrightness(_ new: UInt16) throws {
@@ -35,6 +36,8 @@ private final class World {
 
     var time = 1000.0
     var nits: Double? = 200
+    var slider: Double? = 0.5
+    var otherScreen = false
     var displays: [Monitor] = []
     var searches = 0
     lazy var dell = Monitor(self, id: "A", name: "DELL U2723QX", value: 93)
@@ -43,11 +46,12 @@ private final class World {
 
     func engine(writesAllowed: Bool = true) -> SyncEngine {
         SyncEngine(
-            writesAllowed: writesAllowed, readNits: { self.nits },
+            writesAllowed: writesAllowed, readNits: { self.nits }, readSlider: { self.slider },
             findDisplays: {
                 self.searches += 1
                 return writesAllowed ? self.displays : self.displays.map { NoWriteDisplay($0) }
             },
+            hasOtherScreen: { self.otherScreen },
             now: { self.time })
     }
 
@@ -280,14 +284,115 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(unknown.values, [])
     }
 
-    func testUnknownModelIsLeftAlone() {
+    // MARK: Percent mode
+
+    func testPercentModeFollowsTheSliderNotTheNits() {
+        let engine = world.engine()
+        engine.setMatchMode(.percent)
+        world.slider = 0.62
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.value, 62)
+        XCTAssertEqual(engine.status.mode, .percent)
+        XCTAssertEqual(engine.status.builtInPercent, 62)
+        XCTAssertNil(engine.status.currentNits)
+        world.nits = 1400  // HDR raises the backlight, not the slider
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.values, [62])
+    }
+
+    func testPercentModeKeepsTheMonitorsOwnMaximum() {
+        dell.max = 255
+        let engine = world.engine()
+        engine.setMatchMode(.percent)
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.value, 128)
+        XCTAssertEqual(engine.status.currentPercent, 50)
+    }
+
+    func testEachModeHasItsOwnCalibration() {
+        let engine = synced()
+        engine.setCalibration(Calibration(bright: -20))
+        engine.setPercentCalibration(Calibration(dark: 10))
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 40)
+        engine.setMatchMode(.percent)
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 55)
+        engine.setMatchMode(.nits)
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 40)
+        XCTAssertNil(engine.status.problem)
+    }
+
+    func testAnUnknownMaximumSyncsInPercent() {
         let other = World.Monitor(world, id: "C", name: "LG", value: 70)
         world.displays = [other]
+        world.slider = 0.3
         let engine = world.engine()
         engine.setSync(true)
-        world.run(engine, for: 20)
-        XCTAssertEqual(other.values, [])
-        XCTAssertEqual(engine.status.problem, .unknownModel(name: "LG"))
+        world.run(engine, for: 3)
+        XCTAssertEqual(other.values, [30])
+        XCTAssertEqual(engine.status.mode, .percent)
+        XCTAssertTrue(engine.status.maxNitsUnknown)
+        XCTAssertEqual(engine.status.displayName, "LG")
+        XCTAssertNil(engine.status.problem)
+        // Back to the saved choice with a monitor that is known.
+        world.displays = [dell]
+        other.isConnected = false
+        engine.displaysChanged()
+        world.run(engine, for: 3)
+        XCTAssertEqual(engine.status.mode, .nits)
+        XCTAssertFalse(engine.status.maxNitsUnknown)
+        XCTAssertEqual(dell.value, 50)
+    }
+
+    func testTheConflictStopWorksInPercentMode() {
+        let engine = world.engine()
+        engine.setMatchMode(.percent)
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        world.run(engine, for: 60, each: { self.dell.value = 77 })
+        XCTAssertEqual(engine.status.problem, .conflict)
+        XCTAssertFalse(engine.status.syncOn)
+        XCTAssertLessThanOrEqual(dell.writes.count, 3)
+    }
+
+    // MARK: Which monitor
+
+    func testPrefersAKnownModelThatAnswers() {
+        let other = World.Monitor(world, id: "0", name: "LG", value: 70)
+        world.displays = [other, dell]
+        dell.answers = false
+        let engine = world.engine()
+        engine.setSync(true)
+        world.run(engine, for: 3)
+        XCTAssertEqual(engine.status.displayName, "LG")
+        XCTAssertEqual(dell.values, [])
+    }
+
+    func testAMonitorThatNeverAnswersIsNamedAndNeverWritten() {
+        let tv = World.Monitor(world, id: "T", name: "TV", value: 70)
+        tv.answers = false
+        world.displays = [tv]
+        let engine = world.engine()
+        engine.setSync(true)
+        world.run(engine, for: 120)
+        XCTAssertEqual(engine.status.problem, .noAnswer)
+        XCTAssertEqual(engine.status.displayName, "TV")
+        XCTAssertLessThan(tv.reads, 10)
+        XCTAssertEqual(tv.values, [])
+    }
+
+    func testAScreenWithoutDDCIsReportedAsUnsupported() {
+        world.displays = []
+        world.otherScreen = true
+        let engine = world.engine()
+        engine.setSync(true)
+        world.run(engine, for: 10)
+        XCTAssertEqual(engine.status.problem, .unsupported)
+        XCTAssertLessThan(world.searches, 6)
     }
 
     func testSleepAndWake() {

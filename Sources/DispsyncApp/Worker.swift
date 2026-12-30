@@ -19,9 +19,16 @@ final class Worker {
         engine = SyncEngine(
             writesAllowed: writesAllowed,
             readNits: builtIn.read,
+            readSlider: builtIn.readSlider,
             findDisplays: {
                 let displays = try ExternalDisplay.all()
                 return writesAllowed ? displays : displays.map { NoWriteDisplay($0) }
+            },
+            hasOtherScreen: {
+                var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+                var count: UInt32 = 0
+                CGGetOnlineDisplayList(16, &ids, &count)
+                return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
             })
     }
 
@@ -70,6 +77,8 @@ private final class BuiltInReader {
     private var display: BuiltInDisplay?
 
     func reset() { display = nil }
+
+    func readSlider() -> Double? { try? display?.readSlider() }
 
     func read() -> Double? {
         if display == nil { display = try? BuiltInDisplay() }
