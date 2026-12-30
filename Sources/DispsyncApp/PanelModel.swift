@@ -7,6 +7,9 @@ final class PanelModel: ObservableObject {
     @Published var status = SyncStatus()
     /// Settings changed here. They count over the status, which may still be on its way.
     @Published private(set) var edited: [String: MonitorSettings] = [:]
+    /// Where a slider was just put. It counts over the status until that has caught up.
+    @Published private(set) var held: [SliderTarget: Double] = [:]
+    private var releases: [SliderTarget: DispatchWorkItem] = [:]
     @Published var opensAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var loginFailed = false
@@ -18,6 +21,7 @@ final class PanelModel: ObservableObject {
 
     var syncChanged: (Bool) -> Void = { _ in }
     var settingsChanged: (String, MonitorSettings) -> Void = { _, _ in }
+    var slid: (SliderTarget, Double) -> Void = { _, _ in }
     var openSettings: () -> Void = {}
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -70,6 +74,21 @@ final class PanelModel: ObservableObject {
             refreshLogin()
             loginFailed = true
         }
+    }
+
+    func slide(_ target: SliderTarget, to value: Double) {
+        releases[target]?.cancel()
+        held[target] = value
+        slid(target, value)
+    }
+
+    /// The slider was let go, so it follows the display again shortly. Until then the status may
+    /// be older than the drag, and the knob may still be settling.
+    func release(_ target: SliderTarget) {
+        releases[target]?.cancel()
+        let release = DispatchWorkItem { [weak self] in self?.held[target] = nil }
+        releases[target] = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: release)
     }
 
     /// The monitor being set up in the settings window.

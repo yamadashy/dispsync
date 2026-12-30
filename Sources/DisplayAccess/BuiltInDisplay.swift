@@ -16,9 +16,10 @@ public struct BuiltInReading: Equatable {
     public var sdrWhite: Double { backlight / headroom }
 }
 
-/// Reads the built-in display. Never writes to it.
+/// Reads the built-in display, and sets its brightness slider when asked to.
 public struct BuiltInDisplay {
     private typealias GetLinear = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias SetLinear = @convention(c) (CGDirectDisplayID, Float) -> Int32
     private typealias GetHeadroom = @convention(c) (CGDirectDisplayID) -> Float
 
     private let id: CGDirectDisplayID
@@ -28,6 +29,7 @@ public struct BuiltInDisplay {
     private let getHeadroom: GetHeadroom
     /// Only percent mode needs it, so nits mode works without it.
     private let getSlider: GetLinear?
+    private let setSlider: SetLinear?
     /// The SDR maximum in nits, from the display's own table; nil if macOS does not publish it.
     public let sdrMax: Double?
 
@@ -54,6 +56,9 @@ public struct BuiltInDisplay {
         getSlider = try? privateSymbol(
             "DisplayServicesGetBrightness",
             in: "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", as: GetLinear.self)
+        setSlider = try? privateSymbol(
+            "DisplayServicesSetBrightness",
+            in: "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", as: SetLinear.self)
         sdrMax = RegistryEntry.all(named: "backlight")
             .compactMap { $0["backlight-marketing-table"] as? Data }.first
             .flatMap { table in
@@ -74,6 +79,11 @@ public struct BuiltInDisplay {
         var value: Float = 0
         guard let getSlider, getSlider(id, &value) == 0 else { throw Failure("could not read the built-in brightness") }
         return Double(value)
+    }
+
+    /// CHANGES the system's brightness slider, 0-1.
+    public func writeSlider(_ value: Double) throws {
+        guard let setSlider, setSlider(id, Float(value)) == 0 else { throw Failure("could not set the built-in brightness") }
     }
 
     private func readBacklight() throws -> Double {

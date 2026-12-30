@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             worker?.perform { $0.setSettings(new, for: key) }
         }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
+        model.slid = { [worker] target, value in worker?.setBrightness(value, of: target) }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }

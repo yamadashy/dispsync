@@ -1,7 +1,7 @@
 import AppKit
 import NitsCore
 
-// --no-write           never write to a monitor or register the login item
+// --no-write           never write to a monitor, set the built-in brightness or register the login item
 // --open-panel         open the panel at launch
 // --render-panel DIR   draw the panel and the settings window into PNG files and quit
 let arguments = CommandLine.arguments.dropFirst()

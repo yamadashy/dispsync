@@ -18,6 +18,9 @@ public struct MonitorStatus: Equatable, Identifiable {
     public var maxNitsUnknown = false
     /// Nil while the monitor does not answer.
     public var currentPercent: Int?
+    /// The same in the monitor's own DDC/CI units, from 0 to `maxValue`.
+    public var value: Int?
+    public var maxValue: Int?
     /// An estimate of what the monitor shows, from its rated maximum and the calibration.
     public var currentNits: Double?
     public var targetPercent: Int?
@@ -42,7 +45,8 @@ public struct SyncStatus: Equatable {
 
     public var syncOn = false
     public var nits: Double?
-    /// The built-in display's slider.
+    /// The built-in display's slider. Nil while that display is off or gone, but not when
+    /// only the slider has turned it dark.
     public var builtInPercent: Int?
     public var monitors: [MonitorStatus] = []
     /// What concerns all monitors. Each has its own besides.
@@ -67,6 +71,7 @@ public struct NoWriteDisplay: AdjustableDisplay {
 ///
 /// Call everything from one serial queue. Each `tick` looks at the newest luminance and
 /// does at most one write per monitor, so writes never overlap and nothing old is ever queued.
+/// The panel's sliders write through here too.
 public final class SyncEngine {
     /// Seconds.
     enum Timing {
@@ -134,7 +139,13 @@ public final class SyncEngine {
     private let loadSettings: (String, Bool) -> MonitorSettings
     private let now: () -> TimeInterval
 
+    private let writeSlider: (Double) -> Void
+
     private var slider: Double?
+    /// What a monitor's slider asked for and is still to be written. Only the newest.
+    private var wanted: [String: UInt16] = [:]
+    /// What the sliders have just written, so that a late report of it is not taken for another app's.
+    private var ownWrites: [String: (values: [UInt16], at: TimeInterval)] = [:]
     private var panelOpen = false
     private var asleep = false
     private var monitors: [Monitor] = []
@@ -149,12 +160,13 @@ public final class SyncEngine {
     private var lastNitsChange = -Double.infinity
 
     /// `readNits` and `readSlider` return nil when the built-in display is off or gone.
-    /// `readSlider` gives the system's brightness slider, 0-1. `hasOtherScreen` tells whether
+    /// `readSlider` gives the system's brightness slider, 0-1, and `writeSlider` sets it. `hasOtherScreen` tells whether
     /// any screen besides the built-in one is there, with or without DDC/CI. `loadSettings` gets
     /// a monitor's settings key and whether its model is known.
     public init(
         writesAllowed: Bool,
         readNits: @escaping () -> Double?, readSlider: @escaping () -> Double? = { nil },
+        writeSlider: @escaping (Double) -> Void = { _ in },
         findDisplays: @escaping () throws -> [AdjustableDisplay],
         hasOtherScreen: @escaping () -> Bool = { false },
         loadSettings: @escaping (String, Bool) -> MonitorSettings = { _, _ in MonitorSettings() },
@@ -163,6 +175,7 @@ public final class SyncEngine {
         self.writesAllowed = writesAllowed
         self.readNits = readNits
         self.readSlider = readSlider
+        self.writeSlider = writeSlider
         self.findDisplays = findDisplays
         self.hasOtherScreen = hasOtherScreen
         self.loadSettings = loadSettings
@@ -177,7 +190,29 @@ public final class SyncEngine {
         problems = [:]
         conflicts = [:]
         screenProblem = nil
+        wanted = [:]
         lookAgain()
+    }
+
+    /// A slider was moved. `value` is a percentage for the built-in display and DDC/CI units
+    /// for a monitor. A monitor's is written by `tick`, at the rate syncing writes at.
+    public func setBrightness(_ value: Double, of target: SliderTarget) {
+        guard writesAllowed, !asleep, value.isFinite else { return }
+        switch target {
+        case .builtIn:
+            guard isBuiltInAdjustable(nits: readNits(), slider: readSlider()) else { return }
+            writeSlider(min(max(value / 100, 0), 1))
+        case .monitor(let id):
+            // With sync on, the monitor follows the built-in display.
+            guard !status.syncOn, let link = monitors.first(where: { $0.id == id })?.link else { return }
+            wanted[id] = UInt16(min(max(value.rounded(), 0), Double(link.max)))
+        }
+    }
+
+    /// Off or gone there is nothing to set. Dark because its slider is at zero is not off.
+    private func isBuiltInAdjustable(nits: Double?, slider: Double?) -> Bool {
+        guard let slider else { return false }
+        return (nits.map { $0.isFinite && $0 > 0 } ?? false) || slider == 0
     }
 
     /// The settings of the monitors with this key have changed.
@@ -199,6 +234,7 @@ public final class SyncEngine {
 
     /// A display came or went. An old handle may now lead to another monitor, so drop them all.
     public func displaysChanged() {
+        wanted = [:]
         lookAgain()
         scanUntil = now() + Timing.keepLooking
     }
@@ -206,6 +242,7 @@ public final class SyncEngine {
     public func willSleep() {
         asleep = true
         monitors = []
+        wanted = [:]
     }
 
     public func didWake() {
@@ -216,13 +253,17 @@ public final class SyncEngine {
 
     /// Seconds until the next `tick`, or nil if none is needed until something happens.
     public var nextTick: TimeInterval? {
-        guard !asleep, status.syncOn || panelOpen else { return nil }
+        guard isActive else { return nil }
+        if !wanted.isEmpty { return 0.05 }
         if status.nits == nil { return 1 }
         return now() - lastNitsChange < 2 ? 0.1 : 0.25
     }
 
+    /// A slider's last value is written even if the panel closes right after.
+    private var isActive: Bool { !asleep && (status.syncOn || panelOpen || !wanted.isEmpty) }
+
     public func tick() {
-        guard !asleep, status.syncOn || panelOpen else { return }
+        guard isActive else { return }
         let nits = readNits().flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         if nits != status.nits { lastNitsChange = now() }
         status.nits = nits
@@ -232,8 +273,15 @@ public final class SyncEngine {
         for id in monitors.map(\.id) {
             // Looked up each time, because finding one monitor gone drops them all.
             guard let index = monitors.firstIndex(where: { $0.id == id }), monitors[index].link != nil else { continue }
-            if status.syncOn, let target = target(monitors[index]) { follow(target, at: index) } else { checkIfDue(index) }
+            if status.syncOn, let target = target(monitors[index]) {
+                follow(target, at: index)
+                continue
+            }
+            writeWanted(at: index)
+            // The write may have lost this monitor, or all of them.
+            if let index = monitors.firstIndex(where: { $0.id == id }), monitors[index].link != nil { checkIfDue(index) }
         }
+        wanted = wanted.filter { id, _ in monitors.contains { $0.id == id && $0.link != nil } }
         report()
     }
 
@@ -275,6 +323,13 @@ public final class SyncEngine {
             guard now() >= backoff(id).retryAt else { return monitor }
             if let (current, max) = try? display.readBrightness() {
                 monitor.link = Link(max: max, value: current, seen: current, lastCheck: now())
+                // A slider's write may still be on its way, so expect that and not what was just read.
+                if let own = recentOwnWrite(id), let last = own.values.last {
+                    monitor.link?.value = last
+                    monitor.link?.written = own.values
+                    monitor.link?.lastWrite = own.at
+                    monitor.link?.isConfirmed = false
+                }
                 if problems[id] == .noAnswer { problems[id] = nil }
             } else {
                 fail(id, .noAnswer)
@@ -292,6 +347,7 @@ public final class SyncEngine {
     /// Drops the connection to a monitor and waits longer each time, until a write is confirmed.
     private func lose(_ index: Int) {
         monitors[index].link = nil
+        wanted[monitors[index].id] = nil
         fail(monitors[index].id, .noAnswer)
         waitBeforeRetry(monitors[index].id)
     }
@@ -336,6 +392,21 @@ public final class SyncEngine {
               now() - link.lastWrite >= Timing.betweenWrites
         else { return }
         write(target, at: index)
+    }
+
+    private func recentOwnWrite(_ id: String) -> (values: [UInt16], at: TimeInterval)? {
+        ownWrites[id].flatMap { now() - $0.at < Timing.giveUp ? $0 : nil }
+    }
+
+    private func writeWanted(at index: Int) {
+        let id = monitors[index].id
+        guard writesAllowed, !status.syncOn, let value = wanted[id], let link = monitors[index].link else { return }
+        if value != link.value {
+            guard now() - link.lastWrite >= Timing.betweenWrites else { return }
+            ownWrites[id] = ((recentOwnWrite(id)?.values ?? []) + [value], now())
+        }
+        wanted[id] = nil
+        if value != link.value { write(value, at: index) }
     }
 
     private func write(_ target: UInt16, at index: Int) {
@@ -383,6 +454,9 @@ public final class SyncEngine {
 
         // Not in charge of the monitor right now, so any value is fine.
         guard status.syncOn, writesAllowed, problems[id] != .conflict, target(monitor) != nil else {
+            // It may not report what its slider just wrote yet.
+            if !status.syncOn && !link.isConfirmed && now() - link.lastWrite < Timing.giveUp
+                && shown != link.value && (shown == link.seen || link.written.contains(shown)) { return }
             return link.observed(shown, at: now())
         }
 
@@ -436,15 +510,19 @@ public final class SyncEngine {
             result.problem = problems[monitor.id]
             guard let link = monitor.link else { return result }
             func percent(_ value: UInt16) -> Int { Int((Double(value) / Double(link.max) * 100).rounded()) }
-            result.currentPercent = percent(link.value)
+            // What its slider asks for counts at once, though the write may still wait its turn.
+            let value = wanted[monitor.id] ?? link.value
+            result.currentPercent = percent(value)
+            (result.value, result.maxValue) = (Int(value), Int(link.max))
             result.targetPercent = target(monitor).map(percent)
             if monitor.mode == .nits, let maxNits = monitor.maxNits {
                 result.currentNits = Mapping(ratedMaxNits: maxNits, calibration: monitor.settings.nits)?
-                    .nits(forPercent: Double(link.value) / Double(link.max) * 100)
+                    .nits(forPercent: Double(value) / Double(link.max) * 100)
             }
             return result
         }
-        status.builtInPercent = status.nits == nil ? nil : slider.map { Int(($0 * 100).rounded()) }
+        status.builtInPercent = isBuiltInAdjustable(nits: status.nits, slider: slider)
+            ? slider.map { Int(($0 * 100).rounded()) } : nil
 
         let off = status.nits == nil || (slider == nil && monitors.contains { $0.mode == .percent })
         status.problem = screenProblem ?? (off && status.syncOn ? .builtInOff : nil)

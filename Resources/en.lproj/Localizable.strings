@@ -36,3 +36,4 @@
 "%@ isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically." = "%@ isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically.";
 "%@ isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically." = "%@ isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.";
 "Sync was turned off because another app is also changing the brightness of %@. Turn off brightness sync in BetterDisplay, then turn this on again." = "Sync was turned off because another app is also changing the brightness of %@. Turn off brightness sync in BetterDisplay, then turn this on again.";
+"%@ brightness" = "%@ brightness";

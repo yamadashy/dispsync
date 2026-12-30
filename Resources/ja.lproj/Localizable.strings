@@ -36,3 +36,4 @@
 "%@ isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically." = "%@ が DDC/CI に応答しません。モニターのメニューで DDC/CI をオンにしてください（非対応のテレビやアダプタもあります）。自動で再試行します。";
 "%@ isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically." = "%@ が明るさの変更を受け付けません。HDR などの表示モードか、ほかのアプリの影響かもしれません。自動で再試行します。";
 "Sync was turned off because another app is also changing the brightness of %@. Turn off brightness sync in BetterDisplay, then turn this on again." = "ほかのアプリも %@ の明るさを変えているため、同期を止めました。BetterDisplay の輝度の同期をオフにしてから、もう一度オンにしてください。";
+"%@ brightness" = "%@ の明るさ";

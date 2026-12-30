@@ -12,6 +12,7 @@ final class Worker {
     private let onStatus: (SyncStatus) -> Void
     private var scheduled: DispatchWorkItem?
     private var activity: NSObjectProtocol?
+    private let slid = LatestValues<SliderTarget, Double>()
 
     /// `onStatus` is called on the main queue.
     init(writesAllowed: Bool, store: MonitorSettingsStore, onStatus: @escaping (SyncStatus) -> Void) {
@@ -20,6 +21,7 @@ final class Worker {
             writesAllowed: writesAllowed,
             readNits: builtIn.read,
             readSlider: builtIn.readSlider,
+            writeSlider: writesAllowed ? builtIn.writeSlider : { _ in },
             findDisplays: {
                 let displays = try ExternalDisplay.all()
                 return writesAllowed ? displays : displays.map { NoWriteDisplay($0) }
@@ -37,6 +39,14 @@ final class Worker {
         queue.async { [self] in
             action(engine)
             tick()
+        }
+    }
+
+    /// A slider was moved. Values that come in while the queue is busy replace each other.
+    func setBrightness(_ value: Double, of target: SliderTarget) {
+        guard slid.put(value, for: target) else { return }
+        perform { [slid] engine in
+            for (target, value) in slid.take() { engine.setBrightness(value, of: target) }
         }
     }
 
@@ -80,6 +90,9 @@ private final class BuiltInReader {
     func reset() { display = nil }
 
     func readSlider() -> Double? { try? display?.readSlider() }
+
+    /// A failure shows as the slider going back.
+    func writeSlider(_ value: Double) { try? display?.writeSlider(value) }
 
     func read() -> Double? {
         if display == nil { display = try? BuiltInDisplay() }

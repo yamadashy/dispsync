@@ -26,12 +26,24 @@ struct PanelView: View {
     private var displays: some View {
         let status = model.status
         return VStack(spacing: 8) {
-            row(tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
+            VStack(spacing: 2) {
+                row(tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
+                if let percent = model.held[.builtIn] ?? status.builtInPercent.map(Double.init) {
+                    slider(.builtIn, tr("Built-in Display"), percent, max: 100)
+                }
+            }
             ForEach(status.monitors) { monitor in
-                if let value = value(of: monitor) {
-                    row(monitor.name, value)
-                } else {
-                    row(monitor.name, tr("No Response"), dim: true)
+                VStack(spacing: 2) {
+                    if let value = value(of: monitor) {
+                        row(monitor.name, value)
+                    } else {
+                        row(monitor.name, tr("No Response"), dim: true)
+                    }
+                    // With sync on, sync would undo what a monitor's slider does.
+                    if !status.syncOn, let current = monitor.value, let max = monitor.maxValue {
+                        let target = SliderTarget.monitor(monitor.id)
+                        slider(target, monitor.name, model.held[target] ?? Double(current), max: Double(max))
+                    }
                 }
             }
             if status.monitors.isEmpty {
@@ -42,6 +54,13 @@ struct PanelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func slider(_ target: SliderTarget, _ name: String, _ value: Double, max: Double) -> some View {
+        let percent = Int((value / max * 100).rounded())
+        return BrightnessSlider(
+            value: value, max: max, label: tr("\(name) brightness"), valueText: tr("\(percent)%"),
+            changed: { model.slide(target, to: $0) }, released: { model.release(target) })
     }
 
     /// In the unit of the monitors' modes, in both if they differ.

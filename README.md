@@ -39,12 +39,13 @@ cd dispsync
 open dist/dispsync.app
 ```
 
-Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you do.
+Click the icon in the menu bar and turn on **Sync Brightness**. Nothing is written to a monitor until you turn sync on or move that monitor’s slider.
 
 If another app such as BetterDisplay also syncs the brightness, turn that off first.
 
 ## 📊 Usage
 
+- The panel’s sliders set the built-in display’s brightness, and with sync off each monitor’s own.
 - Turning sync off or quitting leaves the monitors at their current brightness.
 - The gear button opens the settings:
   - **Language**: English or Japanese, or the same as your Mac.

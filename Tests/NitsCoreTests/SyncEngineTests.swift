@@ -23,6 +23,9 @@ private final class World {
         var port = ""
         var answers = true
         var takesWrites = true
+        /// Seconds before a write shows in what the monitor reports.
+        var lag = 0.0
+        private var pending: [(at: Double, value: UInt16)] = []
         var writes: [(time: Double, value: UInt16)] = []
         var reads = 0
         var values: [UInt16] { writes.map(\.value) }
@@ -35,6 +38,7 @@ private final class World {
             reads += 1
             world.time += 0.07
             guard answers else { throw Failure("silent") }
+            while let next = pending.first, world.time >= next.at { value = pending.removeFirst().value }
             return (value, max)
         }
 
@@ -42,13 +46,15 @@ private final class World {
             guard answers else { throw Failure("silent") }
             writes.append((world.time, new))
             world.time += 0.03
-            if takesWrites { value = new }
+            if takesWrites && lag > 0 { pending.append((world.time + lag, new)) }
+            if takesWrites && lag == 0 { value = new }
         }
     }
 
     var time = 1000.0
     var nits: Double? = 200
     var slider: Double? = 0.5
+    var sliderWrites: [Double] = []
     var otherScreen = false
     var settings: [String: MonitorSettings] = [:]
     var displays: [Monitor] = []
@@ -68,6 +74,7 @@ private final class World {
     func engine(writesAllowed: Bool = true) -> SyncEngine {
         SyncEngine(
             writesAllowed: writesAllowed, readNits: { self.nits }, readSlider: { self.slider },
+            writeSlider: { self.sliderWrites.append($0); self.slider = $0 },
             findDisplays: {
                 self.searches += 1
                 return writesAllowed ? self.displays : self.displays.map { NoWriteDisplay($0) }
@@ -536,5 +543,167 @@ final class SyncEngineTests: XCTestCase {
         world.run(engine, for: 3)
         XCTAssertEqual(dell.value, 50)
         XCTAssertNil(engine.status.issue)
+    }
+
+    // MARK: Sliders
+
+    /// Sync off and the panel open, as when a monitor's slider shows.
+    private func panel() -> (SyncEngine, SliderTarget) {
+        let engine = world.engine()
+        engine.setPanelOpen(true)
+        world.run(engine, for: 1)
+        return (engine, .monitor(engine.status.monitors[0].id))
+    }
+
+    /// What the app does when a slider moves.
+    private func slide(_ engine: SyncEngine, _ target: SliderTarget, to value: Double) {
+        engine.setBrightness(value, of: target)
+        engine.tick()
+    }
+
+    func testAMonitorsSliderWritesAtOnce() {
+        let (engine, monitor) = panel()
+        XCTAssertEqual(engine.status.monitors[0].value, 93)
+        XCTAssertEqual(engine.status.monitors[0].maxValue, 100)
+        slide(engine, monitor, to: 40)
+        XCTAssertEqual(dell.values, [40])
+        XCTAssertEqual(engine.status.currentPercent, 40)
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.values, [40])
+        XCTAssertEqual(engine.status.monitors[0].value, 40)
+    }
+
+    func testADragKeepsTheRateLimitAndEndsOnTheLatestValue() {
+        let (engine, monitor) = panel()
+        for value in 0..<100 {
+            slide(engine, monitor, to: Double(value))
+            XCTAssertEqual(engine.status.monitors[0].value, value)
+            world.time += 0.01
+        }
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.value, 99)
+        XCTAssertLessThan(dell.writes.count, 12)
+        for (a, b) in zip(dell.writes, dell.writes.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(b.time - a.time, SyncEngine.Timing.betweenWrites)
+        }
+    }
+
+    func testTheLastValueIsWrittenThoughThePanelCloses() {
+        let (engine, monitor) = panel()
+        slide(engine, monitor, to: 40)
+        slide(engine, monitor, to: 20)
+        engine.setPanelOpen(false)
+        XCTAssertNotNil(engine.nextTick)
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.values, [40, 20])
+        XCTAssertNil(engine.nextTick)
+    }
+
+    func testASlowMonitorDoesNotPullTheSliderBack() {
+        let (engine, monitor) = panel()
+        dell.lag = 1
+        slide(engine, monitor, to: 40)
+        world.run(engine, for: 3, each: { XCTAssertEqual(engine.status.monitors[0].value, 40) })
+        XCTAssertEqual(dell.values, [40])
+    }
+
+    func testAMonitorsSliderFollowsItsButtons() {
+        let (engine, monitor) = panel()
+        slide(engine, monitor, to: 40)
+        world.run(engine, for: 3)
+        dell.value = 65
+        world.run(engine, for: 3)
+        XCTAssertEqual(engine.status.monitors[0].value, 65)
+    }
+
+    func testAMonitorsSliderIsIgnoredWithSyncOn() {
+        let engine = synced()
+        slide(engine, .monitor(engine.status.monitors[0].id), to: 10)
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.values, [50])
+    }
+
+    func testASliderWriteIsNotAConflictWhenSyncIsTurnedOn() {
+        // Also from the value sync wants, where turning it on seems to need no write.
+        for (start, lag) in [(93, 0.0), (93, 0.3), (93, 1.0), (50, 0.3), (50, 1.0)] {
+            world = World()
+            dell.value = UInt16(start)
+            let (engine, monitor) = panel()
+            dell.lag = lag
+            slide(engine, monitor, to: 80)
+            engine.setSync(true)
+            world.run(engine, for: 5)
+            XCTAssertEqual(dell.value, 50, "from \(start), lag \(lag)")
+            XCTAssertNil(engine.status.issue, "from \(start), lag \(lag)")
+            // One change from outside is still forgiven, so none was counted before.
+            dell.value = 80
+            world.run(engine, for: 30)
+            XCTAssertEqual(dell.value, 50, "from \(start), lag \(lag)")
+            XCTAssertNil(engine.status.issue, "from \(start), lag \(lag)")
+        }
+    }
+
+    func testAMonitorStoppedByAConflictCanBeSetOnceSyncIsOff() {
+        let engine = synced()
+        for _ in 0..<2 {
+            dell.value = 90
+            world.run(engine, for: 15)
+        }
+        XCTAssertFalse(engine.status.syncOn)
+        engine.setPanelOpen(true)
+        world.run(engine, for: 1)
+        // With the switch off the owner may set it by hand.
+        slide(engine, .monitor(engine.status.monitors[0].id), to: 30)
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.value, 30)
+    }
+
+    func testTheBuiltInSliderSetsTheSystemBrightnessAndTheMonitorFollows() {
+        let engine = world.engine()
+        engine.setSync(true)
+        world.choose(engine) { $0.mode = .percent }
+        world.run(engine, for: 3)
+        slide(engine, .builtIn, to: 80)
+        XCTAssertEqual(world.sliderWrites, [0.8])
+        XCTAssertEqual(engine.status.builtInPercent, 80)
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.value, 80)
+        XCTAssertNil(engine.status.issue)
+    }
+
+    func testNoBuiltInSliderWhileThatDisplayIsOff() {
+        let (engine, _) = panel()
+        world.nits = nil
+        world.slider = nil  // the lid is closed
+        world.run(engine, for: 2)
+        XCTAssertNil(engine.status.builtInPercent)
+        slide(engine, .builtIn, to: 80)
+        world.slider = 0.5  // asleep, say
+        world.run(engine, for: 2)
+        XCTAssertNil(engine.status.builtInPercent)
+        slide(engine, .builtIn, to: 80)
+        XCTAssertEqual(world.sliderWrites, [])
+    }
+
+    func testTheBuiltInSliderStaysWhenItTurnsTheDisplayDark() {
+        let (engine, _) = panel()
+        slide(engine, .builtIn, to: 0)
+        world.nits = 0
+        world.run(engine, for: 2)
+        XCTAssertEqual(engine.status.builtInPercent, 0)
+        slide(engine, .builtIn, to: 30)
+        XCTAssertEqual(world.sliderWrites, [0, 0.3])
+    }
+
+    func testNoWriteModeBlocksTheSliders() {
+        let engine = world.engine(writesAllowed: false)
+        engine.setPanelOpen(true)
+        world.run(engine, for: 1)
+        slide(engine, .builtIn, to: 80)
+        slide(engine, .monitor(engine.status.monitors[0].id), to: 10)
+        world.run(engine, for: 3)
+        XCTAssertEqual(world.sliderWrites, [])
+        XCTAssertEqual(dell.values, [])
+        XCTAssertEqual(engine.status.monitors[0].value, 93)
     }
 }

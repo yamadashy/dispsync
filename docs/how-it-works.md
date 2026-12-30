@@ -26,9 +26,15 @@ A monitor whose maximum is not known is matched by percentage without changing t
 
 **Match by Eye** moves each end of the line: set the built-in display bright and adjust **Bright**, then set it dark and adjust **Dark**. Each monitor keeps its own values, separately for the two ways.
 
+## Sliders
+
+The built-in display's slider sets the same 0 to 1 value as the system's, through `DisplayServicesSetBrightness`, and with sync on the monitors follow as usual. It is hidden while that display is off or the lid is closed, but not when the slider itself has turned the display dark.
+
+Each monitor has a slider only while sync is off, because sync would undo what it does. It writes the monitor's DDC/CI brightness, keeping only the newest value while the last write is recent. What it writes is not taken for another app's change when sync is turned on.
+
 ## When it reads and writes
 
-The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes, at most about 6 times a second, and reads the monitor back afterwards.
+The app looks at the built-in display 4 to 10 times a second while sync is on or the panel or settings are open, once a second while that display is off, and not at all otherwise. It writes to a monitor only when its target changes or its slider is moved, so nothing is written until you turn sync on or move that monitor's slider. It writes at most about 6 times a second, and reads the monitor back afterwards.
 
 ## Several monitors
 
@@ -58,7 +64,7 @@ dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and
 
 Run these on `dist/dispsync.app/Contents/MacOS/dispsync`:
 
-- `--no-write`: never writes to a monitor or registers the login item. Quit a running copy first.
+- `--no-write`: never writes to a monitor, sets the built-in display's brightness or registers the login item. Quit a running copy first.
 - `--render-panel DIR`: draws the panel and the settings window with made-up values into PNG files in an existing folder, and quits. It touches no display. Add `-AppleLanguages '(ja)'` for Japanese.
 
 ## Lyren experiment

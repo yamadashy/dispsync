@@ -20,6 +20,7 @@ func renderPanel(into folder: URL) throws {
         monitor.mode = unknown ? .percent : mode
         monitor.maxNitsUnknown = unknown
         monitor.currentPercent = percent
+        (monitor.value, monitor.maxValue) = (percent, percent == nil ? nil : 100)
         monitor.problem = problem
         if monitor.mode == .nits {
             monitor.currentNits = percent.flatMap {
@@ -55,6 +56,7 @@ func renderPanel(into folder: URL) throws {
         ("percent", status([monitor(75, mode: .percent)])),
         ("auto-percent", status([lg])),
         ("two-displays", status([synced(), lg])),
+        ("two-displays-off", status([monitor(93), lg], on: false)),
         ("one-stopped", status([synced(), monitor(52, "LG ULTRAFINE", unknown: true, problem: .conflict)])),
         // The no-write label.
         ("notes", status([monitor(93)], on: false)),
