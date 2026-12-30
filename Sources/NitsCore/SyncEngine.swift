@@ -72,7 +72,7 @@ public final class SyncEngine {
         var written: [UInt16] = []
         var lastWrite = -Double.infinity
         var lastCheck: Double
-        /// The last check found a value that nits-sync never wrote.
+        /// The last check found a value that dispsync never wrote.
         var foreign = false
 
         mutating func observed(_ shown: UInt16, at time: Double) {

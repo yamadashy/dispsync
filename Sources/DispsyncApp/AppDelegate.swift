@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.noWrite = noWrite
         self.opensPanel = opensPanel
         model = PanelModel(noWrite: noWrite)
-        settings = noWrite ? UserDefaults(suiteName: "io.github.yamadashy.nits-sync.no-write")! : .standard
+        settings = noWrite ? UserDefaults(suiteName: "io.github.yamadashy.dispsync.no-write")! : .standard
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func showIcon(_ status: SyncStatus) {
         let needsAttention = status.problem == .conflict || status.problem == .restoreFailed
         let name = needsAttention ? "exclamationmark.triangle" : status.syncOn ? "sun.max.fill" : "sun.max"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "nits-sync")
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "dispsync")
         image?.isTemplate = true
         statusItem.button?.image = image
     }

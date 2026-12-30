@@ -1,6 +1,6 @@
 import Foundation
 
-/// The brightness a monitor had before nits-sync first changed it.
+/// The brightness a monitor had before dispsync first changed it.
 public struct SavedBrightness: Codable, Equatable {
     public let displayID: String
     public let displayName: String
@@ -15,7 +15,7 @@ public struct SavedBrightnessStore {
 
     /// The one file shared by the app and the command-line tool.
     public static let standard = SavedBrightnessStore(
-        file: URL.applicationSupportDirectory.appending(path: "nits-sync/saved-brightness.json"))
+        file: URL.applicationSupportDirectory.appending(path: "dispsync/saved-brightness.json"))
 
     /// nil when nothing is saved. An unreadable file is an error, so it is never mistaken for "nothing saved".
     public func load() throws -> SavedBrightness? {

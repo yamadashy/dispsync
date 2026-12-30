@@ -6,7 +6,7 @@ import NitsCore
 /// Runs the engine on its own serial queue, because talking to a monitor takes time.
 /// The timer only runs while there is something to do.
 final class Worker {
-    private let queue = DispatchQueue(label: "nits-sync", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "dispsync", qos: .userInitiated)
     private let engine: SyncEngine
     private let builtIn = BuiltInReader()
     private let onStatus: (SyncStatus) -> Void

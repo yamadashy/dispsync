@@ -73,13 +73,13 @@ Only a real write can show:
 
 ## Owner's check
 
-Read-only first:
+Read-only first, from the repository folder:
 
 ```sh
-cd /Users/yamadashy/ghq/github.com/yamadashy/nits-sync && swift build -c release
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync status
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync watch            # move the slider, then Ctrl-C
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync once --dry-run
+swift build -c release
+.build/release/dispsync status
+.build/release/dispsync watch            # move the slider, then Ctrl-C
+.build/release/dispsync once --dry-run
 ```
 
 Then the real write:
@@ -89,8 +89,8 @@ Then the real write:
 3. Run these. Both CHANGE the DELL's brightness:
 
 ```sh
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync once      # prints the old value, then sets the new one
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync restore   # puts the old value back
+.build/release/dispsync once      # prints the old value, then sets the new one
+.build/release/dispsync restore   # puts the old value back
 ```
 
-`restore` goes back to the value from before the first `once`, however often `once` ran. If it fails, the value stays in `~/Library/Application Support/nits-sync/saved-brightness.json` and can be set in the monitor's own menu.
+`restore` goes back to the value from before the first `once`, however often `once` ran. If it fails, the value stays in `~/Library/Application Support/dispsync/saved-brightness.json` and can be set in the monitor's own menu.

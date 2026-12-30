@@ -37,7 +37,7 @@ private final class World {
     var nits: Double? = 200
     var displays: [Monitor] = []
     var searches = 0
-    let folder = FileManager.default.temporaryDirectory.appending(path: "nits-sync-\(UUID().uuidString)")
+    let folder = FileManager.default.temporaryDirectory.appending(path: "dispsync-\(UUID().uuidString)")
     lazy var store = SavedBrightnessStore(file: folder.appending(path: "saved.json"))
     lazy var dell = Monitor(self, id: "A", name: "DELL U2723QX", value: 93)
 

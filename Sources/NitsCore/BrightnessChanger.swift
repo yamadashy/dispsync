@@ -34,7 +34,7 @@ public struct BrightnessChanger {
         guard let saved = try store.load() else { return nil }
         guard saved.displayID == display.id else {
             throw Failure("a brightness of \(saved.value) is still saved for another display, \(saved.displayName)."
-                + " Run \"nits-sync restore\" with it connected, or delete \(store.file.path) to give it up")
+                + " Run \"dispsync restore\" with it connected, or delete \(store.file.path) to give it up")
         }
         return saved
     }

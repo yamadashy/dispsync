@@ -18,7 +18,7 @@ let lockFile = SavedBrightnessStore.standard.file.deletingLastPathComponent().ap
 try? FileManager.default.createDirectory(at: lockFile.deletingLastPathComponent(), withIntermediateDirectories: true)
 let lock = open(lockFile.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
 guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
-    FileHandle.standardError.write(Data("nits-sync is already running\n".utf8))
+    FileHandle.standardError.write(Data("dispsync is already running\n".utf8))
     exit(1)
 }
 

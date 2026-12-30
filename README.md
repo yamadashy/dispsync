@@ -1,4 +1,4 @@
-# nits-sync
+# dispsync
 
 Sets an external monitor to the same luminance, in nits, as a Mac's built-in display. One way: built-in to external. Apple silicon only.
 
@@ -7,8 +7,8 @@ There is a menu bar app that keeps the displays in sync, and a command-line tool
 ## Menu bar app
 
 ```sh
-./scripts/build-app.sh   # builds dist/nits-sync.app, installs nothing
-open dist/nits-sync.app
+./scripts/build-app.sh   # builds dist/dispsync.app, installs nothing
+open dist/dispsync.app
 ```
 
 <img src="docs/panel/panel-sync-on-light.png" width="320" alt="The panel with sync on">
@@ -22,9 +22,9 @@ Click the sun icon in the menu bar. Opening the app a second time also shows the
 
 **Turn off BetterDisplay's own brightness sync first.** If something else changes the monitor twice within 10 minutes, the app turns its sync off and says so, rather than fight.
 
-The app only controls a Dell U2723QX or U2723QE. After the first write it stays with that one monitor until you put the original brightness back. To give up that value instead, quit the app and delete `~/Library/Application Support/nits-sync/saved-brightness.json`.
+The app only controls a Dell U2723QX or U2723QE. After the first write it stays with that one monitor until you put the original brightness back. To give up that value instead, quit the app and delete `~/Library/Application Support/dispsync/saved-brightness.json`.
 
-For testing, `dist/nits-sync.app/Contents/MacOS/nits-sync --no-write` never writes to a monitor, and `--render-panel DIR` draws the panel into PNG files.
+For testing, `dist/dispsync.app/Contents/MacOS/dispsync --no-write` never writes to a monitor, and `--render-panel DIR` draws the panel into PNG files.
 
 ## Command-line tool
 
@@ -34,15 +34,15 @@ swift test
 ```
 
 ```sh
-.build/release/nits-sync status          # both displays and the target value; changes nothing
-.build/release/nits-sync watch           # prints a line when a built-in value changes; changes nothing
-.build/release/nits-sync once --dry-run  # shows what would be written; changes nothing
-.build/release/nits-sync once            # CHANGES the external monitor's brightness, once
-.build/release/nits-sync restore --dry-run  # shows what would be restored; changes nothing
-.build/release/nits-sync restore         # CHANGES the external monitor's brightness back
+.build/release/dispsync status          # both displays and the target value; changes nothing
+.build/release/dispsync watch           # prints a line when a built-in value changes; changes nothing
+.build/release/dispsync once --dry-run  # shows what would be written; changes nothing
+.build/release/dispsync once            # CHANGES the external monitor's brightness, once
+.build/release/dispsync restore --dry-run  # shows what would be restored; changes nothing
+.build/release/dispsync restore         # CHANGES the external monitor's brightness back
 ```
 
-Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/nits-sync/saved-brightness.json`. Running `once` again keeps that first value, so `restore` always goes back to the original. `restore` removes the file once the monitor confirms the value. If the old value cannot be saved, nothing is written.
+Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/dispsync/saved-brightness.json`. Running `once` again keeps that first value, so `restore` always goes back to the original. `restore` removes the file once the monitor confirms the value. If the old value cannot be saved, nothing is written.
 
 Use `--display NAME` if more than one external display is connected. The Dell U2723QX and U2723QE are known to be rated at 400 nits; for other monitors pass `--max-nits N`.
 

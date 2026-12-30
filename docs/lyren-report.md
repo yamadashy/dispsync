@@ -5,7 +5,7 @@ Following changes works in Lyren alone. `lyren/nits.lyr` only runs `ioreg` and p
 ## Run it
 
 ```sh
-cd /Users/yamadashy/ghq/github.com/yamadashy/nits-sync/lyren && ./nits
+cd lyren && ./nits
 ```
 
 Rebuild with `$(cat ~/ghq/github.com/ubugeeei-prod/lyren/.work/boot-path) build --dialect full nits.lyr --out nits`.

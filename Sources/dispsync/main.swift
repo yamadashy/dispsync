@@ -3,10 +3,10 @@ import Foundation
 import NitsCore
 
 let usage = """
-    usage: nits-sync status [--display NAME] [--max-nits N]
-           nits-sync watch
-           nits-sync once [--dry-run] [--display NAME] [--max-nits N]
-           nits-sync restore [--dry-run]
+    usage: dispsync status [--display NAME] [--max-nits N]
+           dispsync watch
+           dispsync once [--dry-run] [--display NAME] [--max-nits N]
+           dispsync restore [--dry-run]
 
       status      show the built-in luminance, the external display, and the target value
       watch       print a line whenever a built-in value changes (read-only, Ctrl-C to stop)
@@ -139,7 +139,7 @@ func once(_ options: Options) throws {
         return
     }
     let changed = try changer.set(plan.target, on: plan.external) { old, saved in
-        print("\(name) was at \(old). \"nits-sync restore\" goes back to \(describe(saved))")
+        print("\(name) was at \(old). \"dispsync restore\" goes back to \(describe(saved))")
     }
     print(changed ? "set \(name) to \(goal)" : "\(name) is already at \(goal); nothing written")
 }
@@ -167,6 +167,6 @@ do {
     default: throw Failure("unknown command \"\(options.command)\"\n\(usage)")
     }
 } catch {
-    FileHandle.standardError.write(Data("nits-sync: \(error)\n".utf8))
+    FileHandle.standardError.write(Data("dispsync: \(error)\n".utf8))
     exit(1)
 }

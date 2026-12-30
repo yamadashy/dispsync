@@ -40,7 +40,7 @@ final class BrightnessChangerTests: XCTestCase {
     private var time = 0.0
 
     override func setUp() {
-        folder = FileManager.default.temporaryDirectory.appending(path: "nits-sync-\(UUID().uuidString)")
+        folder = FileManager.default.temporaryDirectory.appending(path: "dispsync-\(UUID().uuidString)")
         store = SavedBrightnessStore(file: folder.appending(path: "sub/saved.json"))
         changer = makeChanger(store)
     }
