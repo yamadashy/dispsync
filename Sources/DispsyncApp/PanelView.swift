@@ -10,7 +10,7 @@ struct PanelView: View {
             if let message = model.message { MessageBox(text: message, isWarning: model.isWarning) }
             Divider()
             Toggle(isOn: Binding(get: { model.status.syncOn }, set: { model.syncChanged($0) })) {
-                Text("明るさを同期").fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Sync Brightness").fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             Divider()
@@ -28,17 +28,21 @@ struct PanelView: View {
     private var displays: some View {
         let status = model.status
         return VStack(spacing: 8) {
-            row("内蔵ディスプレイ", status.nits.map { "\(Int($0.rounded())) nits" } ?? "オフ", dim: status.nits == nil)
+            row(
+                String(localized: "Built-in Display"),
+                status.nits.map { String(localized: "\(Int($0.rounded())) nits") } ?? String(localized: "Off"),
+                dim: status.nits == nil)
             if let name = status.displayName, let current = status.currentPercent, let nits = status.currentNits {
                 // A monitor at 0% still shines, so there is no number to give.
-                row(name, current == 0 || nits < 0.5 ? "最小" : "約 \(Int(nits.rounded())) nits")
+                row(name, current == 0 || nits < 0.5
+                    ? String(localized: "Minimum") : String(localized: "~\(Int(nits.rounded())) nits"))
             } else if status.problem == .noAnswer {
-                row("外部モニター", "応答なし", dim: true)
+                row(String(localized: "External Monitor"), String(localized: "No Response"), dim: true)
             } else {
-                row("DELL", "接続されていません", dim: true)
+                row("DELL", String(localized: "Not Connected"), dim: true)
             }
             if model.noWrite {
-                Text("書き込みなしモード").font(.caption).foregroundStyle(.secondary)
+                Text("No-write mode").font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -64,13 +68,13 @@ struct PanelView: View {
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(model.showsDetails ? 90 : 0))
                         .frame(width: 10)
-                    Text("詳細設定")
+                    Text("Advanced")
                     Spacer()
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(model.showsDetails ? "開いています" : "閉じています")
+            .accessibilityValue(model.showsDetails ? String(localized: "Expanded") : String(localized: "Collapsed"))
             if model.showsDetails { calibration }
         }
     }
@@ -78,19 +82,19 @@ struct PanelView: View {
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("見た目を合わせる")
+                Text("Match by Eye")
                 Spacer()
-                Button("リセット") { model.calibration = Calibration() }
+                Button("Reset") { model.calibration = Calibration() }
                     .controlSize(.small)
                     .disabled(model.calibration == Calibration())
             }
-            slider("明るいとき", model.calibration.bright, Calibration.brightRange) {
+            slider(String(localized: "Bright"), model.calibration.bright, Calibration.brightRange) {
                 model.calibration = Calibration(bright: $0, dark: model.calibration.dark)
             }
-            slider("暗いとき", model.calibration.dark, Calibration.darkRange) {
+            slider(String(localized: "Dark"), model.calibration.dark, Calibration.darkRange) {
                 model.calibration = Calibration(bright: model.calibration.bright, dark: $0)
             }
-            Text("右に動かすと外部モニターが明るくなります。")
+            Text("Drag right to make the external monitor brighter.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -112,20 +116,20 @@ struct PanelView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button("元の明るさに戻す", action: model.restore)
+                Button("Restore Original Brightness", action: model.restore)
                     .disabled(model.status.savedValue == nil)
                 Spacer()
                 if model.status.savedValue != nil {
-                    Text("同期も止まります").font(.caption).foregroundStyle(.secondary)
+                    Text("Stops syncing").font(.caption).foregroundStyle(.secondary)
                 }
             }
             HStack {
-                Toggle("ログイン時に開く", isOn: Binding(
+                Toggle("Open at Login", isOn: Binding(
                     get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
                     .toggleStyle(.checkbox)
                     .disabled(model.noWrite)
                 Spacer()
-                Button("終了", action: model.quit)
+                Button("Quit", action: model.quit)
             }
             if let note = model.loginNote { Text(note).font(.caption).foregroundStyle(.secondary) }
         }

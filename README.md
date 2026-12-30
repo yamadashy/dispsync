@@ -11,25 +11,27 @@ There is a menu bar app that keeps the displays in sync, and a command-line tool
 open dist/dispsync.app
 ```
 
+The app is in English and Japanese. It follows the macOS language, also the one set for this app alone in System Settings, and falls back to English. The texts are in `Resources/`.
+
 Building again does not disturb a running copy: the new bundle takes its place by renaming, and the old one stays as `dist/previous-*` until a later build finds it unused. Quit and reopen to get the new version.
 
-<img src="docs/panel/panel-sync-on-light.png" width="320" alt="The panel with sync on">
+<img src="docs/panel/panel-sync-on-en-light.png" width="320" alt="The panel with sync on">
 
 Click the sun icon in the menu bar. Opening the app a second time also shows the panel.
 
-- The monitor's nits (約) are an estimate from its rated 400 nits and your calibration, not a measurement. 最小 means 0%.
-- **明るさを同期** (sync) is off at first. Nothing is written to the monitor until you turn it on. The choice is remembered.
-- **詳細設定** (details) is closed each time the panel opens. It holds **見た目を合わせる** (match by eye), for when the two displays do not look alike: set the built-in display bright and adjust 明るいとき, then set it dark and adjust 暗いとき. The two ends do not affect each other.
-- **元の明るさに戻す** turns sync off and puts back the brightness from before the first write.
-- **ログイン時に開く** opens the app at login. Move the app to its final place, such as `/Applications`, before turning this on.
+- The monitor's nits (~) are an estimate from its rated 400 nits and your calibration, not a measurement. Minimum means 0%.
+- **Sync Brightness** is off at first. Nothing is written to the monitor until you turn it on. The choice is remembered.
+- **Advanced** is closed each time the panel opens. It holds **Match by Eye**, for when the two displays do not look alike: set the built-in display bright and adjust Bright, then set it dark and adjust Dark. The two ends do not affect each other.
+- **Restore Original Brightness** turns sync off and puts back the brightness from before the first write.
+- **Open at Login** opens the app at login. Move the app to its final place, such as `/Applications`, before turning this on.
 
 **Turn off BetterDisplay's own brightness sync first.** If something else changes the monitor twice within 10 minutes, the app turns its sync off and says so, rather than fight.
 
 The app only controls a Dell U2723QX or U2723QE. After the first write it stays with that one monitor until you put the original brightness back. To give up that value instead, quit the app and delete `~/Library/Application Support/dispsync/saved-brightness.json`.
 
-<img src="docs/panel/panel-details-open-light.png" width="320" alt="The panel with the details open">
+<img src="docs/panel/panel-details-open-en-light.png" width="320" alt="The panel with the details open">
 
-For testing, `dist/dispsync.app/Contents/MacOS/dispsync --no-write` never writes to a monitor, and `--render-panel DIR` draws the panel into PNG files.
+For testing, `dist/dispsync.app/Contents/MacOS/dispsync --no-write` never writes to a monitor, and `--render-panel DIR` draws the panel into PNG files in the language it runs in; add `-AppleLanguages '(ja)'` for another one.
 
 ## Command-line tool
 
@@ -61,7 +63,7 @@ Use `--display NAME` if more than one external display is connected. The Dell U2
 
 ## Limits
 
-- **Accuracy depends on calibration by eye.** The straight line is only a first guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. The app's sliders under 詳細設定 correct this; the command-line tool does not use them.
+- **Accuracy depends on calibration by eye.** The straight line is only a first guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. The app's sliders under Advanced correct this; the command-line tool does not use them.
 - **It uses private Apple APIs** (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
 - Another app that controls the monitor's brightness, such as BetterDisplay, can overwrite the value, also after `restore`. If that happens within about a second of the write, the command says so.
 

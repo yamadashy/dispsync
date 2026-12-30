@@ -2,8 +2,14 @@ import AppKit
 import NitsCore
 import SwiftUI
 
-/// Draws the panel with made-up values into PNG files. Touches no display.
+/// Draws the panel with made-up values into PNG files, in the language the app runs in. Touches no display.
+/// Run it from the built bundle, which holds the translations.
 func renderPanel(into folder: URL) throws {
+    guard Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil else {
+        throw Failure("no translations here: run this from dist/dispsync.app")
+    }
+    let language = Bundle.main.preferredLocalizations.first ?? "en"
+
     func status(_ change: (inout SyncStatus) -> Void) -> SyncStatus {
         var status = SyncStatus()
         status.nits = 312
@@ -12,21 +18,42 @@ func renderPanel(into folder: URL) throws {
         change(&status)
         return status
     }
+    func synced(_ problem: SyncStatus.Problem? = nil) -> SyncStatus {
+        status { ($0.syncOn, $0.currentPercent, $0.savedValue, $0.problem) = (true, 77, 93, problem) }
+    }
+    /// No monitor is attached in these states.
+    func unattached(_ problem: SyncStatus.Problem) -> SyncStatus {
+        status {
+            ($0.syncOn, $0.savedValue, $0.problem) = (true, 93, problem)
+            ($0.displayName, $0.currentPercent) = (nil, nil)
+        }
+    }
     let states: [(String, SyncStatus)] = [
         ("sync-off", status { _ in }),
-        ("sync-on", status { ($0.syncOn, $0.currentPercent, $0.savedValue) = (true, 77, 93) }),
-        ("not-connected", status {
-            ($0.syncOn, $0.savedValue, $0.problem) = (true, 93, .notConnected)
-            ($0.displayName, $0.currentPercent) = (nil, nil)
+        ("sync-on", synced()),
+        ("details-open", synced()),
+        ("minimum", status { ($0.syncOn, $0.nits, $0.currentPercent, $0.savedValue) = (true, 4, 0, 93) }),
+        ("built-in-off", status {
+            ($0.syncOn, $0.nits, $0.currentPercent, $0.savedValue, $0.problem) = (true, nil, 77, 93, .builtInOff)
         }),
+        ("not-connected", unattached(.notConnected)),
+        ("other-display", unattached(.otherDisplay(savedName: "DELL U2723QE"))),
+        ("unknown-model", unattached(.unknownModel(name: "DELL U3223QE"))),
+        ("no-answer", unattached(.noAnswer)),
+        ("not-taken", synced(.notTaken)),
+        ("save-failed", synced(.saveFailed)),
         ("conflict", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 52, .conflict) }),
+        ("restore-failed", status { ($0.savedValue, $0.currentPercent, $0.problem) = (93, 77, .restoreFailed) }),
+        // The no-write label and the longest note about the login item.
+        ("notes", status { _ in }),
     ]
-    // Each state with the details closed, and one with them open.
-    let pictures = states.map { ($0.0, $0.1, false) } + [("details-open", states[1].1, true)]
-    for (name, status, showsDetails) in pictures {
+    for (name, status) in states {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let model = PanelModel(noWrite: false)
-            model.showsDetails = showsDetails
+            let model = PanelModel(noWrite: name == "notes")
+            model.showsDetails = name == "details-open"
+            if name == "notes" {
+                model.loginNote = String(localized: "Allow dispsync in System Settings under Login Items.")
+            }
             if status.syncOn { model.calibration = Calibration(bright: 0, dark: -6) }
             var status = status
             status.currentNits = status.currentPercent.flatMap {
@@ -50,7 +77,7 @@ func renderPanel(into folder: URL) throws {
             bitmap.size = view.bounds.size
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!
-                .write(to: folder.appending(path: "panel-\(name)-\(look).png"))
+                .write(to: folder.appending(path: "panel-\(name)-\(language)-\(look).png"))
         }
     }
 }

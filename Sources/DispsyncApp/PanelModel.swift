@@ -21,7 +21,7 @@ final class PanelModel: ObservableObject {
     func refreshLogin() {
         let state = SMAppService.mainApp.status
         opensAtLogin = state == .enabled || state == .requiresApproval
-        loginNote = state == .requiresApproval ? "システム設定の「ログイン項目」で許可してください。" : nil
+        loginNote = state == .requiresApproval ? String(localized: "Allow dispsync in System Settings under Login Items.") : nil
     }
 
     func setOpensAtLogin(_ on: Bool) {
@@ -31,7 +31,7 @@ final class PanelModel: ObservableObject {
             refreshLogin()
         } catch {
             refreshLogin()
-            if loginNote == nil { loginNote = "設定を変えられませんでした。" }
+            if loginNote == nil { loginNote = String(localized: "Couldn’t change the setting.") }
         }
     }
 
@@ -43,23 +43,23 @@ final class PanelModel: ObservableObject {
         switch status.problem {
         case nil: return nil
         case .builtInOff:
-            return "内蔵ディスプレイがオフのため、外部モニターはそのままにしています。"
+            return String(localized: "The built-in display is off, so the external monitor is left as it is.")
         case .notConnected:
-            return status.syncOn ? "モニターをつなぐと、自動で同期を再開します。" : nil
+            return status.syncOn ? String(localized: "Sync will resume when you connect the monitor.") : nil
         case .otherDisplay(let saved):
-            return "元の明るさの記録は、別のモニター（\(saved)）のものです。そのモニターをつないで「元の明るさに戻す」を押すまで、ほかのモニターは変更しません。"
+            return String(localized: "The saved original brightness belongs to another monitor (\(saved)). No other monitor is changed until you connect that one and click “Restore Original Brightness”.")
         case .unknownModel(let model):
-            return "\(model) の最大輝度がわからないため、同期できません。"
+            return String(localized: "Can’t sync because the maximum brightness of \(model) is unknown.")
         case .noAnswer:
-            return "モニターが応答しません。モニターのメニューで DDC/CI がオンか確認してください。自動で再試行します。"
+            return String(localized: "The monitor isn’t responding. Check that DDC/CI is on in the monitor’s menu. Retrying automatically.")
         case .notTaken:
-            return "\(name) が明るさの変更を受け付けません。HDR などの表示モードか、ほかのアプリの影響かもしれません。自動で再試行します。"
+            return String(localized: "\(name) isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically.")
         case .saveFailed:
-            return "元の明るさを保存できないため、\(name) は変更していません。自動で再試行します。"
+            return String(localized: "The original brightness can’t be saved, so \(name) hasn’t been changed. Retrying automatically.")
         case .conflict:
-            return "ほかのアプリも \(name) の明るさを変えているため、同期を止めました。BetterDisplay の輝度の同期をオフにしてから、もう一度オンにしてください。"
+            return String(localized: "Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
         case .restoreFailed:
-            return "元の明るさに戻せませんでした。BetterDisplay の輝度の同期がオンなら、オフにしてからもう一度お試しください。"
+            return String(localized: "Couldn’t restore the original brightness. If brightness sync is on in BetterDisplay, turn it off and try again.")
         }
     }
 }
