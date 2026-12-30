@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func openPanel() {
         guard !popover.isShown, let button = statusItem.button else { return }
         model.refreshLanguage()
+        model.refreshSetupEntry()
         worker.perform { $0.setPanelOpen(true) }
         if !opensPanel { NSApp.activate(ignoringOtherApps: true) }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -307,6 +308,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 worker?.perform { $0.didWake() }
             }
         }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [model] _ in model.refreshSetupEntry() }
         // NSApplication's screen notification also fires whenever HDR comes and goes, so use this one.
         CGDisplayRegisterReconfigurationCallback({ _, flags, context in
             guard let context, !flags.isDisjoint(with: [.addFlag, .removeFlag, .enabledFlag, .disabledFlag]) else { return }

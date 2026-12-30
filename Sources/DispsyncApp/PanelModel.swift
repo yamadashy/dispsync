@@ -5,7 +5,14 @@ import ServiceManagement
 /// What the panel shows and what its controls do.
 final class PanelModel: ObservableObject {
     @Published var status = SyncStatus() {
-        didSet { selection.update(monitors: status.monitors.map(\.id)) }
+        didSet {
+            selection.update(monitors: status.monitors.map(\.id))
+            // Looking for the screens on every reading would be too much.
+            func known(_ status: SyncStatus) -> [String] {
+                ["\(status.nits != nil)"] + status.monitors.map { "\($0.id) \($0.currentPercent != nil)" }
+            }
+            if known(status) != known(oldValue) { refreshSetupEntry() }
+        }
     }
     /// Settings changed here. They count over the status, which may still be on its way.
     @Published private(set) var edited: [String: MonitorSettings] = [:]
@@ -29,6 +36,8 @@ final class PanelModel: ObservableObject {
     var matchWhite: (MonitorStatus) -> Void = { _ in }
     /// Starts the guided setup of a monitor. The settings offer it only if this is set.
     var startGuidedSetup: ((MonitorStatus) -> Void)?
+    /// The panel's row for it.
+    @Published private(set) var setupEntry = SetupEntry.hidden
     var whitePickerProblem: (MonitorStatus) -> WhitePickerProblem? = { _ in nil }
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
@@ -36,6 +45,28 @@ final class PanelModel: ObservableObject {
     init(noWrite: Bool) {
         self.noWrite = noWrite
         refreshLanguage()
+    }
+
+    /// Also needed when only the screens have changed.
+    func refreshSetupEntry() {
+        guard startGuidedSetup != nil else { return }
+        let entry = SetupEntry(monitors: status.monitors) { setupObstacle($0) }
+        if entry != setupEntry { setupEntry = entry }
+    }
+
+    func setupObstacle(_ monitor: MonitorStatus) -> String? {
+        whitePickerProblem(monitor)?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
+    }
+
+    func openSetupEntry() {
+        switch setupEntry {
+        case .start(let id):
+            if let monitor = status.monitors.first(where: { $0.id == id }) { startGuidedSetup?(monitor) }
+        case .choose(let id):
+            selection.choose(.monitor(id))
+            openSettings()
+        case .hidden, .blocked: break
+        }
     }
 
     /// Reads the choice again, because System Settings can change it too.

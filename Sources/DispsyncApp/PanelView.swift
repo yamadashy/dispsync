@@ -3,8 +3,8 @@ import SwiftUI
 
 struct PanelView: View {
     @ObservedObject var model: PanelModel
-    /// The key of the menu row under the pointer.
-    @State private var hovered: Character?
+    /// The title of the menu row under the pointer.
+    @State private var hovered: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -26,7 +26,14 @@ struct PanelView: View {
             .padding(.horizontal, MenuRow.inset)
             .padding(.vertical, 4)
             divider
-            MenuRow(title: tr("Settings…"), symbol: "gearshape", key: ",", hovered: $hovered, action: model.openSettings)
+            VStack(spacing: 0) {
+                switch model.setupEntry {
+                case .hidden: EmptyView()
+                case .blocked(let reason): matchRow(obstacle: reason)
+                case .start, .choose: matchRow()
+                }
+                MenuRow(title: tr("Settings…"), symbol: "gearshape", key: ",", hovered: $hovered, action: model.openSettings)
+            }
             divider
             MenuRow(title: tr("Quit Dispsync"), key: "q", hovered: $hovered, action: model.quit)
         }
@@ -38,6 +45,12 @@ struct PanelView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         // The panel can close under the pointer, which then never leaves the row.
         .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in hovered = nil }
+    }
+
+    private func matchRow(obstacle: String? = nil) -> some View {
+        MenuRow(
+            title: tr("Match Displays…"), symbol: "display.2", obstacle: obstacle, hovered: $hovered,
+            action: model.openSetupEntry)
     }
 
     private var divider: some View { Divider().padding(.horizontal, MenuRow.inset) }
@@ -134,8 +147,10 @@ private struct MenuRow: View {
     let title: String
     var symbol: String?
     /// With Command.
-    let key: Character
-    @Binding var hovered: Character?
+    var key: Character?
+    /// Why the row does not work now.
+    var obstacle: String?
+    @Binding var hovered: String?
     let action: () -> Void
 
     var body: some View {
@@ -144,14 +159,18 @@ private struct MenuRow: View {
                 if let symbol { RowIcon(symbol: symbol) }
                 Text(title)
                 Spacer(minLength: 0)
-                Text(verbatim: "⌘\(key.uppercased())").foregroundStyle(.secondary)
+                if let key { Text(verbatim: "⌘\(key.uppercased())").foregroundStyle(.secondary) }
             }
+            .opacity(obstacle == nil ? 1 : 0.4)
         }
-        .buttonStyle(Style(isHovered: hovered == key))
-        .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+        .buttonStyle(Style(isHovered: hovered == title && obstacle == nil))
+        .keyboardShortcut(key.map { KeyboardShortcut(KeyEquivalent($0), modifiers: .command) })
+        .disabled(obstacle != nil)
         .accessibilityLabel(title)
+        .accessibilityHint(obstacle ?? "")
+        .help(obstacle ?? "")
         .onContinuousHover {
-            if case .active = $0 { hovered = key } else if hovered == key { hovered = nil }
+            if case .active = $0 { hovered = title } else if hovered == title { hovered = nil }
         }
     }
 

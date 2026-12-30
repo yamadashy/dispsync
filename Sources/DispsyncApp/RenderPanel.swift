@@ -66,6 +66,8 @@ func renderPanel(into folder: URL) throws {
     for (name, status) in states {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "notes")
+            model.startGuidedSetup = { _ in }
+            if name == "built-in-off" { model.whitePickerProblem = { _ in .builtInOff } }
             model.status = status
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))
