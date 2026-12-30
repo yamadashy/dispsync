@@ -102,7 +102,14 @@ final class WhitePatchesView: PlainView {
     private let ring = PlainView(.clear)
     private var focus = WhitePicker.Place.centre
     private var showsFocus = false
-    private var reveal: DispatchWorkItem?
+    /// The last round's patches, on their way out.
+    private var leaving: [PatchView] = []
+    /// Set while patches move. They are in place from the start, and only their layers move.
+    private var motion: (parts: [PatchMotion], start: CFTimeInterval, end: DispatchWorkItem)?
+    /// The place chosen last, which the next round spreads out from.
+    private var chosen: WhitePicker.Place?
+    /// Return was pressed while the patches moved. It counts once they can be seen.
+    private var choosesAtRest = false
     /// What to do, below the patches, for the guided setup. A grey that does not draw the eye.
     private let caption = NSTextField(labelWithString: "")
 
@@ -121,7 +128,8 @@ final class WhitePatchesView: PlainView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ picker: WhitePicker, preview: TintPreview, colorSpace: NSColorSpace, pause: Bool) {
+    /// `animated` for a new round, or when the patches are shown for the first time.
+    func show(_ picker: WhitePicker, preview: TintPreview, colorSpace: NSColorSpace, animated: Bool) {
         let new = picker.patches
         let tints = picker.stage == .result ? [picker.best] : new.map(\.tint)
         let colours = preview.colours(tints, asBrightAs: picker.best, grey: WhitePicker.grey)
@@ -129,36 +137,96 @@ final class WhitePatchesView: PlainView {
         let dark = NSColor.plain(Self.surround, Self.surround, Self.surround, in: colorSpace)
         color = picker.stage == .result ? colours[0] : dark
 
-        if new.map(\.place) == patches.map(\.place), !pause {
+        if new.map(\.place) == patches.map(\.place), !animated {
             // Only the colours have changed.
             for (patch, colour) in zip(patches, colours) { patch.color = colour }
             return
         }
-        patches.forEach { $0.removeFromSuperview() }
+        stopMotion()
+        let old = patches
+        let from = animated ? old.first { $0.place == chosen } : nil
+        chosen = nil
         patches = zip(new, colours).map { patch, colour in
             let view = PatchView(patch.place, colour)
             view.choose = { [weak self] in
                 self?.showsFocus = false
-                self?.choose(patch.place)
+                self?.pick(patch.place)
             }
-            view.isHidden = pause
             addSubview(view)
             return view
         }
         focus = .centre
-        ring.isHidden = true
-        needsLayout = true
-        reveal?.cancel()
-        reveal = nil
-        guard pause, !new.isEmpty else { return focusPatch() }
-        let reveal = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.reveal = nil
-            patches.forEach { $0.isHidden = false }
-            focusPatch()
+        placePatches()
+        if animated, !new.isEmpty { move(from: from, old) } else { old.forEach { $0.removeFromSuperview() } }
+        focusPatch()
+    }
+
+    private func pick(_ place: WhitePicker.Place) {
+        chosen = place
+        choose(place)
+    }
+
+    // MARK: Motion
+
+    /// Nothing waits for it. Only layers are animated, never a colour, so what is left at the end is exact.
+    private func move(from chosen: PatchView?, _ old: [PatchView]) {
+        let frames = patches.map(\.frame)
+        let centre = patches.firstIndex { $0.place == .centre }
+        let parts: [PatchMotion]
+        if let chosen, !SetupLook.reducesMotion {
+            parts = PatchMotion.spread(from: chosen.frame, to: frames, centre: centre)
+            leaving = old
+            for patch in old {
+                patch.setAccessibilityElement(false)
+                if patch === chosen {
+                    patch.layer?.move(from: chosen.frame, to: PatchMotion.grown(chosen.frame), PatchMotion.leaving, stays: true)
+                } else {
+                    patch.layer?.fade(from: 1, to: 0, PatchMotion.leaving, stays: true)
+                }
+            }
+        } else {
+            old.forEach { $0.removeFromSuperview() }
+            parts = SetupLook.reducesMotion ? PatchMotion.still(frames) : PatchMotion.appear(frames)
         }
-        self.reveal = reveal
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: reveal)
+        let start = CACurrentMediaTime()
+        for (patch, part) in zip(patches, parts) { patch.layer?.play(part, from: start) }
+        if let centre { patches[centre].layer?.zPosition = 1 }
+        // The leaving ones go as soon as the next ones are there to cover them.
+        DispatchQueue.main.asyncAfter(deadline: .now() + PatchMotion.leaving) { [old] in
+            old.forEach { $0.removeFromSuperview() }
+        }
+        let end = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let chooses = choosesAtRest
+            stopMotion()
+            placeRing()
+            if chooses { pick(focus) }
+        }
+        motion = (parts, start, end)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (parts.map(\.length).max() ?? 0), execute: end)
+    }
+
+    private func stopMotion() {
+        motion?.end.cancel()
+        motion = nil
+        choosesAtRest = false
+        leaving.forEach { $0.removeFromSuperview() }
+        leaving = []
+        for patch in patches {
+            patch.layer?.removeAllAnimations()
+            patch.layer?.zPosition = 0
+        }
+    }
+
+    fileprivate var isMoving: Bool { motion != nil }
+
+    /// While they move, a click goes to the patch that is seen there, not to where one will be.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let motion else { return super.hitTest(point) }
+        let index = PatchMotion.patch(
+            at: convert(point, from: superview), of: motion.parts,
+            centre: patches.firstIndex { $0.place == .centre }, at: CACurrentMediaTime() - motion.start)
+        return index.map { patches[$0] } ?? self
     }
 
     func say(_ text: String) {
@@ -170,6 +238,10 @@ final class WhitePatchesView: PlainView {
 
     override func layout() {
         super.layout()
+        placePatches()
+    }
+
+    private func placePatches() {
         // Square patches with wide gaps, the same whatever the shape of the screen.
         let unit = min(bounds.width, bounds.height) / 100
         let (side, pitch) = (22 * unit, 30 * unit)
@@ -193,7 +265,6 @@ final class WhitePatchesView: PlainView {
     // MARK: Keyboard
 
     func moveFocus(_ next: (WhitePicker.Place) -> WhitePicker.Place) {
-        guard reveal == nil else { return }
         // The first key only shows where the focus is.
         if showsFocus { focus = next(focus) }
         showsFocus = true
@@ -201,9 +272,9 @@ final class WhitePatchesView: PlainView {
     }
 
     func chooseFocused() {
-        guard reveal == nil else { return }
         guard showsFocus else { return moveFocus { $0 } }
-        choose(focus)
+        guard !isMoving else { return choosesAtRest = true }
+        pick(focus)
     }
 
     private func focusPatch() {
@@ -213,7 +284,7 @@ final class WhitePatchesView: PlainView {
     }
 
     private func placeRing() {
-        guard let patch = patches.first(where: { $0.place == focus }), !patch.isHidden, showsFocus else {
+        guard let patch = patches.first(where: { $0.place == focus }), !isMoving, showsFocus else {
             ring.isHidden = true
             return
         }
@@ -242,10 +313,17 @@ private final class PatchView: PlainView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { true }
-    override func mouseDown(with event: NSEvent) {}
+    /// It may move away from under the pointer before the button is let go.
+    private var isTakenMoving = false
+
+    override func mouseDown(with event: NSEvent) {
+        isTakenMoving = (superview as? WhitePatchesView)?.isMoving == true
+    }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { choose() }
+        // The second half of a double click was not meant for the next round.
+        if isTakenMoving && event.clickCount > 1 { return }
+        if isTakenMoving || bounds.contains(convert(event.locationInWindow, from: nil)) { choose() }
     }
 
     override func accessibilityPerformPress() -> Bool {

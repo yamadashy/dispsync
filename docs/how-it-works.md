@@ -69,6 +69,8 @@ The table is applied again after wake and after a change of display, resolution 
 
 **Color check.** After the third round, both screens show the same six ordinary colors, and the monitor has its new tint. Unlike the patches of the picker, which are raw values so that nothing converts the two whites, these go through each screen’s color profile, like your windows and photos. **Choose Again** goes back to the first round.
 
+**Motion.** Patches, swatches and the bar move for less than about half a second, and nothing waits for it: a click during the motion gets the patch that is seen there. Only positions and opacity are animated, so the colors at the end are exact. The greys of the brightness steps are never animated. With **Reduce Motion** on, nothing moves.
+
 **Levels.** The app sets the built-in display itself:
 
 | Monitor | Bright | Dark |

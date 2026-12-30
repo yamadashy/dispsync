@@ -8,6 +8,7 @@ func renderPanel(into folder: URL) throws {
     guard Bundle.main.url(forResource: "Localizable", withExtension: "strings") != nil else {
         throw Failure("no translations here: run this from dist/Dispsync.app")
     }
+    SetupLook.isStill = true
     let language = Bundle.main.preferredLocalizations.first ?? "en"
 
     /// A monitor that shows `percent`, or does not answer.
@@ -127,7 +128,7 @@ private func renderWhitePicker(into folder: URL, _ language: String) throws {
         reference.frame.size = builtIn
         monitor.frame.size = external
         reference.show(picker.stage, colorSpace: .deviceRGB)
-        monitor.show(picker, preview: .straight, colorSpace: .deviceRGB, pause: false)
+        monitor.show(picker, preview: .straight, colorSpace: .deviceRGB, animated: false)
         return (reference, monitor)
     }
     func save(_ view: NSView, _ name: String) throws {

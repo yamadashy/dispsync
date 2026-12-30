@@ -31,7 +31,7 @@ final class WhitePickerWindows {
         referenceView.use = { [weak self] in self?.picker.use() }
         referenceView.startOver = { [weak self] in
             self?.picker.startOver()
-            self?.update(pause: true)
+            self?.update(animated: true)
         }
         referenceView.cancel = { [weak self] in self?.picker.cancel() }
         patchesView.choose = { [weak self] in self?.choose($0) }
@@ -42,7 +42,7 @@ final class WhitePickerWindows {
         watchSystem()
         NSApp.activate(ignoringOtherApps: true)
         for panel in [reference, monitor] { panel.orderFrontRegardless() }
-        update(pause: false)
+        update(animated: true)
     }
 
     private func close() {
@@ -55,15 +55,14 @@ final class WhitePickerWindows {
 
     private func choose(_ place: WhitePicker.Place) {
         picker.choose(place)
-        update(pause: true)
+        update(animated: true)
     }
 
-    /// `pause` leaves the grid empty for a moment. It shows that a new round has begun, whose
-    /// patches may look much like the last, and keeps a double click from choosing twice.
-    private func update(pause: Bool) {
+    /// `animated` for a new round, whose patches may look much like the last.
+    private func update(animated: Bool) {
         guard picker.stage != .finished else { return }
         referenceView.show(picker.stage, colorSpace: reference.matchScreen())
-        patchesView.show(picker, preview: preview(), colorSpace: monitor.matchScreen(), pause: pause)
+        patchesView.show(picker, preview: preview(), colorSpace: monitor.matchScreen(), animated: animated)
         if picker.stage == .result { reference.makeKeyAndOrderFront(nil) } else { monitor.makeKeyAndOrderFront(nil) }
     }
 
@@ -112,9 +111,9 @@ final class WhitePickerWindows {
         }
         // This also comes when only HDR or a profile changes. Then the colours are worked out again.
         watch(.default, NSApplication.didChangeScreenParametersNotification) {
-            if $0.screensAreTheSame { $0.update(pause: false) } else { $0.picker.cancel() }
+            if $0.screensAreTheSame { $0.update(animated: false) } else { $0.picker.cancel() }
         }
-        watch(.default, NSWindow.didChangeScreenProfileNotification) { $0.update(pause: false) }
+        watch(.default, NSWindow.didChangeScreenProfileNotification) { $0.update(animated: false) }
     }
 
     private func watch(_ center: NotificationCenter, _ name: Notification.Name, _ action: @escaping (WhitePickerWindows) -> Void) {

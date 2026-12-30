@@ -35,7 +35,7 @@ func renderSetup(into folder: URL, _ language: String) throws {
             let patches = WhitePatchesView()
             patches.frame.size = right
             patches.say(setup.picker)
-            patches.show(setup.picker, preview: .straight, colorSpace: .deviceRGB, pause: false)
+            patches.show(setup.picker, preview: .straight, colorSpace: .deviceRGB, animated: false)
             return try save(builtIn, patches)
         }
         let external = SetupScreenView(monitorFor: setup.step, monitorName: monitor.name, size: right, actions: SetupActions())

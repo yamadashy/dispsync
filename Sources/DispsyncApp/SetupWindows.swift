@@ -108,18 +108,18 @@ final class SetupWindows {
         let isNewStep = setup.step != shownStep
         if isNewStep { change(to: setup.step) }
         for view in [builtInView, monitorView] { view?.show(setup) }
-        paint(pause: !isNewStep && setup.picker.stage != shownStage)
+        paint(animated: isNewStep || setup.picker.stage != shownStage)
         shownStage = setup.picker.stage
     }
 
     /// Also when only a colour profile has changed.
-    private func paint(pause: Bool = false) {
+    private func paint(animated: Bool = false) {
         builtInView?.paint(in: builtIn.matchScreen())
         let space = monitor.matchScreen()
         monitorView?.paint(in: space)
         if let patchesView, setup.step == .white {
             patchesView.say(setup.picker)
-            patchesView.show(setup.picker, preview: preview(), colorSpace: space, pause: pause)
+            patchesView.show(setup.picker, preview: preview(), colorSpace: space, animated: animated)
         }
     }
 
@@ -156,7 +156,9 @@ final class SetupWindows {
 
     private func put(_ view: NSView, in panel: PickerPanel) {
         guard let root = panel.contentView else { return }
-        if !SetupLook.reducesMotion {
+        // A grey is there at once, because only the light behind it is to change. The patches come in by themselves.
+        let isGrey = (view as? SetupScreenView)?.isGrey == true
+        if !SetupLook.reducesMotion, !isGrey, !(view is WhitePatchesView) {
             let fade = CATransition()
             fade.type = .fade
             fade.duration = SetupLook.fade
@@ -166,6 +168,12 @@ final class SetupWindows {
         view.frame = root.bounds
         view.autoresizingMask = [.width, .height]
         root.addSubview(view)
+        if isGrey, !SetupLook.reducesMotion {
+            for part in view.subviews {
+                part.wantsLayer = true
+                part.layer?.fade(from: 0, to: 1, SetupLook.fade)
+            }
+        }
     }
 
     private func reveal(_ panels: [NSPanel]) {
@@ -203,13 +211,27 @@ final class SetupWindows {
         let bar = SetupBarPanel(showing: view, on: screens.monitor)
         bar.key = { [weak self] in self?.press($0) ?? false }
         self.bar = bar
-        reveal([bar])
+        slideIn(bar)
         bar.makeKey()
         bar.makeFirstResponder(view.buttons.first)
         SetupLook.announce([
             tr("Done. Compare your own windows on both displays."),
             turnsSyncOn ? tr("“Use These Settings” also turns on Sync Brightness.") : nil,
         ].compactMap { $0 }.joined(separator: " "))
+    }
+
+    private func slideIn(_ bar: NSPanel) {
+        guard !SetupLook.reducesMotion else { return reveal([bar]) }
+        let place = bar.frame
+        bar.setFrame(place.offsetBy(dx: 0, dy: -36), display: false)
+        bar.alphaValue = 0
+        bar.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            bar.animator().setFrame(place, display: true)
+            bar.animator().alphaValue = 1
+        }
     }
 
     private func end(_ end: GuidedSetup.End) {

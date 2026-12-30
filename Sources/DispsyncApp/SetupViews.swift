@@ -8,7 +8,9 @@ enum SetupLook {
     static let gold = NSColor(srgbRed: 0xd9 / 255, green: 0xb3 / 255, blue: 0x6c / 255, alpha: 1)
     static let fade = 0.3
 
-    static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// For the pictures in docs, which show everything at rest.
+    static var isStill = false
+    static var reducesMotion: Bool { isStill || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Texts grow with the screen. They are made for a MacBook's 982 points of height.
     static func scale(for size: NSSize) -> CGFloat { min(max(min(size.height / 982, size.width / 1512), 0.75), 2) }
@@ -322,6 +324,7 @@ final class SetupSwatches: NSView {
         ("Wood", 0xc9a66b), ("Sky", 0x8fb6cf), ("Leaf", 0x8a9c6c),
     ]
     private let swatches: [NSView]
+    private var hasRisen = false
 
     init() {
         swatches = Self.colours.map { name, colour in
@@ -344,6 +347,12 @@ final class SetupSwatches: NSView {
         let width = (bounds.width - gap * CGFloat(swatches.count - 1)) / CGFloat(swatches.count)
         for (index, swatch) in swatches.enumerated() {
             swatch.frame = NSRect(x: CGFloat(index) * (width + gap), y: 0, width: width, height: bounds.height)
+        }
+        guard !hasRisen, window != nil, bounds.width > 0 else { return }
+        hasRisen = true
+        guard !SetupLook.reducesMotion else { return }
+        for (index, swatch) in swatches.enumerated() {
+            swatch.layer?.rise(by: bounds.height * 0.08, after: Double(index) * 0.06)
         }
     }
 }
@@ -457,7 +466,7 @@ final class SetupScreenView: PlainView {
             mark.image = image
             mark.contentTintColor = SetupLook.gold
             mark.setAccessibilityElement(false)
-            place(stack([mark, label(monitorName, 28, .medium, white: 0.66)], spacing: 30), atBottom: false)
+            place(stack([SetupMarkView(mark), label(monitorName, 28, .medium, white: 0.66)], spacing: 30), atBottom: false)
             place(label(tr("Click Start on your MacBook’s screen"), 24, white: 0.56), atBottom: true)
             return
         }
@@ -496,6 +505,13 @@ final class SetupScreenView: PlainView {
         if let instruction {
             let text = setup.isReady ? instruction.text : tr("Preparing the screens…")
             if instruction.label.stringValue != text {
+                if window != nil, !instruction.label.stringValue.isEmpty, !SetupLook.reducesMotion {
+                    let fade = CATransition()
+                    fade.type = .fade
+                    fade.duration = SetupLook.fade
+                    instruction.label.wantsLayer = true
+                    instruction.label.layer?.add(fade, forKey: "text")
+                }
                 instruction.label.stringValue = text
                 // Once is enough, and the built-in display's says more.
                 if window != nil, level == nil { SetupLook.announce(text) }
