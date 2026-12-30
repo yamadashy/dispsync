@@ -18,7 +18,11 @@ swift test
 .build/release/nits-sync watch           # prints a line when a built-in value changes; changes nothing
 .build/release/nits-sync once --dry-run  # shows what would be written; changes nothing
 .build/release/nits-sync once            # CHANGES the external monitor's brightness, once
+.build/release/nits-sync restore --dry-run  # shows what would be restored; changes nothing
+.build/release/nits-sync restore         # CHANGES the external monitor's brightness back
 ```
+
+Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/nits-sync/saved-brightness.json`. Running `once` again keeps that first value, so `restore` always goes back to the original. `restore` removes the file once the monitor confirms the value. If the old value cannot be saved, nothing is written.
 
 Use `--display NAME` if more than one external display is connected. The Dell U2723QX and U2723QE are known to be rated at 400 nits; for other monitors pass `--max-nits N`.
 
@@ -33,6 +37,6 @@ Use `--display NAME` if more than one external display is connected. The Dell U2
 
 - **Accuracy depends on calibration by eye.** The straight line is only a first guess: a monitor at 0% is not at 0 nits, and its real maximum differs from the rated one. `Mapping` accepts more points, but no command sets them yet.
 - **It uses private Apple APIs** (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
-- Another app that controls the monitor's brightness, such as BetterDisplay, can overwrite the value.
+- Another app that controls the monitor's brightness, such as BetterDisplay, can overwrite the value, also after `restore`. If that happens within about a second of the write, the command says so.
 
 DDC/CI code is based on [m1ddc](https://github.com/waydabber/m1ddc); see `THIRD_PARTY_LICENSES`.

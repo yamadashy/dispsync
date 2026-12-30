@@ -4,10 +4,12 @@ import NitsCore
 
 /// An external display reached over DDC/CI. The I2C calls and timings follow m1ddc
 /// (MIT, see THIRD_PARTY_LICENSES).
-struct ExternalDisplay {
+struct ExternalDisplay: AdjustableDisplay {
     private typealias CreateService = @convention(c) (CFAllocator?, io_service_t) -> Unmanaged<CFTypeRef>?
     private typealias Transfer = @convention(c) (CFTypeRef, UInt32, UInt32, UnsafeMutableRawPointer, UInt32) -> IOReturn
 
+    /// EDID UUID and serial number, so two monitors of the same model differ.
+    let id: String
     let name: String
     private let service: CFTypeRef
     private let readI2C: Transfer
@@ -21,20 +23,21 @@ struct ExternalDisplay {
         let read = try privateSymbol("IOAVServiceReadI2C", in: ioKit, as: Transfer.self)
         let write = try privateSymbol("IOAVServiceWriteI2C", in: ioKit, as: Transfer.self)
 
-        var names: [String: String] = [:]
+        var found: [String: (id: String, name: String)] = [:]
         for framebuffer in RegistryEntry.all(ofClass: "IOMobileFramebufferShim") {
             let attributes = framebuffer["DisplayAttributes"] as? [String: Any]
             let product = attributes?["ProductAttributes"] as? [String: Any]
             if let port = port(in: framebuffer.path), let name = product?["ProductName"] as? String {
-                names[port] = name
+                let parts = [framebuffer["EDID UUID"], product?["AlphanumericSerialNumber"], product?["SerialNumber"]]
+                found[port] = (([name] + parts.compactMap { $0.map { "\($0)" } }).joined(separator: "/"), name)
             }
         }
         return RegistryEntry.all(ofClass: "DCPAVServiceProxy").compactMap { proxy in
             guard proxy["Location"] as? String == "External",
-                  let port = port(in: proxy.path), let name = names[port],
+                  let port = port(in: proxy.path), let display = found[port],
                   let service = create(kCFAllocatorDefault, proxy.id)?.takeRetainedValue()
             else { return nil }
-            return ExternalDisplay(name: name, service: service, readI2C: read, writeI2C: write)
+            return ExternalDisplay(id: display.id, name: display.name, service: service, readI2C: read, writeI2C: write)
         }
     }
 
@@ -74,14 +77,11 @@ struct ExternalDisplay {
         throw Failure("\(name) did not answer over DDC (check that DDC/CI is on in the monitor's menu)")
     }
 
-    /// CHANGES the monitor's brightness, then reads it back to confirm.
-    func writeBrightness(_ value: UInt16) throws {
+    /// CHANGES the monitor's brightness. Call it through BrightnessChanger, which saves the old value first.
+    func sendBrightness(_ value: UInt16) throws {
         guard send(DDCPacket.write(DDCPacket.luminance, value: value)) else {
             throw Failure("\(name) rejected the DDC write")
         }
-        usleep(100_000)
-        let now = try readBrightness().current
-        guard now == value else { throw Failure("wrote \(value) but \(name) reports \(now)") }
     }
 
     /// Sends the packet twice, as m1ddc does, because monitors sometimes miss the first one.

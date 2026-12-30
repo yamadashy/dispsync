@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import NitsCore
 
 struct BuiltInReading: Equatable {
     /// Backlight level in nits. Rises above SDR white while HDR content is on screen.

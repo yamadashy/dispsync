@@ -51,26 +51,46 @@ External display
 dry run, nothing written. Would set DELL U2723QX: brightness 93 -> 100 of 100 for 539.4 nits (clamped: brighter than the monitor can go)
 ```
 
-Tests: 10 run, 0 failures (mapping, and DDC packet bytes and replies).
+`restore --dry-run`, with nothing saved (the real state now), and with a made-up saved value of 42 in a temporary home folder:
+
+```
+nits-sync: nothing to restore: no brightness is saved
+dry run, nothing changed. DELL U2723QX is at 100; would set it back to 42 (saved 2026年12月30日 11:00)
+```
+
+Tests: 23 run, 0 failures (mapping, DDC packets, save and restore rules, read-back; the last two use a fake monitor).
 
 ## Not run
 
-`once` without `--dry-run`, so **no DDC brightness write has ever been sent**. The packet bytes are unit-tested only. Also not tried: a U2723QE, two external displays, a closed lid, a monitor that does not answer DDC.
+`once` and `restore` without `--dry-run`, so **no DDC brightness write has ever been sent**. Also not tried: a U2723QE, two external displays, a closed lid, a monitor that does not answer DDC.
 
-What could go wrong with the write:
-- BetterDisplay's own sync is on and was moving the DELL during this work (95, 93, 0, 66). It will probably overwrite our value at the next brightness change, and could also change it between our write and the read-back, which `once` would report as a failure.
-- The DELL may need longer than 100 ms before the read-back, giving a false "wrote X but reports Y".
-- The monitor may ignore brightness writes in some of its modes, such as HDR.
-- The match may look wrong, especially when dark: 0% on the DELL is not 0 nits. That is what calibration is for.
-- To undo, run `status` first, note "brightness now", and set it back in the monitor's menu.
+Only a real write can show:
+- whether the DELL accepts our packet at all, and in every mode (some monitors ignore brightness writes in HDR);
+- whether it reports the new value within the one second we wait. If it is slower, the command wrongly says "did not take the value";
+- whether `restore` really brings the old brightness back;
+- how BetterDisplay's sync reacts. It was on and moving the DELL during this work, so it will probably overwrite our value at the next brightness change;
+- how good the match looks. 0% on the DELL is not 0 nits, so expect it to be off, especially when dark. That is what calibration is for.
 
 ## Owner's check
+
+Read-only first:
 
 ```sh
 cd /Users/yamadashy/ghq/github.com/yamadashy/nits-sync && swift build -c release
 /Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync status
 /Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync watch            # move the slider, then Ctrl-C
 /Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync once --dry-run
-# This one CHANGES the DELL's brightness. Set the built-in below 400 nits first, or it only clamps to 100.
-/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync once
 ```
+
+Then the real write:
+
+1. For a fair test, turn off BetterDisplay's brightness sync yourself, or it may overwrite the value.
+2. Set the built-in brightness so that `status` shows an SDR white below 400 nits. Above that the target is only clamped to 100, and `once` says it is not a useful match test.
+3. Run these. Both CHANGE the DELL's brightness:
+
+```sh
+/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync once      # prints the old value, then sets the new one
+/Users/yamadashy/ghq/github.com/yamadashy/nits-sync/.build/release/nits-sync restore   # puts the old value back
+```
+
+`restore` goes back to the value from before the first `once`, however often `once` ran. If it fails, the value stays in `~/Library/Application Support/nits-sync/saved-brightness.json` and can be set in the monitor's own menu.

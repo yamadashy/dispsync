@@ -5,10 +5,12 @@ let usage = """
     usage: nits-sync status [--display NAME] [--max-nits N]
            nits-sync watch
            nits-sync once [--dry-run] [--display NAME] [--max-nits N]
+           nits-sync restore [--dry-run]
 
       status      show the built-in luminance, the external display, and the target value
       watch       print a line whenever a built-in value changes (read-only, Ctrl-C to stop)
-      once        set the external display to match, once
+      once        save the external display's brightness, then set it to match, once
+      restore     put the saved brightness back
       --dry-run   print what would be written, and write nothing
       --display   part of the external display's name, if more than one is connected
       --max-nits  the monitor's maximum luminance, if it is not a known model
@@ -29,12 +31,12 @@ struct Options {
         self.command = command
         while let flag = rest.popFirst() {
             switch flag {
-            case "--dry-run" where command == "once":
+            case "--dry-run" where ["once", "restore"].contains(command):
                 dryRun = true
-            case "--display" where command != "watch":
+            case "--display" where ["status", "once"].contains(command):
                 guard let name = rest.popFirst() else { throw Failure("--display needs a name") }
                 display = name
-            case "--max-nits" where command != "watch":
+            case "--max-nits" where ["status", "once"].contains(command):
                 guard let text = rest.popFirst(), let nits = Double(text), nits.isFinite, nits > 0 else {
                     throw Failure("--max-nits needs a positive number")
                 }
@@ -75,7 +77,8 @@ struct Plan {
         self.target = target
     }
 
-    var clampNote: String { reading.sdrWhite > maxNits ? " (clamped: brighter than the monitor can go)" : "" }
+    var isClamped: Bool { reading.sdrWhite > maxNits }
+    var clampNote: String { isClamped ? " (clamped: brighter than the monitor can go)" : "" }
 }
 
 func status(_ options: Options) throws {
@@ -114,18 +117,45 @@ func watch() throws {
     }
 }
 
+let changer = BrightnessChanger(store: SavedBrightnessStore(
+    file: URL.applicationSupportDirectory.appending(path: "nits-sync/saved-brightness.json")))
+
+func describe(_ saved: SavedBrightness) -> String {
+    "\(saved.value) (saved \(saved.savedAt.formatted(date: .abbreviated, time: .shortened)))"
+}
+
 func once(_ options: Options) throws {
     let plan = try Plan(options)
-    let change = "\(plan.external.name): brightness \(plan.current) -> \(plan.target) of \(plan.max)"
-        + " for \(format(plan.reading.sdrWhite)) nits\(plan.clampNote)"
-    if options.dryRun {
-        print("dry run, nothing written. Would set \(change)")
-    } else if plan.current == plan.target {
-        print("already set. \(change)")
-    } else {
-        try plan.external.writeBrightness(plan.target)
-        print("set \(change)")
+    let name = plan.external.name
+    let goal = "\(plan.target) of \(plan.max) for \(format(plan.reading.sdrWhite)) nits"
+    if plan.isClamped {
+        print("note: not a useful match test. The built-in is at \(format(plan.reading.sdrWhite)) nits and \(name)"
+            + " only reaches about \(format(plan.maxNits, 0)), so the target is clamped."
+            + " Lower the built-in below \(format(plan.maxNits, 0)) nits first.")
     }
+    if options.dryRun {
+        let existing = try changer.existingSave(for: plan.external)
+        print("dry run, nothing written or saved. \(name) is at \(plan.current); would set it to \(goal)")
+        if plan.current != plan.target {
+            print("restore would go back to \(existing.map(describe) ?? "\(plan.current)")")
+        }
+        return
+    }
+    let changed = try changer.set(plan.target, on: plan.external) { old, saved in
+        print("\(name) was at \(old). \"nits-sync restore\" goes back to \(describe(saved))")
+    }
+    print(changed ? "set \(name) to \(goal)" : "\(name) is already at \(goal); nothing written")
+}
+
+func restore(_ options: Options) throws {
+    let (saved, display) = try changer.findRestore(among: ExternalDisplay.all())
+    if options.dryRun {
+        let current = try display.readBrightness().current
+        print("dry run, nothing changed. \(display.name) is at \(current); would set it back to \(describe(saved))")
+        return
+    }
+    try changer.restore(saved, on: display)
+    print("\(display.name) is back at \(saved.value); the saved value is cleared")
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)  // show lines at once, also when piped
@@ -135,6 +165,7 @@ do {
     case "status": try status(options)
     case "watch": try watch()
     case "once": try once(options)
+    case "restore": try restore(options)
     case "help", "--help", "-h": print(usage)
     default: throw Failure("unknown command \"\(options.command)\"\n\(usage)")
     }

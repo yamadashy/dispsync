@@ -1,10 +1,6 @@
 import Foundation
 import IOKit
-
-struct Failure: Error, CustomStringConvertible {
-    let description: String
-    init(_ description: String) { self.description = description }
-}
+import NitsCore
 
 /// Looks up a private function, so that a missing one is a clear error and not a crash.
 func privateSymbol<T>(_ name: String, in framework: String, as type: T.Type) throws -> T {
