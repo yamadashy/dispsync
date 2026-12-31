@@ -1,0 +1,523 @@
+// When to ask the external monitor, when to change it, and when to leave it alone. This is a
+// state machine: step takes the state, the time and what just happened, brings the state up
+// to date and gives the one thing to do next. Its type says that it does nothing else: it
+// asks no clock and no display. follow.lyr does what it says, and tests/policy.lyr has the
+// tests.
+//
+// The rules and times are those of SyncEngine.swift for one monitor. README.md says where
+// they differ. All times are in milliseconds.
+//
+// step changes the state in its place, since the generator allows a function only 57 words
+// of 32 bits, and an old and a new state do not fit.
+let env.core.(
+  arith.(div, mod),
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(u16, u32, u64),
+  option.(none, option, some),
+  proof.(refine),
+)
+let env.std.vec
+
+// How long a value has to stand before it is read back.
+let settle : u32 := 400
+
+// How long the monitor may take to report a new value.
+let give_up : u32 := 1400
+
+let recheck : u32 := 200
+
+let check_while_changing : u32 := 1000
+
+let check_while_idle : u32 := 10000
+
+let first_retry : u32 := 2000
+
+let last_retry : u32 := 30000
+
+// Two changes by something else within this time are one too many.
+let conflict_window : u32 := 600000
+
+// Longer without an event than this, and the Mac was asleep.
+let asleep : u32 := 5000
+
+// So long it looks more often after the built-in display has changed.
+let quick_time : u32 := 2000
+
+// Longer than all of these. Times that count up stop here.
+let long_ago : u32 := 1000000
+
+// The percentage for the monitor. If the display were a little darker it would be low, and
+// if it were a little brighter, high. White is the display's own light, and 0 while it is off
+// or closed.
+let {pub} aim := (
+  white : u32,
+  low   : u16,
+  best  : u16,
+  high  : u16,
+)
+
+let {pub} dark : aim := (
+  white := 0,
+  low   := 0,
+  best  := 0,
+  high  := 0
+)
+
+let {pub} range := (
+  shown : u16,
+  max   : u16,
+)
+
+// looked says whether the monitor is connected. put_back is about the first brightness.
+let {pub} event := (
+  | looked (aim, bool)
+  | heard  (option range)
+  | sent   u16
+  | not_sent
+  | stopped
+  | put_back
+  | not_put_back
+)
+
+// A change of the monitor: from the value that it should show now to another one, with its
+// maximum and how long ago the last one was sent. The build refuses whatever makes a change
+// that is none, that goes beyond the maximum, or that comes too soon.
+let {pub} change := refine (u16, u16, u16, u32) (
+  | (from, to, max, ago) -> ¬(from = to) ∧ (to ≤ max) ∧ (150 ≤ ago)
+)
+
+let {pub} action := (
+  | rest       u32
+  | ask
+  | send       change
+  | would_send change
+  | restore    u16
+  | finish     ending
+)
+
+let {pub} ending := (
+  | untouched
+  | restored
+  | not_restored
+  | gave_way
+)
+
+let {pub} problem := (
+  | fine
+  | no_answer
+  | not_taken
+)
+
+let {pub} facts := (
+  // Not in a dry run.
+  live : bool,
+  // The last look at the displays.
+  aim : aim,
+  // The monitor answers, and what follows is about it.
+  known : bool,
+  max   : u16,
+  // What it should show: the last value that was read or sent.
+  value     : u16,
+  confirmed : bool,
+  // The last value that it was seen to show, then the last four that were sent since, and
+  // the four before those, the newest in the lowest bits. The one seen stands in place of
+  // those that were not sent. The monitor may still report one of these.
+  seen      : u16,
+  recent    : u64,
+  older     : u64,
+  sent_ago  : u32,
+  asked_ago : u32,
+  // The last check found a value that was never sent.
+  foreign  : bool,
+  problem  : problem,
+  retry_in : u32,
+  delay    : u32,
+  // So long, another change by something else is one too many.
+  wary_for   : u32,
+  quick_for  : u32,
+  last_event : u64,
+  // The brightness that the monitor had first.
+  start : option u16,
+  // The value that was sent last, if one ever was. In a dry run, the one that was named last,
+  // until the monitor is where it should be.
+  last : option u16,
+  // How often the first brightness may still be sent.
+  tries : u32,
+)
+
+// If another process did the work before, it gives the first brightness, which it changed.
+let {pub} begin : bool -> u64 -> option u16 -> facts :=
+  | live now first -> (
+    live       := live,
+    aim        := dark,
+    known      := false,
+    max        := 0,
+    value      := 0,
+    confirmed  := false,
+    seen       := 0,
+    recent     := 0,
+    older      := 0,
+    sent_ago   := long_ago,
+    asked_ago  := 0,
+    foreign    := false,
+    problem    := fine,
+    retry_in   := 0,
+    delay      := first_retry,
+    wary_for   := 0,
+    quick_for  := 0,
+    last_event := now,
+    start      := first,
+    last       := first,
+    tries      := 3,
+  )
+
+// The state on its own, in storage that can be handed on in one word: a vec with one item.
+let {pub} fresh : bool -> u64 -> option u16 -> vec facts / alloc, fail oom, state :=
+  | live now first -> (
+    let s := mut (vec.empty ());
+    let _ := vec.push (begin live now first) s;
+    s
+  )
+
+// The same as step. A vec without its item cannot come from fresh, and would do nothing.
+let {pub} next : mut (vec facts) -> u64 -> event -> action / state :=
+  | s now what when 0 < vec.len s -> step s[0] now what
+  | _ _ _ -> rest 1000
+
+let {pub} problem_of : ref (vec facts) -> problem :=
+  | s when 0 < vec.len s -> s[0].problem
+  | _                    -> fine
+
+// The first brightness of the monitor. Whatever is sent comes after its first answer.
+let {pub} start_of : ref (vec facts) -> option u16 :=
+  | s when 0 < vec.len s -> s[0].start
+  | _                    -> none
+
+// Whether nothing is lost if another process goes on from here with a new state.
+let {pub} calm : ref (vec facts) -> bool :=
+  | s when 0 < vec.len s -> is_calm s[0]
+  | _                    -> true
+
+let is_calm : ref facts -> bool :=
+  | s when (0 < s.wary_for) ∨ (s.foreign = true)    -> false
+  | s when (s.known = true) ∧ (s.confirmed = false) -> false
+  | s -> match s.problem with
+    | fine -> true
+    | _    -> false
+
+let {pub} step : mut facts -> u64 -> event -> action / state :=
+  | s now what -> (
+    pass_time s (time_since now s.last_event);
+    s.last_event := now;
+    match what with
+      | looked (aim, there) -> after_look s aim there
+      | heard answer        -> after_answer  s answer
+      | sent value          -> after_sending s value
+      | not_sent -> (
+        lose s;
+        resting s
+      )
+      | stopped  -> go_back s
+      | put_back -> finish restored
+      | not_put_back -> (
+        s.tries := minus s.tries 1;
+        go_back s
+      )
+  )
+
+let minus : u32 -> u32 -> u32 :=
+  | a b when b ≤ a -> a - b
+  | _ _            -> 0
+
+let plus : u32 -> u32 -> u32 :=
+  | a b when (a ≤ 1000000) ∧ (b ≤ 1000000) ∧ (a + b ≤ 1000000) -> a + b
+  | _ _ -> long_ago
+
+let time_since : u64 -> u64 -> u32 :=
+  | now before when (before ≤ now) ∧ (now - before ≤ 1000000) -> u32 (now - before)
+  | now before when before ≤ now -> long_ago
+  | _ _ -> 0
+
+// After sleep a monitor needs a moment, and may come back different, so it is read again.
+// That is no conflict.
+let pass_time : mut facts -> u32 -> () / state :=
+  | s passed -> (
+    s.sent_ago := plus s.sent_ago passed;
+    s.asked_ago := plus s.asked_ago passed;
+    s.retry_in := minus s.retry_in passed;
+    s.wary_for := minus s.wary_for passed;
+    s.quick_for := minus s.quick_for passed;
+    match passed with
+      | long when asleep < long -> (
+        s.known := false;
+        s.retry_in := longer s.retry_in first_retry;
+      )
+      | _                       -> ()
+  )
+
+let longer : u32 -> u32 -> u32 :=
+  | a b when a < b -> b
+  | a _            -> a
+
+// While the built-in display is off or the monitor is gone, nothing is known about the
+// monitor, and it is read again afterwards.
+let after_look : mut facts -> aim -> bool -> action / state :=
+  | s aim there -> (
+    match aim.white with
+      | same when same = s.aim.white -> ()
+      | _ -> (
+        s.quick_for := quick_time;
+      );
+    s.aim := aim;
+    match (there, aim.white) with
+      | (false, _) -> (
+        s.known := false;
+        s.retry_in := 0;
+        s.delay := first_retry;
+        resting s
+      )
+      | (_, 0)     -> (
+        s.known := false;
+        resting s
+      )
+      | _          -> ask_or_move s
+  )
+
+let ask_or_move : mut facts -> action / state :=
+  | s when (s.known = false) ∧ (0 < s.retry_in) -> resting s
+  | s when s.known = false             -> ask
+  | s when check_after s ≤ s.asked_ago -> ask
+  | s -> move s
+
+// How long after the last check the next one is due.
+let check_after : ref facts -> u32 :=
+  | s when s.foreign   = true       -> recheck
+  | s when s.confirmed = true       -> check_while_idle
+  | s when s.sent_ago < settle      -> check_while_changing
+  | s when s.sent_ago < s.asked_ago -> 0
+  | _                               -> recheck
+
+// How long to wait until the next look, as in Swift.
+let resting : ref facts -> action :=
+  | s when s.aim.white = 0 -> rest 1000
+  | s when 0 < s.quick_for -> rest 100
+  | _                      -> rest 250
+
+// Changes the monitor if it should show something else, and says so in a dry run.
+let move : mut facts -> action / state :=
+  | s -> match wanted s.aim s.max s.value with
+    | to when to = s.value -> (
+      at_rest s;
+      resting s
+    )
+    | _ when (0 < s.retry_in) ∧ (has_problem s.problem = true) -> resting s
+    | to when named s to = true -> resting s
+    | to -> changing s s.value to s.max s.sent_ago
+
+// The only place that makes a change.
+let changing : mut facts -> u16 -> u16 -> u16 -> u32 -> action / state :=
+  | s from to max ago when ¬(from = to) ∧ (to ≤ max) ∧ (150 ≤ ago) -> (
+    s.last := some to;
+    match s.live with
+      | true  -> send (from, to, max, ago)
+      | false -> would_send (from, to, max, ago)
+  )
+  | s _ _ _ _ -> resting s
+
+let named : ref facts -> u16 -> bool :=
+  | s to -> match (s.live, s.last) with
+    | (false, some old) when old = to -> true
+    | _                               -> false
+
+let has_problem : problem -> bool :=
+  | fine -> false
+  | _    -> true
+
+let at_rest : mut facts -> () / state :=
+  | s when s.live = false     -> (
+    s.last := none;
+  )
+  | s when s.confirmed = true -> taken s
+  | _                         -> ()
+
+// The monitor shows what it should, so it took what was sent.
+let taken : mut facts -> () / state :=
+  | s -> match s.problem with
+    | not_taken -> (
+      s.problem := fine;
+    )
+    | _         -> ()
+
+// The value for the monitor. It stays where it is if a slightly darker or brighter display
+// would ask for that, so that a reading at an edge does not make it go back and forth.
+let {pub} wanted : aim -> u16 -> u16 -> u16 :=
+  | a max now when (scaled a.low max ≤ now) ∧ (now ≤ scaled a.high max) -> now
+  | a max _ -> scaled a.best max
+
+// A percentage of the maximum, to the nearest.
+let scaled : u16 -> u16 -> u16 :=
+  | p max when p < 100 -> u16 (div (u32 p * u32 max + 50) 100)
+  | _ max              -> max
+
+let after_answer : mut facts -> option range -> action / state :=
+  | s none     -> (
+    lose s;
+    resting s
+  )
+  | s (some r) -> (
+    s.max := r.max;
+    s.asked_ago := 0;
+    match (s.known, s.live) with
+      | (true, true) -> check s r.shown
+      | (true, _)    -> (
+        observe s r.shown;
+        move s
+      )
+      | _ -> (
+        meet s r.shown;
+        move s
+      )
+  )
+
+// The first answer of a monitor, or the first after it was lost.
+let meet : mut facts -> u16 -> () / state :=
+  | s shown -> (
+    s.known := true;
+    s.sent_ago := long_ago;
+    observe s shown;
+    match s.start with
+      | none -> (
+        s.start := some shown;
+      )
+      | _    -> ();
+    match s.problem with
+      | no_answer -> (
+        s.problem := fine;
+      )
+      | _         -> ()
+  )
+
+let observe : mut facts -> u16 -> () / state :=
+  | s shown -> (
+    s.value := shown;
+    s.confirmed := true;
+    s.seen := shown;
+    s.recent := four shown;
+    s.older := four shown;
+    s.foreign := false;
+  )
+
+// Four times the same value.
+let four : u16 -> u64 :=
+  | n -> u64 n * 281479271743489
+
+// Drops what is known about the monitor, and waits longer each time until a value that was
+// sent is confirmed.
+let lose : mut facts -> () / state :=
+  | s -> (
+    s.known := false;
+    s.problem := no_answer;
+    back_off s
+  )
+
+let back_off : mut facts -> () / state :=
+  | s -> (
+    s.retry_in := s.delay;
+    s.delay := doubled s.delay;
+  )
+
+let doubled : u32 -> u32 :=
+  | n when n < 15000 -> n * 2
+  | _                -> last_retry
+
+let after_sending : mut facts -> u16 -> action / state :=
+  | s value -> (
+    match s.confirmed with
+      | true  -> (
+        s.asked_ago := 0;
+      )
+      | false -> ();
+    s.value := value;
+    s.confirmed := false;
+    s.older := (s.older << 16) + (s.recent >> 48);
+    s.recent := (s.recent << 16) + u64 value;
+    s.sent_ago := 0;
+    resting s
+  )
+
+let among : u64 -> u16 -> bool :=
+  | four one -> match u64 one with
+    | n
+      when (mod four 65536 = n)
+        ∨ (mod (four >> 16) 65536 = n)
+        ∨ (mod (four >> 32) 65536 = n)
+        ∨ (four >> 48 = n) -> true
+    | _ -> false
+
+// Whether this is one of the last four values that were sent, or the one before them.
+let lately : ref facts -> u16 -> bool :=
+  | s shown when s.seen = shown -> true
+  | s shown -> among s.recent shown
+
+// Whether the monitor may still be on its way from this value.
+let on_the_way : ref facts -> u16 -> bool :=
+  | s shown when lately s shown = true -> true
+  | s shown -> among s.older shown
+
+// Compares what the monitor shows with what it should show.
+let check : mut facts -> u16 -> action / state :=
+  | s shown when shown = s.value -> (
+    as_sent s;
+    move s
+  )
+  | s shown
+    when (s.confirmed = false)
+      ∧ (s.sent_ago < give_up)
+      ∧ (on_the_way s shown = true) -> (
+        s.foreign := false;
+        move s
+      )
+  // Right after a change by something else, it is more likely that the other one put its own
+  // value back than that the monitor ignored what was sent.
+  | s shown when (s.confirmed = false) ∧ (s.wary_for = 0) ∧ (lately s shown = true) -> (
+    observe s shown;
+    s.problem := not_taken;
+    back_off s;
+    move s
+  )
+  // It looks once more before it calls this a change by something else.
+  | s _ when s.foreign = false -> (
+    s.foreign := true;
+    move s
+  )
+  // One change may come from the monitor's own buttons. After a second one, give way.
+  | s _ when 0 < s.wary_for    -> finish gave_way
+  | s shown -> (
+    observe s shown;
+    s.wary_for := conflict_window;
+    move s
+  )
+
+// While values are still changing, the right one is no proof that the last one arrived.
+let as_sent : mut facts -> () / state :=
+  | s when (s.confirmed = false) ∧ (settle ≤ s.sent_ago) -> (
+    let value := s.value;
+    observe s value;
+    s.retry_in := 0;
+    s.delay := first_retry;
+    taken s
+  )
+  | s -> (
+    s.foreign := false;
+  )
+
+// At the end the monitor gets its first brightness again, if anything was ever sent.
+let go_back : ref facts -> action :=
+  | s -> match (s.live, s.last, s.start, s.tries) with
+    | (true, some _, some _,     0) -> finish not_restored
+    | (true, some _, some first, _) -> restore first
+    | _                             -> finish untouched

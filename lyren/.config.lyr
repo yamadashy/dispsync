@@ -28,6 +28,7 @@ let tests := [
   task (name := "percent",       action := test "tests/percent.lyr"),
   task (name := "readings",      action := test "tests/readings.lyr"),
   task (name := "rising",        action := test "tests/rising.lyr"),
+  task (name := "policy",        action := test "tests/policy.lyr"),
   task (name := "ddc",           action := test "tests/ddc.lyr"),
   task (name := "mapping_table", action := test "tests/mapping_table.lyr"),
   task (name := "ddc_tables",    action := test "tests/ddc_tables.lyr"),

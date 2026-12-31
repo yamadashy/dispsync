@@ -1,0 +1,16 @@
+< 30215 sets 50
+< 40217 ends at 50
+> 30144 sets 50
+> 40146 ends at 50
+< 30215 sets 50
+< 80251 sets 50
+< 100074 sets 25
+< 120147 ends at 25
+> 30144 sets 50
+> 80288 sets 50
+> 100111 sets 25
+> 120184 ends at 25
+< 20077 sets 129
+< 30079 ends at 129
+> 20077 sets 130
+> 30079 ends at 130

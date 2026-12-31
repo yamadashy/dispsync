@@ -1,0 +1,145 @@
+# What happens to a monitor and the built-in display. Both SyncEngine.swift and policy.lyr run
+# through this file, with the same pretended displays, see lyren-compare.sh.
+#   = NAME                starts a scenario at 0 s: 200 nits, and a monitor at 93 of 100
+#   SECONDS WHAT VALUE    from then on
+#     nits N              the built-in display, in whole nits. 0 is off
+#     climbs N, falls N   it changes by N nits at every look, until 0
+#     wavers N            it is brighter by N nits at every second look
+#     shows N             something else sets the monitor once
+#     holds N             something else sets it before every look. "sixth" is a sixth of the nits
+#     answers, takes, there yes|no    the monitor answers, takes values, is connected
+#     lags MS             how long the monitor takes to report a new value
+#     max N               its maximum, from the start only
+#     sleeps S            the Mac sleeps for so long
+#     end -
+= nothing changes
+60 end -
+= a jump
+3 nits 100
+10 nits 321
+20 end -
+= a slow climb and a jump at its end
+3 climbs 3
+6 climbs 0
+6 nits 321
+20 end -
+= down and up again
+3 falls 7
+5 falls 0
+5 climbs 11
+7 climbs 0
+20 end -
+= a dark built-in display
+3 nits 1
+20 end -
+= brighter than the monitor can go
+3 nits 580
+20 nits 390
+30 end -
+= one change by something else
+3 shows 77
+20 end -
+= two changes by something else, close together
+3 shows 77
+40 shows 77
+60 nits 100
+80 end -
+= two changes by something else, eleven minutes apart
+3 shows 77
+700 shows 77
+720 nits 100
+740 end -
+= something else keeps setting its own value
+3 holds 77
+60 end -
+= another sync follows the built-in display
+3 climbs 1
+3 holds sixth
+13 end -
+= another sync wins after a large move
+3 climbs 8
+5 climbs 0
+5 nits 360
+5 holds 60
+12 holds no
+12 falls 14
+14 falls 0
+14 nits 80
+14 holds 40
+20 end -
+= a monitor that ignores what is sent
+0 takes no
+120 takes yes
+160 end -
+= a monitor that stops answering
+3 answers no
+3 nits 100
+120 answers yes
+160 end -
+= a monitor that never answers
+0 answers no
+120 end -
+= a monitor that misses one answer
+3 answers no
+13 answers yes
+40 end -
+= a slow monitor
+0 lags 700
+3 climbs 5
+6 climbs 0
+20 nits 100
+40 end -
+= a monitor that is too slow
+0 lags 2000
+60 end -
+= unplugged and plugged in again
+3 there no
+4 nits 100
+30 there yes
+40 end -
+= unplugged and back at another brightness
+3 there no
+30 shows 20
+30 there yes
+50 end -
+= no monitor at first
+0 there no
+20 there yes
+30 end -
+= sleep, and another brightness afterwards
+3 sleeps 3600
+3 shows 93
+3620 nits 100
+3630 end -
+= sleep twice within ten minutes
+3 sleeps 60
+3 shows 93
+90 sleeps 60
+90 shows 93
+180 nits 100
+190 end -
+= a closed lid
+3 nits 0
+4 shows 77
+30 nits 200
+40 end -
+= a lid closed twice within ten minutes
+3 nits 0
+4 shows 77
+30 nits 200
+50 nits 0
+51 shows 77
+80 nits 200
+100 nits 100
+120 end -
+= readings that go back and forth at an edge
+3 nits 209
+20 wavers 1
+80 wavers 0
+90 end -
+= a monitor with a maximum of 255
+0 max 255
+3 nits 100
+10 nits 137
+20 nits 202
+30 end -

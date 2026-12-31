@@ -1,0 +1,336 @@
+// Tests the state machine of policy.lyr. scenarios.txt has longer stories, for Swift too.
+let env.core.(
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(fail, log, state),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(u16, u32, u64),
+  option.(none, option, some),
+  result.(ok),
+  text.(str, string),
+)
+let env.deps.app.policy
+let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
+
+// Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
+// for N percent), off, gone (no monitor), heard N, silent, sent N, failed, stop, back, away.
+// Answers with what to do after each: a number is a rest.
+let told : bool -> option u16 -> str -> string / alloc, fail oom, state :=
+  | live first story -> (
+    let s := mut (policy.fresh live 1000 first);
+    let (_, said) := text.split ", " (one s) (1000, "") story;
+    said
+  )
+
+let one : mut (vec policy.facts) -> (u64, string) -> str -> (u64, string) / state :=
+  | s (now, said) word -> match text.cut ":" word with
+    | none -> (now, "${said} ?")
+    | some (ms, event) -> (
+      let now    := now + number ms;
+      let action := policy.next s now (event_of event);
+      (now, joined (string.view said) (action_said action))
+    )
+
+let joined : str -> string -> string :=
+  | "" b -> b
+  | a b  -> "${a} ${b}"
+
+let number : str -> u64 :=
+  | said -> match parse.natural 100000000 said with
+    | ok n -> u64 n
+    | _    -> 0
+
+let value : str -> u16 :=
+  | said -> match parse.natural 65535 said with
+    | ok n when n ≤ 65535 -> u16 n
+    | _                   -> 0
+
+let at : u16 -> policy.aim :=
+  | p -> (white := u32 p + 1, low := p, best := p, high := p)
+
+let event_of : str -> policy.event :=
+  | "off"    -> policy.looked (policy.dark, true)
+  | "gone"   -> policy.looked (at 50, false)
+  | "silent" -> policy.heard none
+  | "failed" -> policy.not_sent
+  | "stop"   -> policy.stopped
+  | "back"   -> policy.put_back
+  | "away"   -> policy.not_put_back
+  | word     -> match text.cut " " word with
+    | some ("at",    p) -> policy.looked (at (value p), true)
+    | some ("heard", v) -> policy.heard (some (shown := value v, max := 100))
+    | some ("sent",  v) -> policy.sent (value v)
+    | _                 -> policy.not_put_back
+
+let action_said : policy.action -> string :=
+  | policy.rest ms -> "${ms}"
+  | policy.ask     -> "ask"
+  | policy.send (from, to, max, _)       -> "${from}>${to}/${max}"
+  | policy.would_send (from, to, max, _) -> "would:${from}>${to}/${max}"
+  | policy.restore v               -> "restore:${v}"
+  | policy.finish policy.untouched -> "untouched"
+  | policy.finish policy.restored  -> "restored"
+  | policy.finish policy.not_restored -> "not_restored"
+  | policy.finish policy.gave_way     -> "gave_way"
+
+let live : str -> string / alloc, fail oom, state :=
+  | story -> told true none story
+
+let dry : str -> string / alloc, fail oom, state :=
+  | story -> told false none story
+
+// The start, then many times the same, and what comes of the end.
+let told_long : str -> str -> u32 -> str -> string / alloc, fail oom, state :=
+  | start again times end -> (
+    let s := mut (policy.fresh true 1000 none);
+    let (now, _) := text.split ", " (one s) (1000, "") start;
+    let now := repeat s now again times;
+    let (_, said) := text.split ", " (one s) (now, "") end;
+    said
+  )
+
+let repeat : mut (vec policy.facts) -> u64 -> str -> u32 -> u64 / state :=
+  | _ now _ 0     -> now
+  | s now story n -> (
+    let (now, _) := text.split ", " (one s) (now, "") story;
+    repeat s now story (n - 1)
+  )
+
+let calm : str -> string / alloc, fail oom, state :=
+  | story -> (
+    let s := mut (policy.fresh true 1000 none);
+    let _ := text.split ", " (one s) (1000, "") story;
+    match policy.calm s with
+      | true  -> "calm"
+      | false -> "busy"
+  )
+
+let main :=
+  | () -> with suite
+    following ()
+    checking ()
+    history ()
+    failing ()
+    conflicts ()
+    ending ()
+    edges ()
+
+let following : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "asks first, and then changes only what differs"
+      expect (live "0:at 50, 70:heard 93, 30:sent 50") "ask 93>50/100 100"
+      expect (
+        live "0:at 50, 70:heard 50, 100:at 50, 2000:at 50, 250:at 50"
+      ) "ask 100 100 250 250";
+    with it "sends nothing again for the same value"
+      expect (
+        live "0:at 50, 0:heard 93, 0:sent 50, 100:at 50, 100:at 50"
+      ) "ask 93>50/100 100 100 100";
+    with it "waits 150 ms between two values"
+      expect (live "0:at 50, 0:heard 93, 0:sent 50, 149:at 60") "ask 93>50/100 100 100"
+      expect (
+        live "0:at 50, 0:heard 93, 0:sent 50, 150:at 60"
+      ) "ask 93>50/100 100 50>60/100";
+    with it "looks less often when nothing moves or the display is off"
+      expect (
+        live "0:at 50, 0:heard 50, 1999:at 50, 1:at 50, 0:off"
+      ) "ask 100 100 250 1000";
+    with it "reads the monitor again after the display was off, it was gone or the Mac slept"
+      expect (live "0:at 50, 0:heard 50, 0:off, 1000:at 50") "ask 100 1000 ask"
+      expect (live "0:at 50, 0:heard 50, 0:gone, 250:at 50") "ask 100 100 ask"
+      expect (
+        live "0:at 50, 0:heard 50, 5001:at 50, 1999:at 50, 1:at 50"
+      ) "ask 100 250 250 ask"
+      expect (live "0:at 50, 0:heard 50, 5000:at 50") "ask 100 250";
+    with it "only says what it would send in a dry run, once for each value"
+      expect (
+        dry "0:at 50, 0:heard 93, 100:at 50, 100:at 60, 100:at 60"
+      ) "ask would:93>50/100 100 would:93>60/100 100"
+  )
+
+let checking : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "reads back what it sent, and then every ten seconds"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 399:at 50, 1:at 50, 0:heard 50, 4000:at 50, 4000:at 50, 1999:at 50, 1:at 50"
+      ) "ask 93>50/100 100 100 ask 100 250 250 250 ask";
+    with it "gives the monitor 1.4 s to report a new value"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 400:at 50, 0:heard 93, 200:at 50, 799:heard 93"
+      ) "ask 93>50/100 100 ask 100 ask 100";
+    with it "sends again, later and later, if the monitor does not take it"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 1400:at 50, 0:heard 93, 1999:at 50, 1:at 50, 0:sent 50, 1400:at 50, 0:heard 93, 3999:at 50, 1:at 50"
+      ) "ask 93>50/100 100 ask 100 250 93>50/100 250 ask 250 250 93>50/100"
+  )
+
+// Five values in one second, so the monitor may be at any of them.
+let five :
+  str :=
+  "0:at 50, 0:heard 93, 0:sent 50, 200:at 60, 0:sent 60, 200:at 70, 0:sent 70, 200:at 80, 0:sent 80, 200:at 90, 0:sent 90"
+
+let sent_five : str -> string / alloc, fail oom, state :=
+  | rest -> (
+    let story := "${five}, ${rest}";
+    let said  := live (string.view story);
+    match text.cut "80>90/100 100 " (string.view said) with
+      | none           -> "not sent"
+      | some (_, said) -> "${said}"
+  )
+
+let history : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "knows the last values it sent, which the monitor may still report"
+      expect (
+        sent_five "400:at 90, 0:heard 93, 1000:at 90, 0:heard 93, 200:at 90"
+      ) "ask 100 ask 100 100"
+      expect (
+        sent_five "400:at 90, 0:heard 50, 1000:at 90, 0:heard 50, 200:at 90, 0:heard 50"
+      ) "ask 100 ask 100 ask 50>90/100"
+      expect (
+        sent_five "400:at 90, 0:heard 60, 1000:at 90, 0:heard 60, 200:at 90"
+      ) "ask 100 ask 100 100"
+      expect (
+        sent_five "400:at 90, 0:heard 70, 1000:at 90, 0:heard 70, 200:at 90"
+      ) "ask 100 ask 100 100"
+      expect (
+        sent_five "400:at 90, 0:heard 80, 1000:at 90, 0:heard 80, 200:at 90"
+      ) "ask 100 ask 100 100"
+      expect (
+        sent_five "400:at 90, 0:heard 55, 200:at 90, 0:heard 55"
+      ) "ask 100 ask 55>90/100";
+    with it "starts with short waits again once a value is confirmed or the monitor is back"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 1400:at 50, 0:heard 93, 2000:at 50, 0:sent 50, 400:at 50, 0:heard 50, 0:at 60, 0:sent 60, 1400:at 60, 0:heard 50, 1999:at 60, 1:at 60"
+      ) "ask 93>50/100 100 ask 100 93>50/100 250 ask 250 50>60/100 100 ask 100 250 50>60/100"
+      expect (
+        live
+          "0:at 50, 0:silent, 2000:at 50, 0:silent, 100:gone, 100:at 50, 0:silent, 2000:at 50"
+      ) "ask 100 ask 250 250 ask 250 ask";
+    with it "looks more often again when the display changes"
+      expect (
+        live "0:at 50, 0:heard 50, 3000:at 50, 100:at 60, 0:heard 50"
+      ) "ask 100 250 50>60/100 50>60/100";
+    with it "says a value again in a dry run after the monitor was right"
+      expect (
+        dry "0:at 50, 0:heard 93, 100:at 93, 100:at 50, 100:at 50"
+      ) "ask would:93>50/100 100 would:93>50/100 100"
+      expect (told false (some 93) "0:at 50, 0:heard 50") "ask 100"
+  )
+
+let failing : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "asks a silent monitor after 2, 4, 8, 16 and then every 30 s"
+      expect (
+        live
+          "0:at 50, 0:silent, 1999:at 50, 1:at 50, 0:silent, 3999:at 50, 1:at 50, 0:silent, 4000:at 50, 4000:at 50, 0:silent, 4000:at 50, 4000:at 50, 4000:at 50, 3999:at 50, 1:at 50"
+      ) "ask 100 100 ask 250 250 ask 250 250 ask 250 250 250 250 250 ask"
+      expect (
+        live
+          "0:at 50, 0:silent, 2000:at 50, 0:silent, 4000:at 50, 0:silent, 4000:at 50, 4000:at 50, 0:silent, 4000:at 50, 4000:at 50, 4000:at 50, 4000:at 50, 0:silent, 5000:at 50, 5000:at 50, 5000:at 50, 5000:at 50, 5000:at 50, 4999:at 50, 1:at 50"
+      ) "ask 100 ask 250 ask 250 250 ask 250 250 250 250 ask 250 250 250 250 250 250 250 ask";
+    with it "reads the monitor again after a failed send"
+      expect (
+        live "0:at 50, 0:heard 93, 0:failed, 1999:at 50, 1:at 50, 0:heard 93"
+      ) "ask 93>50/100 100 100 ask 93>50/100";
+    with it "is not calm while something is going on"
+      expect (calm "0:at 50, 0:heard 50") "calm"
+      expect (calm "0:at 50, 0:heard 93, 0:sent 50") "busy"
+      expect (calm "0:at 50, 0:heard 93, 0:failed")  "busy"
+      expect (calm "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20") "busy"
+      expect (
+        calm
+          "0:at 50, 0:heard 93, 0:sent 50, 1400:at 50, 0:heard 93, 2000:at 50, 0:sent 50, 400:at 50, 0:heard 50"
+      ) "calm"
+      expect (calm "0:at 50, 0:silent, 2000:at 50, 0:heard 50") "calm"
+      expect (calm "0:gone") "calm"
+  )
+
+let conflicts : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "looks twice before it corrects a change by something else"
+      expect (
+        live
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20"
+      ) "ask 100 250 ask 250 ask 20>50/100"
+      expect (
+        live
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 50"
+      ) "ask 100 250 ask 250 ask 250"
+      expect (
+        live
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20"
+      ) "ask 100 250 ask 250 ask 250 250 ask 250";
+    with it "gives way after a second one"
+      expect (
+        live
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20, 0:sent 50, 400:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20"
+      ) "ask 100 250 ask 250 ask 20>50/100 250 ask 250 250 ask 250 ask gave_way";
+    with it "takes the old value for the other one's, right after a change by something else"
+      expect (
+        live
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20, 0:sent 50, 1400:at 50, 0:heard 20, 200:at 50, 0:heard 20"
+      ) "ask 100 250 ask 250 ask 20>50/100 250 ask 250 ask gave_way";
+    with it "counts two changes eleven minutes apart as one each"
+      expect (
+        told_long
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20, 0:sent 50, 400:at 50, 0:heard 50"
+          "5000:at 50, 5000:at 50, 0:heard 50" 60
+          "5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20"
+      ) "250 ask 250 ask 20>50/100"
+      expect (
+        told_long
+          "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20, 0:sent 50, 400:at 50, 0:heard 50"
+          "5000:at 50, 5000:at 50, 0:heard 50" 58
+          "5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20"
+      ) "250 ask 250 ask gave_way"
+  )
+
+let ending : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "puts the first brightness back, if anything was sent"
+      expect (live "0:stop") "untouched"
+      expect (live "0:at 50, 0:heard 50, 0:stop") "ask 100 untouched"
+      expect (
+        live "0:at 50, 0:heard 93, 0:sent 50, 0:stop, 0:back"
+      ) "ask 93>50/100 100 restore:93 restored"
+      expect (
+        live "0:at 50, 0:heard 93, 0:failed, 0:stop"
+      ) "ask 93>50/100 100 restore:93"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 0:off, 1000:at 60, 0:heard 50, 0:sent 60, 0:stop"
+      ) "ask 93>50/100 100 1000 ask 50>60/100 100 restore:93"
+      expect (dry "0:at 50, 0:heard 93, 0:stop") "ask would:93>50/100 untouched";
+    with it "tries three times"
+      expect (
+        live "0:at 50, 0:heard 93, 0:sent 50, 0:stop, 0:away, 0:away, 0:away"
+      ) "ask 93>50/100 100 restore:93 restore:93 restore:93 not_restored";
+    with it "goes on for the process before it"
+      expect (told true (some 93) "0:stop") "restore:93"
+      expect (told true (some 93) "0:at 50, 0:heard 50, 0:stop") "ask 100 restore:93"
+  )
+
+let edges : () -> () / ended, log :=
+  | () ->
+    with it "keeps a value that a slightly darker or brighter display would ask for"
+      expect
+        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 49}" "49"
+      expect
+        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 51}" "51"
+      expect
+        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 48}" "50"
+      expect
+        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 52}" "50"
+      expect
+        "${policy.wanted (white := 1, low := 50, best := 50, high := 50) 255 0}" "128"
+      expect
+        "${policy.wanted (white := 1, low := 1, best := 1, high := 1) 65535 0}" "655"
+      expect
+        "${policy.wanted (white := 1, low := 100, best := 100, high := 100) 65535 0}"
+        "65535"

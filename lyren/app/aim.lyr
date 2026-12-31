@@ -1,0 +1,35 @@
+// What the monitor should show for a reading of the built-in display.
+let env.core.(arith.(div), num.(u16, u32, u64))
+let env.package.percent.(level, line, reading, value, white)
+let env.package.policy
+
+// Half a percent darker and brighter still count as the same. The readings move by about
+// that much while HDR content comes or goes.
+let {pub} aim_of : line -> reading -> policy.aim :=
+  | l r -> (
+    let darker   := reading (level := lowered r.level, headroom := r.headroom);
+    let brighter := reading (level := raised r.level,  headroom := r.headroom);
+    policy.aim (
+      white := fits (white r),
+      low   := small (value l darker),
+      best  := small (value l r),
+      high  := small (value l brighter),
+    )
+  )
+
+let lowered : level -> level :=
+  | n when div n 200 ≤ n -> n - div n 200
+  | n -> n
+
+let raised : level -> level :=
+  | n when n + div n 200 ≤ 4294967295 -> n + div n 200
+  | n -> n
+
+// percent.lyr proves that the values stay below 101, but value does not carry that proof.
+let small : u64 -> u16 :=
+  | n when n ≤ 100 -> u16 n
+  | _              -> 100
+
+let fits : u64 -> u32 :=
+  | n when n ≤ 4294967295 -> u32 n
+  | _                     -> 4294967295

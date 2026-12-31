@@ -1,0 +1,340 @@
+// Runs policy.lyr with pretended displays through scenarios.txt, for
+// lyren-compare.sh. No display is needed and no clock is asked, so an hour takes no time.
+//
+//   scenarios FILE          as follow does it
+//   scenarios FILE exact    without the margin of aim.lyr, as in Swift
+//
+// It prints each value that is sent, with its time, and how it ends.
+let env.core.(
+  arith.(div, mod),
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(diverge, fail, log, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(u16, u32, u64),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.deps.(app.aim.(aim_of), app.percent.(level, line_of), app.policy)
+let env.std.(fs, host.(argument, exit, failure, success), parse, text, vec)
+
+let holds := (
+  | nobody
+  | fixed u16
+  | sixth
+)
+
+// The pretended displays. The times are in milliseconds.
+let world := (
+  exact   : bool,
+  over    : bool,
+  time    : u64,
+  nits    : u64,
+  climbs  : u64,
+  falls   : u64,
+  wavers  : u64,
+  looks   : u64,
+  value   : u16,
+  max     : u16,
+  holds   : holds,
+  answers : bool,
+  takes   : bool,
+  there   : bool,
+  lags    : u64,
+  // How many of the values on their way have arrived.
+  arrived : u32,
+)
+
+let fresh : bool -> world :=
+  | exact -> (
+    exact   := exact,
+    over    := false,
+    time    := 1000000,
+    nits    := 200,
+    climbs  := 0,
+    falls   := 0,
+    wavers  := 0,
+    looks   := 0,
+    value   := 93,
+    max     := 100,
+    holds   := nobody,
+    answers := true,
+    takes   := true,
+    there   := true,
+    lags    := 0,
+    arrived := 0,
+  )
+
+let main : () -> exit / io, log, fs.read, alloc, fail oom, state, diverge :=
+  | () -> match (argument 0, argument 1) with
+    | (some file, none)   -> all_of file false
+    | (some file, some _) -> all_of file true
+    | _                   -> failure 2
+
+// The state of the policy and the displays are the one item of a vec each, so that they can
+// be changed in their place. on_way has the values on their way, with their times of arrival.
+let all_of : string -> bool -> exit / log, fs.read, alloc, fail oom, state, diverge :=
+  | file exact -> match fs.read_to_string file with
+    | err _   -> failure 1
+    | ok text -> (
+      let s      := mut (policy.fresh true 1000000 none);
+      let w      := mut (vec.empty ());
+      let on_way := mut (vec.empty ());
+      text.lines (| () line -> one_line exact s w on_way line) () (string.view text);
+      success
+    )
+
+let one_line :
+  bool -> mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> str ->
+    () / log, alloc, fail oom, state, diverge :=
+  | exact s w on_way line -> match text.cut " " line with
+    | none          -> ()
+    | some ("#", _) -> ()
+    | some ("=", name)     -> (
+      log "= ${name}";
+      vec.truncate 0 on_way;
+      s := policy.fresh true 1000000 none;
+      begin_world exact w
+    )
+    | some (seconds, rest) ->
+      match (parse.natural 100000 seconds, text.cut " " rest) with
+        | (ok at, some (what, value)) -> (
+          until s w on_way (1000000 + u64 at * 1000);
+          happens s w what value
+        )
+        | _                           -> log "bad line: ${line}"
+
+let begin_world : bool -> mut (vec world) -> () / alloc, fail oom, state :=
+  | exact w -> (
+    vec.truncate 0 w;
+    let _ := vec.push (fresh exact) w;
+  )
+
+let happens :
+  ref (vec policy.facts) -> mut (vec world) -> str -> str -> () / log, state :=
+  | s w "end" _ when 0 < vec.len w    -> tell_end w[0] (ended s)
+  | _ w what value when 0 < vec.len w -> change w[0] what value
+  | _ _ _ _ -> ()
+
+let tell_end : ref world -> str -> () / log :=
+  | w _ when w.over = true -> log "${w.time - 1000000} ends at ${w.value}, gave way"
+  | w how -> log "${w.time - 1000000} ends at ${w.value}${how}"
+
+let ended : ref (vec policy.facts) -> str :=
+  | s -> match policy.problem_of s with
+    | policy.no_answer -> ", no answer"
+    | policy.not_taken -> ", not taken"
+    | _                -> ""
+
+let number : str -> u64 :=
+  | value -> match parse.natural 100000 value with
+    | ok n -> u64 n
+    | _    -> 0
+
+let yes : str -> bool :=
+  | "yes" -> true
+  | _     -> false
+
+let small : u64 -> u16 :=
+  | n when n < 65536 -> u16 n
+  | _                -> 65535
+
+let change : mut world -> str -> str -> () / log, state :=
+  | w what value -> match what with
+    | "nits"    -> (
+      w.nits := number value;
+    )
+    | "climbs"  -> (
+      w.climbs := number value;
+    )
+    | "falls"   -> (
+      w.falls := number value;
+    )
+    | "wavers"  -> (
+      w.wavers := number value;
+    )
+    | "shows"   -> (
+      w.value := small (number value);
+    )
+    | "max"     -> (
+      w.max := small (number value);
+    )
+    | "answers" -> (
+      w.answers := yes value;
+    )
+    | "takes"   -> (
+      w.takes := yes value;
+    )
+    | "there"   -> (
+      w.there := yes value;
+    )
+    | "lags"    -> (
+      w.lags := number value;
+    )
+    | "sleeps"  -> (
+      w.time := w.time + number value * 1000;
+    )
+    | "holds"   -> (
+      w.holds := held value;
+    )
+    | _         -> log "unknown: ${what}"
+
+let held : str -> holds :=
+  | "no"    -> nobody
+  | "sixth" -> sixth
+  | value   -> fixed (small (number value))
+
+let time_of : ref (vec world) -> u64 :=
+  | w when 0 < vec.len w -> w[0].time
+  | _                    -> 0
+
+let pass : mut (vec world) -> u64 -> () / state :=
+  | w ms when 0 < vec.len w -> (
+    w[0].time := w[0].time + ms;
+  )
+  | _ _ -> ()
+
+// Looks at the displays again and again until the time has come.
+let until :
+  mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> u64 ->
+    () / log, alloc, fail oom, state, diverge :=
+  | s w on_way end -> match time_of w with
+    | now when now < end -> (
+      match looked w with
+        | none      -> pass w 1000
+        | some seen -> after s w on_way (policy.looked seen);
+      until s w on_way end
+    )
+    | _                  -> ()
+
+let looked : mut (vec world) -> option (policy.aim, bool) / state :=
+  | w when 0 < vec.len w -> (
+    go_on w[0];
+    aim_now w[0]
+  )
+  | _                    -> none
+
+let aim_now : ref world -> option (policy.aim, bool) :=
+  | w when w.over = true -> none
+  | w -> some (aim_at w.exact (w.nits + mod w.looks 2 * w.wavers), w.there)
+
+// What goes on before each look.
+let go_on : mut world -> () / state :=
+  | w -> (
+    w.looks := w.looks + 1;
+    w.nits := lowered (w.nits + w.climbs) w.falls;
+    match w.holds with
+      | nobody  -> ()
+      | fixed n -> (
+        w.value := n;
+      )
+      | sixth   -> (
+        w.value := small (div w.nits 6);
+      )
+  )
+
+let lowered : u64 -> u64 -> u64 :=
+  | a b when b ≤ a -> a - b
+  | _ _            -> 0
+
+let aim_at : bool -> u64 -> policy.aim :=
+  | exact n when (0 < n) ∧ (n < 65536) -> (
+    let a := aim_of (line_of 0 0) (level := n * 65536, headroom := 8388608);
+    match exact with
+      | true  -> (white := a.white, low := a.best, best := a.best, high := a.best)
+      | false -> a
+  )
+  | _ _ -> policy.dark
+
+let after :
+  mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> policy.event ->
+    () / log, alloc, fail oom, state, diverge :=
+  | s w on_way what -> match policy.next s (time_of w) what with
+    | policy.rest ms -> pass w (u64 ms)
+    | policy.ask     -> (
+      let what := policy.heard (answer w on_way);
+      after s w on_way what
+    )
+    | policy.send (_, to, _, _) -> (
+      let what := sent w on_way to;
+      after s w on_way what
+    )
+    | policy.finish _ -> give_way w
+    | _               -> ()
+
+let give_way : mut (vec world) -> () / state :=
+  | w when 0 < vec.len w -> (
+    w[0].over := true;
+  )
+  | _                    -> ()
+
+let answer :
+  mut (vec world) -> ref (vec (u64, u16)) -> option policy.range / state, diverge :=
+  | w on_way -> (
+    pass w 71;
+    arrive w on_way;
+    shown w
+  )
+
+let shown : ref (vec world) -> option policy.range :=
+  | w when 0 < vec.len w -> said w[0]
+  | _                    -> none
+
+let said : ref world -> option policy.range :=
+  | w when w.answers = true -> some (shown := w.value, max := w.max)
+  | _                       -> none
+
+let sent :
+  mut (vec world) -> mut (vec (u64, u16)) -> u16 ->
+    policy.event / log, alloc, fail oom, state :=
+  | w on_way to -> match shown w with
+    | none   -> policy.not_sent
+    | some _ -> (
+      log "${time_of w - 1000000} sets ${to}";
+      pass w 31;
+      match under_way w to with
+        | none    -> ()
+        | some at -> (
+          let _ := vec.push (at, to) on_way;
+        );
+      policy.sent to
+    )
+
+// Changes the monitor, or says when it will show this value.
+let under_way : mut (vec world) -> u16 -> option u64 / state :=
+  | w to when 0 < vec.len w -> (
+    match (w[0].takes, w[0].lags) with
+      | (false, _) -> none
+      | (_, 0)     -> (
+        w[0].value := to;
+        none
+      )
+      | (_, lags)  -> some (w[0].time + lags)
+  )
+  | _ _ -> none
+
+let arrive : mut (vec world) -> ref (vec (u64, u16)) -> () / state, diverge :=
+  | w on_way -> match arrived_of w with
+    | i when i < vec.len on_way -> (
+      let (at, value) := on_way[i];
+      match at with
+        | early when early ≤ time_of w -> (
+          show w value (i + 1);
+          arrive w on_way
+        )
+        | _                            -> ()
+    )
+    | _                         -> ()
+
+let arrived_of : ref (vec world) -> u32 :=
+  | w when 0 < vec.len w -> w[0].arrived
+  | _                    -> 0
+
+let show : mut (vec world) -> u16 -> u32 -> () / state :=
+  | w value arrived when 0 < vec.len w -> (
+    w[0].value := value;
+    w[0].arrived := arrived;
+  )
+  | _ _ _ -> ()

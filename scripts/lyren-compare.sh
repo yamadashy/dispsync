@@ -72,10 +72,29 @@ compare_ddc() {
   return $different
 }
 
+# The same stories through SyncEngine.swift and policy.lyr. Without its margin, which Swift does
+# not have, policy.lyr has to send the same at the same time, but for what is known.
+compare_sync() {
+  swiftc -parse-as-library $core/*.swift lyren/tests/reference_sync.swift -o "$dir/reference_sync"
+  (cd lyren && "$lyr" build --dialect full tests/scenarios.lyr --out "$dir/scenarios") > /dev/null
+  "$dir/reference_sync" < lyren/tests/scenarios.txt > "$dir/sync.swift"
+  "$dir/scenarios" lyren/tests/scenarios.txt exact > "$dir/sync.exact"
+  "$dir/scenarios" lyren/tests/scenarios.txt > "$dir/sync.lyren"
+  diff "$dir/sync.swift" "$dir/sync.exact" | grep '^[<>]' > "$dir/sync.diff" || true
+  if ! diff lyren/tests/scenarios_known.txt "$dir/sync.diff"; then echo "FAIL these are not the known differences"; return 1; fi
+  # The margin may only change what happens on the way.
+  for who in exact lyren; do sed -n '/^=/p; s/.* ends at/ends at/p' "$dir/sync.$who" > "$dir/ends.$who"; done
+  if ! diff "$dir/ends.exact" "$dir/ends.lyren"; then echo "FAIL the margin changes how it ends"; return 1; fi
+  echo "ok: $(grep -c '^=' "$dir/sync.swift") stories, $(grep -c '^<' "$dir/sync.diff") lines differ in time or by 1 (known)." \
+    "$(grep -c ' sets ' "$dir/sync.exact") values sent without the margin, $(grep -c ' sets ' "$dir/sync.lyren") with it"
+}
+
 (compare_nits) > "$dir/nits.log" 2>&1 & nits=$!
 (compare_ddc) > "$dir/ddc.log" 2>&1 & ddc=$!
+(compare_sync) > "$dir/sync.log" 2>&1 & sync=$!
 failed=0
 wait $nits || failed=1
 wait $ddc || failed=1
-cat "$dir/nits.log" "$dir/ddc.log"
+wait $sync || failed=1
+cat "$dir/nits.log" "$dir/ddc.log" "$dir/sync.log"
 exit $failed
