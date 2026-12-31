@@ -44,6 +44,8 @@ jobs:
       - name: Build Lyren
         if: steps.lyren.outputs.cache-hit != 'true'
         run: |
+          # Its boot does not work with the Bash 3.2 of macOS.
+          brew install --quiet bash
           # Its commits have SHA-256 names, so Git has to be told before the first fetch.
           git init --quiet --object-format=sha256 ~/lyren
           cd ~/lyren
