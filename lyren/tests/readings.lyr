@@ -1,11 +1,12 @@
-// Tests how readings.lyr reads the output of other programs and the arguments.
+// Tests how readings.lyr and adjustments.lyr read the output of other programs and the arguments.
 let env.core.(
   bool.(false, true),
   result.(err, ok, result),
   text.(string),
 )
+let env.deps.app.adjustments.(line_in, row_in)
 let env.deps.app.percent.(headroom, level, line, reading, shown, value)
-let env.deps.app.readings.(headroom_in, level_of, line_in, row_in, same)
+let env.deps.app.readings.(headroom_in, level_of, same)
 let env.std.testing.(expect, it, suite)
 
 let level_said : result level string -> string :=

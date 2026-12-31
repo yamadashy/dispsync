@@ -8,8 +8,9 @@ let env.core.(
   task.(async),
   text.(str, string),
 )
+let env.package.adjustments.(line_in, row_in)
 let env.package.percent.(headroom, level, line, line_of, reading, shown, tenths, value)
-let env.package.readings.(headroom_in, level_of, line_in, row_in, same)
+let env.package.readings.(headroom_in, level_of, same)
 let env.std.(
   host.(argument, command, exit, failure, reason, success, tool, with_argument),
   process,

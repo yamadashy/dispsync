@@ -5,7 +5,7 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.deps.(app.percent.(tenths, value), app.readings.(row_in))
+let env.deps.(app.adjustments.(row_in), app.percent.(tenths, value))
 let env.table.(cell, rows, same)
 let env.std.(testing.(it, missed, suite), text)
 
