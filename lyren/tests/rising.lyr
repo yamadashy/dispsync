@@ -1,6 +1,6 @@
 // A test with random inputs, not a proof. never_falls.lyr proves the same about any two
 // answers; this also runs the way from a line and a reading to the two answers.
-let env.core.(num.(i64, u64))
+let env.core.(effect.(fail), failure.(oom), mem.(alloc), num.(i64, u64))
 let env.deps.app.percent.(bright, dark, headroom, level, line_of, value)
 let env.std.testing.(it, missed, suite)
 let env.std.testing.sample.(between, draw, each, up_to)
@@ -11,7 +11,7 @@ let main :=
       each 100000 rising
 
 // Two levels at one line and one headroom.
-let rising : () -> () / draw, missed :=
+let rising : () -> () / draw, missed, alloc, fail oom :=
   | () -> (
     let l := line_of (bright_in (between (-70000000) 100000000)) (dark_in (between (-200000000) 25000000));
     let h := headroom_of (8388608 + up_to 58720256);

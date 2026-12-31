@@ -88,11 +88,11 @@ let row : effect := (
 let time_now : () -> u64 / clock :=
   | () -> div (now ()) 1000000
 
-let say : ref (vec desk) -> ref string -> () / log, clock :=
+let say : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
   | d what when 0 < vec.len d -> stamped d[0].began what
   | _ _ -> ()
 
-let stamped : u64 -> ref string -> () / log, clock :=
+let stamped : u64 -> ref string -> () / log, clock, alloc, fail oom :=
   | began what -> match time_now () with
     | t when began ≤ t -> (
       let tenths := div (t - began) 100;
@@ -101,7 +101,7 @@ let stamped : u64 -> ref string -> () / log, clock :=
     | _                -> log what
 
 // With --verbose only.
-let detail : ref (vec desk) -> ref string -> () / log, clock :=
+let detail : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
   | d what when 0 < vec.len d -> (
     match d[0].verbose with
       | true  -> stamped d[0].began what
@@ -109,29 +109,29 @@ let detail : ref (vec desk) -> ref string -> () / log, clock :=
   )
   | _ _ -> ()
 
-let name_of : ref (vec desk) -> string :=
+let name_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].name}"
   | _                    -> ""
 
-let wanted_of : ref (vec desk) -> string :=
+let wanted_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].wanted}"
   | _                    -> ""
 
-let port_of : ref (vec desk) -> string :=
+let port_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].port}"
   | _                    -> ""
 
-let dir_of : ref (vec desk) -> string :=
+let dir_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].dir}"
   | _                    -> ""
 
 // The displays.
 
-let read_level : ref string -> result level string :=
+let read_level : ref string -> result level string / alloc, fail oom :=
   | said -> level_of (string.view said)
 
 // As in nits.lyr: C reads the headroom, since Lyren cannot take a float from C.
-let read_headroom : () -> result headroom string / async, process :=
+let read_headroom : () -> result headroom string / async, process, alloc, fail oom :=
   | () -> match bus.output_of "dispsync-headroom" (tool "dispsync-headroom") with
     | err what -> err what
     | ok ended -> match ended.status with
@@ -151,14 +151,15 @@ let look : mut (vec desk) -> policy.event / row :=
           policy.looked (aim_for d (level := l, headroom := h), there)
         )
 
-let no_light : mut (vec desk) -> string -> policy.event / log, clock, state :=
+let no_light :
+  mut (vec desk) -> string -> policy.event / log, clock, state, alloc, fail oom :=
   | d what -> (
     trouble d what;
     policy.looked (policy.dark, true)
   )
 
 // Whether the monitor is connected. It may have moved to another port.
-let find : mut (vec desk) -> ref string -> bool / log, clock, state :=
+let find : mut (vec desk) -> ref string -> bool / log, clock, state, alloc, fail oom :=
   | d said -> (
     let wanted := wanted_of d;
     match ddc.choose (string.view wanted) (string.view said) with
@@ -184,7 +185,7 @@ let set_found : mut desk -> string -> string -> () / state :=
   )
 
 // Says what keeps it from following, once.
-let trouble : mut (vec desk) -> string -> () / log, clock, state :=
+let trouble : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
   | d what -> match text.equal (string.view (trouble_of d)) (string.view what) with
     | true  -> ()
     | false -> (
@@ -192,7 +193,7 @@ let trouble : mut (vec desk) -> string -> () / log, clock, state :=
       set_trouble d what
     )
 
-let trouble_of : ref (vec desk) -> string :=
+let trouble_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].trouble}"
   | _                    -> ""
 
@@ -202,7 +203,8 @@ let set_trouble : mut (vec desk) -> string -> () / state :=
   )
   | _ _ -> ()
 
-let aim_for : mut (vec desk) -> reading -> policy.aim / log, clock, state :=
+let aim_for :
+  mut (vec desk) -> reading -> policy.aim / log, clock, state, alloc, fail oom :=
   | d r -> (
     let t := tenths r;
     show_white d "${div t 10}.${mod t 10}";
@@ -213,7 +215,7 @@ let aim_on : ref (vec desk) -> reading -> policy.aim :=
   | d r when 0 < vec.len d -> aim_of d[0].line r
   | _ _ -> policy.dark
 
-let show_white : mut (vec desk) -> string -> () / log, clock, state :=
+let show_white : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
   | d white -> match text.equal (string.view (white_of d)) (string.view white) with
     | true  -> ()
     | false -> (
@@ -221,7 +223,7 @@ let show_white : mut (vec desk) -> string -> () / log, clock, state :=
       set_white d white
     )
 
-let white_of : ref (vec desk) -> string :=
+let white_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].white}"
   | _                    -> ""
 
@@ -236,7 +238,7 @@ let set_white : mut (vec desk) -> string -> () / state :=
 // Takes in what happened, and says so if it changes how the monitor is doing.
 let stepped :
   mut (vec desk) -> mut (vec policy.facts) -> policy.event ->
-    policy.action / log, clock, state :=
+    policy.action / log, clock, state, alloc, fail oom :=
   | d s what -> (
     let before := policy.problem_of s;
     let next   := policy.next s (time_now ()) what;
@@ -316,7 +318,7 @@ let rested : mut (vec desk) -> u32 -> policy.event / row :=
       )
   )
 
-let must_stop : ref (vec desk) -> bool / async, process, fs.read :=
+let must_stop : ref (vec desk) -> bool / async, process, fs.read, alloc, fail oom :=
   | d when 0 < vec.len d -> (
     match fs.exists "${d[0].dir}/run" with
       | false -> true
@@ -325,7 +327,7 @@ let must_stop : ref (vec desk) -> bool / async, process, fs.read :=
   | _                    -> true
 
 // The signal 0 only asks whether there is such a process.
-let is_gone : ref string -> bool / async, process :=
+let is_gone : ref string -> bool / async, process, alloc, fail oom :=
   | pid -> match process.output (
     program "/bin/kill"
       |> with_argument "-0"
@@ -358,7 +360,7 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
     )
 
 // Not again by the next process.
-let tell_start : ref (vec desk) -> ref string -> () / log, clock :=
+let tell_start : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
   | d _ when is_saved d = true -> ()
   | d what -> say d what
 
@@ -366,7 +368,7 @@ let is_known : ref (vec desk) -> bool :=
   | d when 0 < vec.len d -> d[0].known
   | _                    -> false
 
-let know : mut (vec desk) -> () / state :=
+let know : mut (vec desk) -> () / state, alloc, fail oom :=
   | d when 0 < vec.len d -> know_name d[0] (name_of d)
   | _                    -> ()
 
@@ -382,13 +384,14 @@ let keep_answer : mut (vec desk) -> string -> () / state :=
   )
   | _ _ -> ()
 
-let reply_of : ref (vec desk) -> string :=
+let reply_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].reply}"
   | _                    -> ""
 
 // Before the first change, so that follow.sh can put the brightness back even if this
 // program crashes.
-let save : mut (vec desk) -> option u16 -> result () string / fs.write, state :=
+let save :
+  mut (vec desk) -> option u16 -> result () string / fs.write, state, alloc, fail oom :=
   | d _ when is_saved d = true -> ok ()
   | d (some first) -> (
     let dir  := dir_of d;
@@ -448,7 +451,7 @@ let put_back : mut (vec desk) -> u16 -> policy.event / row :=
       )
   )
 
-let set_to : str -> u16 -> result () string / async, process, alloc :=
+let set_to : str -> u16 -> result () string / async, process, alloc, fail oom :=
   | wanted value -> match bus.read wanted with
     | err what -> err what
     | ok a     -> match ddc.order_after (string.view a.said) value with
@@ -456,7 +459,7 @@ let set_to : str -> u16 -> result () string / async, process, alloc :=
       | some order -> bus.changed a.monitor.port a.found.current value order
 
 // There is nothing left to put back.
-let forget : ref (vec desk) -> () / fs.write :=
+let forget : ref (vec desk) -> () / fs.write, alloc, fail oom :=
   | d -> (
     let _ := fs.remove_file "${dir_of d}/old";
   )
@@ -474,7 +477,7 @@ let finished : ref (vec desk) -> policy.ending -> exit / row :=
     failure 1
   )
 
-let failed : string -> exit / io :=
+let failed : string -> exit / io, alloc, fail oom :=
   | what -> (
     warn "follow: ${what}";
     failure 1
@@ -482,7 +485,7 @@ let failed : string -> exit / io :=
 
 // The start.
 
-let refused : string -> exit / io :=
+let refused : string -> exit / io, alloc, fail oom :=
   | what -> (
     warn "follow: ${what}\nusage: follow [--dry-run] [--verbose] [BRIGHT DARK] [NAME]";
     failure 2
@@ -510,7 +513,8 @@ let options : string -> string -> u32 -> bool -> bool -> exit / row :=
 
 // dispsync-line reads the two numbers, since f64.parse alone would take a quarter of the
 // prover's steps, and there are not that many left here.
-let line_in : string -> string -> result line string / async, process :=
+let line_in :
+  string -> string -> result line string / async, process, alloc, fail oom :=
   | bright dark -> match bus.output_of "dispsync-line" (
     tool "dispsync-line"
       |> with_argument bright
@@ -554,7 +558,8 @@ let begin : string -> string -> bool -> bool -> line -> string -> exit / row :=
       | err what -> failed what
       | ok old   -> run dir parent true verbose l name old
 
-let alone : ref string -> result () string / async, process, fs.read, fs.write :=
+let alone :
+  ref string -> result () string / async, process, fs.read, fs.write, alloc, fail oom :=
   | dir -> match bus.output_of "pgrep" (
     tool "pgrep"
       |> with_argument "-x"
@@ -567,7 +572,7 @@ let alone : ref string -> result () string / async, process, fs.read, fs.write :
       | _ -> err "pgrep failed, so it is not known whether Dispsync runs"
 
 // If the app was started since, it takes over, and nothing is put back.
-let app_runs : ref string -> string / fs.read, fs.write :=
+let app_runs : ref string -> string / fs.read, fs.write, alloc, fail oom :=
   | dir -> match fs.exists "${dir}/old" with
     | false ->
       "Dispsync is running, and it would write to the monitor too. Quit it first, or use --dry-run"
@@ -577,7 +582,8 @@ let app_runs : ref string -> string / fs.read, fs.write :=
     )
 
 // What the process before this one left in DIR/old.
-let before : ref string -> result (option (u16, string)) string / fs.read :=
+let before :
+  ref string -> result (option (u16, string)) string / fs.read, alloc, fail oom :=
   | dir -> match fs.exists "${dir}/old" with
     | false -> ok none
     | true  -> match fs.read_to_string "${dir}/old" with
@@ -589,7 +595,7 @@ let before : ref string -> result (option (u16, string)) string / fs.read :=
           | _                   -> err "the brightness at the start cannot be read"
 
 // When the first process started.
-let began : ref string -> u64 -> u64 / fs.read, fs.write :=
+let began : ref string -> u64 -> u64 / fs.read, fs.write, alloc, fail oom :=
   | dir now -> match fs.read_to_string "${dir}/began" with
     | err _   -> (
       let _ := fs.write_text "${dir}/began" "${div now 1000}";

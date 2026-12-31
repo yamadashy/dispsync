@@ -1,6 +1,9 @@
 // Reads the tables in fixtures/ for the tests beside this file.
 let env.core.(
   bool.(false, true),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc),
   num.(u32),
   option.(none, some),
   result.(err, ok),
@@ -11,7 +14,8 @@ let env.std.(host.(tool, with_argument), process, text, testing.(expect, missed)
 
 // Calls check with every row, after the names of the columns. A table that is missing, has
 // other columns or no rows is a miss. The path counts from the folder lyren.
-let {pub} rows : str -> str -> (str -> () / e) -> () / async, process, missed, e :=
+let {pub} rows :
+  str -> str -> (str -> () / e) -> () / async, process, missed, e, alloc, fail oom :=
   | name columns check ->
     match process.output (tool "cat" |> with_argument "../fixtures/${name}") with
       | err _    -> expect "cat did not run" ""
@@ -25,7 +29,7 @@ let {pub} rows : str -> str -> (str -> () / e) -> () / async, process, missed, e
         )
 
 // expect, and a miss names the row.
-let {pub} same : str -> str -> str -> () / missed :=
+let {pub} same : str -> str -> str -> () / missed, alloc, fail oom :=
   | row found wanted -> expect "${found} in ${row}" "${wanted} in ${row}"
 
 let counted : (str -> () / e) -> u32 -> str -> u32 / e :=

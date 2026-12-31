@@ -1,7 +1,8 @@
 let env.core.(
   bool.(false, true),
-  effect.(diverge, log),
-  mem.(ref),
+  effect.(diverge, fail, log),
+  failure.(oom),
+  mem.(alloc, ref),
   num.(u32),
   result.(err, ok, result),
   option.(none, some),
@@ -19,7 +20,7 @@ let env.std.(
 )
 
 // The answer of a program that only reads.
-let output_of : ref string -> command -> result string string / async, process :=
+let output_of : ref string -> command -> result string string / async, process, alloc, fail oom :=
   | name asked -> match process.output asked with
     | err cause -> err "${name} did not run: ${reason cause}"
     | ok ended  -> match ended.status with
@@ -28,13 +29,13 @@ let output_of : ref string -> command -> result string string / async, process :
 
 // Lyren cannot call the function that knows the headroom, since it gives a float and is in a
 // framework. headroom.c calls it and prints a whole number.
-let read_headroom : () -> result headroom string / async, process :=
+let read_headroom : () -> result headroom string / async, process, alloc, fail oom :=
   | () -> match output_of "dispsync-headroom" (tool "dispsync-headroom") with
     | err what -> err what
     | ok said  -> headroom_in (string.view said)
 
 // One line has 218,000 characters, so longer ones than needed are cut off, as in bus.lyr.
-let read_level : () -> result level string / async, process :=
+let read_level : () -> result level string / async, process, alloc, fail oom :=
   | () -> match output_of "ioreg" (
     tool "ioreg"
       |> with_argument "-w"
@@ -45,7 +46,7 @@ let read_level : () -> result level string / async, process :=
     | err what -> err what
     | ok said  -> level_of (string.view said)
 
-let read : () -> result reading string / async, process :=
+let read : () -> result reading string / async, process, alloc, fail oom :=
   | () -> match read_level () with
     | err what -> err what
     | ok l     -> match read_headroom () with
@@ -57,7 +58,7 @@ let read : () -> result reading string / async, process :=
 // nits.sh starts it again. The new one says the present reading once more.
 let enough : u32 := 40000
 
-let watch : line -> result reading string -> u32 -> () / async, process, log :=
+let watch : line -> result reading string -> u32 -> () / async, process, log, alloc, fail oom :=
   | _ _ 0 -> ()
   | l last left -> (
     process.sleep (time.duration (nanoseconds := 500000000,));
@@ -70,18 +71,18 @@ let watch : line -> result reading string -> u32 -> () / async, process, log :=
       )
   )
 
-let tell : line -> ref (result reading string) -> () / log :=
+let tell : line -> ref (result reading string) -> () / log, alloc, fail oom :=
   | l (ok r)     -> log (shown l r)
   | _ (err what) -> log "cannot read the brightness: ${what}"
 
 // For the tests: each line of the text has a level, a headroom, BRIGHT and DARK. Answers
 // with the percentage and the tenths of a nit, from the same functions as above.
-let answer_row : () -> str -> () / log :=
+let answer_row : () -> str -> () / log, alloc, fail oom :=
   | _ row -> match row_in row with
     | ok (l, r)  -> log "${value l r} ${tenths r}"
     | err what   -> log what
 
-let once : line -> exit / async, process, log :=
+let once : line -> exit / async, process, log, alloc, fail oom :=
   | l -> (
     let r := read ();
     tell l r;
@@ -90,7 +91,7 @@ let once : line -> exit / async, process, log :=
       | err _ -> failure 1
   )
 
-let follow : line -> exit / async, process, log :=
+let follow : line -> exit / async, process, log, alloc, fail oom :=
   | l -> (
     let first := read ();
     tell l first;
@@ -98,13 +99,13 @@ let follow : line -> exit / async, process, log :=
     failure 3
   )
 
-let refused : string -> exit / log :=
+let refused : string -> exit / log, alloc, fail oom :=
   | what -> (
     log "${what}\nusage: nits [once] [BRIGHT DARK]";
     failure 2
   )
 
-let with_line : u32 -> (line -> exit / e) -> exit / io, log, e :=
+let with_line : u32 -> (line -> exit / e) -> exit / io, log, e, alloc, fail oom :=
   | at go -> match (argument at, argument (at + 1), argument (at + 2)) with
     | (none, _, _) -> go (line_of 0 0)
     | (some bright, some dark, none) -> (
@@ -114,7 +115,7 @@ let with_line : u32 -> (line -> exit / e) -> exit / io, log, e :=
     )
     | _ -> refused "BRIGHT and DARK go together"
 
-let main : () -> exit / async, process, io, log, diverge :=
+let main : () -> exit / async, process, io, log, diverge, alloc, fail oom :=
   | () -> match argument 0 with
     | none      -> with_line 0 follow
     | some word -> match string.view word with

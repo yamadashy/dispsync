@@ -1,6 +1,8 @@
 let env.core.(
   bool.(bool, false),
-  mem.(ref),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
   num.(u64),
   option.(none, some),
   result.(err, ok, result),
@@ -13,7 +15,7 @@ let one : u64 := 8388608
 
 // The level of the built-in display. Its entry ends where the next one starts, so the
 // level of another display is never taken for it.
-let {pub} level_of : str -> result level string :=
+let {pub} level_of : str -> result level string / alloc, fail oom :=
   | report -> match text.cut "\"IONameMatched\" = \"disp0," report with
     | none -> err "no built-in display in the ioreg output"
     | some (_, found) -> match text.cut "+-o " found with
@@ -21,7 +23,7 @@ let {pub} level_of : str -> result level string :=
       | none            -> level_in found
 
 // The guards repeat the limit of parse, since the prover does not know what parse gives.
-let level_in : str -> result level string :=
+let level_in : str -> result level string / alloc, fail oom :=
   | entry -> match text.cut "\"IOMFBBrightnessLevel\" = " entry with
     | none -> err "no brightness level for the built-in display"
     | some (_, tail) -> match text.cut "\n" tail with
@@ -33,7 +35,7 @@ let level_in : str -> result level string :=
         | err what -> err "the brightness level ${parse.message what}"
 
 // What headroom.c prints. Below 1 counts as 1, as in Swift.
-let {pub} headroom_in : str -> result headroom string :=
+let {pub} headroom_in : str -> result headroom string / alloc, fail oom :=
   | said -> match parse.natural 2147483648 (text.trim said) with
     | ok n when n < one         -> ok one
     | ok n when n ≤ 2147483648 -> ok n

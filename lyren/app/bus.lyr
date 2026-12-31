@@ -1,6 +1,8 @@
 // Talks to an external monitor over DDC/CI. ddc.lyr has the bytes and the rules, and
 // dispsync-ddc (ddc.c) carries the bytes and refuses all other requests.
 let env.core.(
+  effect.(fail),
+  failure.(oom),
   mem.(alloc, ref),
   num.(u16, u32),
   option.(none, option, some),
@@ -15,7 +17,8 @@ let env.std.(
   process, text, time,
 )
 
-let {pub} output_of : string -> command -> result finished string / async, process :=
+let {pub} output_of :
+  string -> command -> result finished string / async, process, alloc, fail oom :=
   | name asked -> match process.output asked with
     | err cause -> err "${name} did not run: ${reason cause}"
     | ok ended  -> ok ended
@@ -23,7 +26,7 @@ let {pub} output_of : string -> command -> result finished string / async, proce
 // ioreg only reads the I/O Registry, and nothing is sent to a monitor. One line there has
 // 218,000 characters, and the names of the monitors are near the start of theirs. So longer
 // ones are cut off, which leaves a sixth to search through.
-let {pub} displays : () -> result string string / async, process :=
+let {pub} displays : () -> result string string / async, process, alloc, fail oom :=
   | () -> match output_of "ioreg" (
     tool "ioreg"
       |> with_argument "-w"
@@ -36,7 +39,7 @@ let {pub} displays : () -> result string string / async, process :=
       | 0      -> ok ended.text
       | status -> err "ioreg ended with status ${status}"
 
-let find : str -> result ddc.monitor string / async, process :=
+let find : str -> result ddc.monitor string / async, process, alloc, fail oom :=
   | wanted -> match displays () with
     | err what -> err what
     | ok said  -> ddc.choose wanted (string.view said)
@@ -44,7 +47,7 @@ let find : str -> result ddc.monitor string / async, process :=
 // Asks the monitor on a port once, and gives what the helper said with its meaning. The
 // request is built here, so no caller can pass another.
 let exchange :
-  ref string -> result (string, ddc.reply) string / async, process, alloc :=
+  ref string -> result (string, ddc.reply) string / async, process, alloc, fail oom :=
   | port -> (
     let request := ddc.read_request ();
     match output_of "dispsync-ddc" (
@@ -64,7 +67,8 @@ let pause : () -> () / async, process :=
 // The count falls with every try, so this comes to an end. The type would say diverge if
 // that were not clear.
 let {pub} ask :
-  ref string -> u32 -> result (string, ddc.range) string / async, process, alloc :=
+  ref string -> u32 ->
+    result (string, ddc.range) string / async, process, alloc, fail oom :=
   | _ 0 -> err "no try is left"
   | port left -> match exchange port with
     | err what -> err what
@@ -83,7 +87,7 @@ let {pub} answer := (
   found   : ddc.range,
 )
 
-let {pub} read : str -> result answer string / async, process, alloc :=
+let {pub} read : str -> result answer string / async, process, alloc, fail oom :=
   | wanted -> match find wanted with
     | err what -> err what
     | ok m     -> match ask m.port ddc.tries with
@@ -91,7 +95,8 @@ let {pub} read : str -> result answer string / async, process, alloc :=
       | ok (said, found) -> ok (monitor := m, said := said, found := found)
 
 // CHANGES the brightness of the monitor on a port.
-let {pub} send : ref string -> ddc.order -> result () string / async, process :=
+let {pub} send :
+  ref string -> ddc.order -> result () string / async, process, alloc, fail oom :=
   | port order -> match output_of "dispsync-ddc" (
     tool "dispsync-ddc"
       |> with_argument port
@@ -104,7 +109,7 @@ let {pub} send : ref string -> ddc.order -> result () string / async, process :=
 // Reads until the wanted value shows up. Otherwise the last value that came counts.
 let read_back :
   ref string -> u16 -> u32 -> option u16 ->
-    result (option u16) string / async, process, alloc :=
+    result (option u16) string / async, process, alloc, fail oom :=
   | _ _ 0 last -> ok last
   | port wanted left last -> (
     pause ();
@@ -117,7 +122,8 @@ let read_back :
 
 // Sends the order to the monitor on a port, and checks that it went from old to n.
 let {pub} changed :
-  ref string -> u16 -> u16 -> ddc.order -> result () string / async, process, alloc :=
+  ref string -> u16 -> u16 -> ddc.order ->
+    result () string / async, process, alloc, fail oom :=
   | port old n order -> (
     match send port order with
       | err what -> err "${n} was not sent, or only in part: ${what}. It was at ${old}"

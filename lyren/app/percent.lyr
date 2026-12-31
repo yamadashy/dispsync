@@ -2,7 +2,9 @@ let env.package.answer.(answer)
 let env.core.(
   arith.(div, mod),
   bool.(true),
-  mem.(ref),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
   num.(i64, u64),
   proof.(refine),
   text.(string),
@@ -105,7 +107,7 @@ let {pub} value : line -> reading -> u64 :=
     p
   )
 
-let {pub} shown : line -> reading -> string :=
+let {pub} shown : line -> reading -> string / alloc, fail oom :=
   | l r -> (
     let t := tenths r;
     "built-in ${div t 10}.${mod t 10} nits, monitor ${value l r} %"

@@ -23,7 +23,9 @@ let told : bool -> option u16 -> str -> string / alloc, fail oom, state :=
     said
   )
 
-let one : mut (vec policy.facts) -> (u64, string) -> str -> (u64, string) / state :=
+let one :
+  mut (vec policy.facts) -> (u64, string) -> str ->
+    (u64, string) / state, alloc, fail oom :=
   | s (now, said) word -> match text.cut ":" word with
     | none -> (now, "${said} ?")
     | some (ms, event) -> (
@@ -32,7 +34,7 @@ let one : mut (vec policy.facts) -> (u64, string) -> str -> (u64, string) / stat
       (now, joined (string.view said) (action_said action))
     )
 
-let joined : str -> string -> string :=
+let joined : str -> string -> string / alloc, fail oom :=
   | "" b -> b
   | a b  -> "${a} ${b}"
 
@@ -63,7 +65,7 @@ let event_of : str -> policy.event :=
     | some ("sent",  v) -> policy.sent (value v)
     | _                 -> policy.not_put_back
 
-let action_said : policy.action -> string :=
+let action_said : policy.action -> string / alloc, fail oom :=
   | policy.rest ms -> "${ms}"
   | policy.ask     -> "ask"
   | policy.send (from, to, max, _)       -> "${from}>${to}/${max}"
@@ -90,7 +92,8 @@ let told_long : str -> str -> u32 -> str -> string / alloc, fail oom, state :=
     said
   )
 
-let repeat : mut (vec policy.facts) -> u64 -> str -> u32 -> u64 / state :=
+let repeat :
+  mut (vec policy.facts) -> u64 -> str -> u32 -> u64 / state, alloc, fail oom :=
   | _ now _ 0     -> now
   | s now story n -> (
     let (now, _) := text.split ", " (one s) (now, "") story;
@@ -316,7 +319,7 @@ let ending : () -> () / ended, log, alloc, fail oom, state :=
       expect (told true (some 93) "0:at 50, 0:heard 50, 0:stop") "ask 100 restore:93"
   )
 
-let edges : () -> () / ended, log :=
+let edges : () -> () / ended, log, alloc, fail oom :=
   | () ->
     with it "keeps a value that a slightly darker or brighter display would ask for"
       expect

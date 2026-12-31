@@ -113,12 +113,13 @@ let begin_world : bool -> mut (vec world) -> () / alloc, fail oom, state :=
   )
 
 let happens :
-  ref (vec policy.facts) -> mut (vec world) -> str -> str -> () / log, state :=
+  ref (vec policy.facts) -> mut (vec world) -> str -> str ->
+    () / log, state, alloc, fail oom :=
   | s w "end" _ when 0 < vec.len w    -> tell_end w[0] (ended s)
   | _ w what value when 0 < vec.len w -> change w[0] what value
   | _ _ _ _ -> ()
 
-let tell_end : ref world -> str -> () / log :=
+let tell_end : ref world -> str -> () / log, alloc, fail oom :=
   | w _ when w.over = true -> log "${w.time - 1000000} ends at ${w.value}, gave way"
   | w how -> log "${w.time - 1000000} ends at ${w.value}${how}"
 
@@ -141,7 +142,7 @@ let small : u64 -> u16 :=
   | n when n < 65536 -> u16 n
   | _                -> 65535
 
-let change : mut world -> str -> str -> () / log, state :=
+let change : mut world -> str -> str -> () / log, state, alloc, fail oom :=
   | w what value -> match what with
     | "nits"    -> (
       w.nits := number value;

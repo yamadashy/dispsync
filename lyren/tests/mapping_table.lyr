@@ -1,6 +1,9 @@
 // The rows of fixtures/mapping.tsv. FixtureTests.swift reads the same table.
 let env.core.(
   arith.(div, mod),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc),
   option.(none, some),
   result.(err, ok),
   text.(str, string),
@@ -16,7 +19,7 @@ let main :=
         "mapping.tsv" "level\theadroom\tbright\tdark\tpercent\tnits\tdiffers\tnote"
         checked
 
-let checked : str -> () / missed :=
+let checked : str -> () / missed, alloc, fail oom :=
   | row -> (
     let inputs := "${cell 0 row} ${cell 1 row} ${cell 2 row} ${cell 3 row}";
     match row_in (string.view inputs) with

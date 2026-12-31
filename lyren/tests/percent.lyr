@@ -1,22 +1,25 @@
 // Tests what percent.lyr calculates. That the value is from 0 to 100 and never falls is
 // proved when it is built, so this is about which value it is.
 let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc),
   text.(string),
 )
 let env.deps.app.percent.(headroom, level, line, line_of, percent, reading, shown, value, white)
 let env.std.testing.(expect, it, suite)
 
 // The percentage for a level at a headroom of 1.
-let at : line -> level -> string :=
+let at : line -> level -> string / alloc, fail oom :=
   | l n -> "${value l (level := n, headroom := 8388608)}"
 
-let hdr : line -> level -> headroom -> string :=
+let hdr : line -> level -> headroom -> string / alloc, fail oom :=
   | l n h -> "${value l (level := n, headroom := h)}"
 
-let tells : level -> headroom -> string :=
+let tells : level -> headroom -> string / alloc, fail oom :=
   | n h -> shown (line_of 0 0) (level := n, headroom := h)
 
-let white_of : reading -> string :=
+let white_of : reading -> string / alloc, fail oom :=
   | r -> "${white r}"
 
 let main :=
@@ -70,7 +73,7 @@ let main :=
       expect (white_of (level := 4294967295, headroom := 8388608)) "4294967295"
   )
 
-let parts : line -> reading -> string :=
+let parts : line -> reading -> string / alloc, fail oom :=
   | l r -> (
     let (n, gain, base, whole, p) := percent l r;
     "${n} ${gain} ${base} ${whole} ${p}"

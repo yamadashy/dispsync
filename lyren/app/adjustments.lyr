@@ -1,6 +1,9 @@
 // This is not in readings.lyr since f64.parse takes a quarter of the prover's steps, which
 // follow.lyr cannot spare.
 let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc),
   num.(f64, i64, u64),
   option.(none, some),
   result.(err, ok, result),
@@ -11,7 +14,7 @@ let env.std.(math, num.f64, parse, text,)
 
 // The two adjustments of the monitor in the app, in percent as "28.88", to the nearest
 // millionth. Values beyond the limits of the app count as the limits, as in Swift.
-let {pub} line_in : str -> str -> result line string :=
+let {pub} line_in : str -> str -> result line string / alloc, fail oom :=
   | b d -> match (millionths b, millionths d) with
     | (ok b, ok d)  -> ok (line_of (bright_of b) (dark_of d))
     | (err what, _) -> err "BRIGHT ${what}"
@@ -27,7 +30,7 @@ let dark_of : i64 -> dark :=
   | n when 25000000 < n   -> 25000000
   | n -> n
 
-let millionths : str -> result i64 string :=
+let millionths : str -> result i64 string / alloc, fail oom :=
   | said -> match f64.parse said with
     | err what -> err (parse.message what)
     | ok x     -> match f64.to_i64 (math.round (x * 1000000)) with
@@ -35,7 +38,7 @@ let millionths : str -> result i64 string :=
       | some n -> ok n
 
 // A line of the table for lyren-compare.sh: a level, a headroom, BRIGHT and DARK.
-let {pub} row_in : str -> result (line, reading) string :=
+let {pub} row_in : str -> result (line, reading) string / alloc, fail oom :=
   | row -> match text.cut " " row with
     | none -> err "bad row"
     | some (first, rest) -> match text.cut " " rest with

@@ -6,7 +6,8 @@
 let env.core.(
   array.(array, slice, vec),
   bool.(bool, false, true),
-  effect.(attempt),
+  effect.(attempt, fail),
+  failure.(oom),
   mem.(alloc, mut, ref),
   num.(u16, u32, u8),
   option.(none, option, some),
@@ -49,17 +50,17 @@ let set_order :=
 
 // The order for a wanted value, or none if the monitor does not go that far. It asks for the
 // reply of the monitor and not for a number, so no other module can make a maximum up.
-let {pub} order_after : str -> u16 -> option order / alloc :=
+let {pub} order_after : str -> u16 -> option order / alloc, fail oom :=
   | said wanted -> match parse_hex (text.trim said) with
     | value found -> order_up_to found.max wanted
     | _           -> none
 
-let order_up_to : u16 -> u16 -> option order :=
+let order_up_to : u16 -> u16 -> option order / alloc, fail oom :=
   | max wanted when wanted ≤ max -> some (set_order max wanted)
   | _ _ -> none
 
 // A value as somebody typed it.
-let {pub} value_of : str -> result u16 string :=
+let {pub} value_of : str -> result u16 string / alloc, fail oom :=
   | said -> match parse.natural 4294967295 said with
     | ok n when n < 65536 -> ok (u16 n)
     | ok _                -> err "is too large"
@@ -131,18 +132,18 @@ let parse_range : u16 -> u16 -> reply :=
 
 // What the helper said: its status, and the reply in hexadecimal digits. An error is one
 // that another try cannot mend.
-let {pub} heard : u8 -> str -> result reply string / alloc :=
+let {pub} heard : u8 -> str -> result reply string / alloc, fail oom :=
   | 0 said   -> ok (parse_hex (text.trim said))
   | 1 _      -> ok (unusable no_transfer)
   | status _ -> err (stopped status)
 
 // The same after a request that sets the brightness, which has no reply.
-let {pub} sent : u8 -> result () string :=
+let {pub} sent : u8 -> result () string / alloc, fail oom :=
   | 0      -> ok ()
   | 1      -> err (told    no_transfer)
   | status -> err (stopped status)
 
-let stopped : u8 -> string :=
+let stopped : u8 -> string / alloc, fail oom :=
   | 2      -> "the helper refused the request"
   | 3      -> "there is no DDC connection to it"
   | 127    -> "dispsync-ddc is not on PATH"
@@ -166,7 +167,7 @@ let {pub} next := (
 )
 
 // What to do after a reply when so many tries are left.
-let {pub} after : u32 -> reply -> next :=
+let {pub} after : u32 -> reply -> next / alloc, fail oom :=
   | _ (value found)  -> done (ok  found)
   | _ unsupported    -> done (err "it does not support brightness over DDC")
   | 0 (unusable why) ->
@@ -186,7 +187,7 @@ let {pub} seen : option u16 -> reply -> option u16 :=
   | last _          -> last
 
 // What the last value that was read back says about a request to go from old to wanted.
-let {pub} verdict : u16 -> u16 -> option u16 -> result () string :=
+let {pub} verdict : u16 -> u16 -> option u16 -> result () string / alloc, fail oom :=
   | _ wanted (some now) when now = wanted -> ok ()
   | old wanted (some now) when now = old  ->
     err "${wanted} was sent, but it still reports ${old}"
@@ -197,7 +198,7 @@ let {pub} verdict : u16 -> u16 -> option u16 -> result () string :=
     err
       "${wanted} was sent, but it gave no usable answer afterwards, so its brightness is not known. It was at ${old}"
 
-let {pub} told : fault -> string :=
+let {pub} told : fault -> string / alloc, fail oom :=
   | no_transfer -> "the I2C transfer failed"
   | no_hex      -> "the helper gave no bytes"
   | too_short n -> "only ${n} bytes"
@@ -229,7 +230,7 @@ let search := (
 // The monitor in the output of ioreg whose name has the wanted part, in capitals or not. It
 // has to be the only one. The entry of a display ends where the next one starts, and that
 // of a port without a monitor has no name.
-let {pub} choose : str -> str -> result monitor string :=
+let {pub} choose : str -> str -> result monitor string / alloc, fail oom :=
   | wanted report -> (
     let all := text.split "+-o " (with_entry wanted) (
       names := "",
@@ -245,12 +246,12 @@ let {pub} choose : str -> str -> result monitor string :=
         err "no external monitor matches \"${wanted}\". Found: ${all.names}"
   )
 
-let with_entry : str -> search -> str -> search :=
+let with_entry : str -> search -> str -> search / alloc, fail oom :=
   | wanted all entry -> match between "\"IONameMatched\" = \"" "," entry with
     | some port when text.starts "dispext" port -> with_monitor wanted all port entry
     | _                                         -> all
 
-let with_monitor : str -> search -> str -> str -> search :=
+let with_monitor : str -> search -> str -> str -> search / alloc, fail oom :=
   | wanted all port entry -> match between "\"ProductName\"=\"" "\"" entry with
     | some name -> (
       names := joined (string.view all.names) name,
@@ -260,7 +261,7 @@ let with_monitor : str -> search -> str -> str -> search :=
     )
     | none -> all
 
-let has_part : str -> str -> bool :=
+let has_part : str -> str -> bool / alloc, fail oom :=
   | part name -> (
     let small_part := ascii.lower part;
     let small_name := ascii.lower name;
@@ -271,7 +272,7 @@ let more : monitor -> found -> found :=
   | m nobody -> one m
   | _ _      -> several
 
-let joined : str -> str -> string :=
+let joined : str -> str -> string / alloc, fail oom :=
   | "" name  -> "${name}"
   | all name -> "${all}, ${name}"
 

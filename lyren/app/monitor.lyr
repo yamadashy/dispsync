@@ -8,7 +8,8 @@
 //   monitor requests ROWS          for the tests: REPLY VALUE in each line
 //   monitor replies ROWS           for the tests: a reply in hexadecimal digits in each line
 let env.core.(
-  effect.(log),
+  effect.(fail, log),
+  failure.(oom),
   mem.(alloc, ref),
   num.(u16, u32),
   option.(none, option, some),
@@ -20,20 +21,20 @@ let env.package.bus
 let env.package.ddc
 let env.std.(encoding.hex, host.(argument, exit, failure, success, warn), text)
 
-let failed : string -> exit / io :=
+let failed : string -> exit / io, alloc, fail oom :=
   | what -> (
     warn "monitor: ${what}";
     failure 1
   )
 
-let refused : string -> exit / io :=
+let refused : string -> exit / io, alloc, fail oom :=
   | what -> (
     warn
       "monitor: ${what}\nusage: monitor [NAME]\n       monitor set VALUE [NAME]\n       monitor would-set VALUE [NAME]";
     failure 2
   )
 
-let show : str -> exit / async, process, alloc, io, log :=
+let show : str -> exit / async, process, alloc, io, log, fail oom :=
   | wanted -> match bus.read wanted with
     | err what -> failed what
     | ok a     -> (
@@ -49,7 +50,7 @@ let plan := (
 
 // Reads the monitor, and makes the order for a value up to the maximum that it just gave.
 // Otherwise it says why not, and gives the exit status.
-let planned : str -> str -> result plan exit / async, process, alloc, io :=
+let planned : str -> str -> result plan exit / async, process, alloc, io, fail oom :=
   | said wanted -> match ddc.value_of said with
     | err what -> err (refused "VALUE ${what}")
     | ok n     -> match bus.read wanted with
@@ -62,7 +63,7 @@ let planned : str -> str -> result plan exit / async, process, alloc, io :=
               "${a.monitor.name} goes up to ${a.found.max}, so ${n} is not possible"
           )
 
-let would_set : str -> str -> exit / async, process, alloc, io, log :=
+let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
   | said wanted -> match planned said wanted with
     | err status -> status
     | ok p -> (
@@ -74,7 +75,7 @@ let would_set : str -> str -> exit / async, process, alloc, io, log :=
 
 // Sends also if the monitor is at that value already. It may still be on its way to another
 // one, and then a value that is put back has to win.
-let set : str -> str -> exit / async, process, alloc, io, log :=
+let set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
   | said wanted -> match planned said wanted with
     | err status -> status
     | ok p ->
@@ -86,7 +87,7 @@ let set : str -> str -> exit / async, process, alloc, io, log :=
           success
         )
 
-let request_row : () -> str -> () / alloc, log :=
+let request_row : () -> str -> () / alloc, log, fail oom :=
   | _ row -> match text.cut " " row with
     | none -> log "bad row"
     | some (reply, value) -> match ddc.value_of value with
@@ -95,7 +96,7 @@ let request_row : () -> str -> () / alloc, log :=
         | some order -> log "${order.data} ${order.most}"
         | none       -> log "none"
 
-let reply_row : () -> str -> () / alloc, log :=
+let reply_row : () -> str -> () / alloc, log, fail oom :=
   | _ row -> match ddc.heard 0 row with
     | ok (ddc.value found)  -> log "${found.current} ${found.max}"
     | ok ddc.unsupported    -> log "unsupported"
@@ -103,7 +104,8 @@ let reply_row : () -> str -> () / alloc, log :=
     | err what              -> log what
 
 let chosen :
-  str -> option string -> option string -> exit / async, process, alloc, io, log :=
+  str -> option string -> option string ->
+    exit / async, process, alloc, io, log, fail oom :=
   | first second third -> match (first, second, third) with
     | ("set", some value, none)       -> set (string.view value) ""
     | ("set", some value, some name)  -> set (string.view value) (string.view name)
@@ -125,7 +127,7 @@ let chosen :
     | (name,        none, _) -> show name
     | _                      -> refused "too many arguments"
 
-let main : () -> exit / async, process, alloc, io, log :=
+let main : () -> exit / async, process, alloc, io, log, fail oom :=
   | () -> match (argument 0, argument 1, argument 2, argument 3) with
     | (none, _, _, _) -> show ""
     | (some first, second, third, none) -> chosen (string.view first) second third

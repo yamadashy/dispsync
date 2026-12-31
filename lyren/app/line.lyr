@@ -1,9 +1,11 @@
 // Turns BRIGHT and DARK into the two whole numbers of a line, for follow.lyr.
 let env.core.(
+  failure.(oom),
+  mem.(alloc),
   option.(none, some),
   result.(err, ok),
   text.(string),
-  effect.(log),
+  effect.(fail, log),
 )
 
 let env.package.adjustments.(line_in)
@@ -15,7 +17,7 @@ let refused : string -> exit / log :=
     failure 2
   )
 
-let main : () -> exit / io, log :=
+let main : () -> exit / io, log, alloc, fail oom :=
   | () -> match (argument 0, argument 1) with
     | (some bright, some dark) -> (
       match line_in (string.view bright) (string.view dark) with
