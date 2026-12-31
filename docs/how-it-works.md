@@ -32,6 +32,16 @@ The built-in display's slider sets the same 0 to 1 value as the system's, throug
 
 Each monitor has a slider only while sync is off, because sync would undo what it does. It writes the monitor's DDC/CI brightness, keeping only the newest value while the last write is recent. What it writes is not taken for another app's change when sync is turned on.
 
+## Automatic brightness
+
+With **Follow Automatic Brightness** on, the default, the monitors follow every change of the built-in display, also those by the light sensor. With it off, they follow only yours: the brightness keys, Control Center, System Settings and the panel's slider.
+
+macOS tells the two apart itself. CoreBrightness, the private framework behind automatic brightness, sends `DisplayServicesUserBrightness` as soon as you change the brightness, and `DisplayServicesUserBrightnessCommit` about a second after the last change. It sends neither for the sensor. The app listens for them only while the setting is off, and this needs no permission. Between the two the monitors follow, and then they hold that brightness. If the second does not come, they hold after 2 seconds.
+
+**After wake** or opening the lid with the setting off, the monitors match the built-in display once and then hold again. The app waits until the brightness has stood still for 2.5 seconds, because macOS and the sensor may still be moving it, but for 12 seconds at most. A key pressed meanwhile counts too. They also match once when you turn sync on or start the app.
+
+If this macOS does not have these notifications, the setting cannot be turned off. If two changes in a row come without any notification, the monitors follow everything until the app is opened again.
+
 ## Color
 
 The two sliders under **Color** change the monitor's white through its gamma table in macOS, not over DDC/CI. The monitor's own settings stay as they are. The adjustment belongs to the monitor: it is the same for both ways of matching, and applies whenever the app runs, with sync on or off. A monitor without DDC/CI is not in the settings, so it cannot be adjusted.
@@ -118,7 +128,7 @@ If something else changes a monitor twice within 10 minutes, the app stops synci
 
 ## Private APIs
 
-Dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay) and undocumented registry keys. A macOS update can break it.
+Dispsync uses private Apple APIs (IOAVService, DisplayServices, CoreDisplay, CoreBrightness) and undocumented registry keys. A macOS update can break it.
 
 ## Testing flags
 
