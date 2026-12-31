@@ -1,5 +1,5 @@
-The DDC/CI code in Sources/NitsCore/DDCPacket.swift and
-Sources/DisplayAccess/ExternalDisplay.swift is based on m1ddc
+The DDC/CI code in swift/Sources/NitsCore/DDCPacket.swift and
+swift/Sources/DisplayAccess/ExternalDisplay.swift is based on m1ddc
 (https://github.com/waydabber/m1ddc), used under this licence:
 
 MIT License

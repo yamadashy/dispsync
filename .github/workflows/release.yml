@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version
-      - run: swift test
+      - run: swift test --package-path swift
       - run: ./scripts/build-app.sh
       - name: Zip the app
         run: |

@@ -3,8 +3,8 @@
 The `dispsync` command does single steps of what the menu bar app does.
 
 ```sh
-swift build -c release
-.build/release/dispsync status
+swift build --package-path swift -c release
+swift/.build/release/dispsync status
 ```
 
 | Command | What it does | Changes the monitor |

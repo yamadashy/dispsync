@@ -1,9 +1,9 @@
 #!/usr/bin/env swift
-// Rebuilds Resources/icon/AppIcon.icns from the SVGs next to it. Run: swift scripts/make-icon.swift
+// Rebuilds swift/Resources/icon/AppIcon.icns from the SVGs next to it. Run: swift scripts/make-icon.swift
 import AppKit
 
 let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .appending(path: "Resources/icon")
+    .appending(path: "swift/Resources/icon")
 let iconset = FileManager.default.temporaryDirectory.appending(path: "dispsync-\(UUID().uuidString).iconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: iconset) }

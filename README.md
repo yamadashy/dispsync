@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="Resources/icon/AppIcon.svg" alt="Dispsync" width="160" />
+  <img src="swift/Resources/icon/AppIcon.svg" alt="Dispsync" width="160" />
   <h1>Dispsync</h1>
   <p>
     <b>Keep your external monitors as bright as your MacBook</b>

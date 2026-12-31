@@ -10,16 +10,16 @@ if [ "$valid" = no ] || ! printf '%s\n' "$version" | grep -Eqx '(0|[1-9][0-9]*)(
     exit 1
 fi
 cd "$(dirname "$0")/.."
-swift build -c release --product DispsyncApp
+swift build --package-path swift -c release --product DispsyncApp
 # A copy may be running from dist/Dispsync.app, so build beside it and swap by renaming.
 app="dist/staging/Dispsync.app"
 rm -rf dist/staging
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/DispsyncApp" "$app/Contents/MacOS/dispsync"
+cp "$(swift build --package-path swift -c release --show-bin-path)/DispsyncApp" "$app/Contents/MacOS/dispsync"
 cp LICENSE THIRD_PARTY_LICENSES "$app/Contents/Resources/"
-cp Resources/icon/AppIcon.icns Resources/icon/MenuBarIcon.svg "$app/Contents/Resources/"
+cp swift/Resources/icon/AppIcon.icns swift/Resources/icon/MenuBarIcon.svg "$app/Contents/Resources/"
 # Plain files in the main bundle, where the app looks. SwiftPM's resource bundles do not fit a .app.
-cp -R Resources/*.lproj "$app/Contents/Resources/"
+cp -R swift/Resources/*.lproj "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
