@@ -48,7 +48,7 @@ cat > "$dir/ioreg" <<STUB
 cd "\$(dirname "\$0")"
 i=\$(( \$(cat count 2> /dev/null || echo 0) + 1 ))
 [ \$i -gt $n ] && i=$n
-echo \$i > count
+echo \$i > count.new; mv count.new count
 echo \$PPID >> programs
 cat "\$i"
 exit \$(cat "\$i.status")
@@ -101,19 +101,23 @@ sed -i '' 's/^let enough : u32 := 40000$/let enough : u32 := 7/; s/nanoseconds :
 cp "$dir"/{[0-9]*,ioreg,dispsync-headroom,nits} "$dir/short"
 (cd "$dir/source" && "$lyr" build --dialect full app/nits.lyr --out "$dir/short/dispsync-nits") > "$dir/log" 2>&1 || { cat "$dir/log"; exit 1; }
 
-# follow FOLDER SIGNAL STATUS: until all readings are asked for, and then the signal.
+# until COMMAND...: waits until it is true. Two minutes only end a run that would never do so.
+until_() { local end=$((SECONDS + 120)); while ! "$@"; do [ $SECONDS -lt $end ] || { echo "FAIL waited for: $*"; return 1; }; sleep 0.1; done; }
+asked_all() { [ "$(cat "$1/count" 2> /dev/null)" = $n ]; }
+# The last reading comes again and again, so another one says that the one before was printed.
+asked_after() { [ "$(wc -l < "$1/programs")" -gt $2 ]; }
+ended() { ! kill -0 "$1" 2> /dev/null; }
+
+# follow FOLDER SIGNAL STATUS: until all readings are printed, and then the signal.
 follow() {
-  local at=$1 pid status=0 asked
+  local at=$1 pid status=0
   PATH="$at:$PATH" perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP); exec @ARGV' nits > "$at/actual" & pid=$!
-  # Two readings a second, and more time if the Mac is busy.
-  for _ in $(seq 120); do [ "$(cat "$at/count" 2> /dev/null)" = $n ] && break; sleep 0.5; done
-  sleep 1
+  until_ asked_all "$at" || { kill $pid; return 1; }
+  until_ asked_after "$at" $(($(wc -l < "$at/programs") + 1)) || { kill $pid; return 1; }
   kill -$2 $pid
   wait $pid || status=$?
   [ $status = "$3" ] || { echo "FAIL status $status after $2"; return 1; }
-  [ "$(cat "$at/count")" = $n ] || { echo "FAIL not all readings were asked for"; return 1; }
-  asked=$(wc -l < "$at/programs"); sleep 1
-  [ "$(wc -l < "$at/programs")" -le $((asked + 1)) ] || { echo "FAIL it goes on after $2"; return 1; }
+  ended "$(tail -1 "$at/programs")" || { echo "FAIL the program goes on after $2"; return 1; }
 }
 follow "$dir" TERM 143 & whole=$!
 follow "$dir/short" INT 130 & short=$!
