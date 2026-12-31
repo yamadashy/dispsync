@@ -60,8 +60,9 @@ let desk := (
   reply : string,
   // Why there is nothing to follow, or nothing.
   trouble : string,
-  white   : string,
-  looks   : u32,
+  // The light of the built-in display as it was last said.
+  white : string,
+  looks : u32,
 )
 
 // How many looks one process does if nothing special is going on, and at most. One look
@@ -174,32 +175,23 @@ let find : mut (vec desk) -> ref string -> bool / log, clock, state, alloc, fail
   )
 
 let found : mut (vec desk) -> string -> string -> () / state :=
-  | d port name when 0 < vec.len d -> set_found d[0] port name
+  | d port name when 0 < vec.len d -> (
+    d[0].port := port;
+    d[0].name := name;
+    d[0].trouble := "";
+  )
   | _ _ _ -> ()
 
-let set_found : mut desk -> string -> string -> () / state :=
-  | d port name -> (
-    d.port := port;
-    d.name := name;
-    d.trouble := "";
-  )
-
-// Says what keeps it from following, once.
+// Says what keeps it from following, once. After "true -> ()" the checker would no longer know
+// that there is a d[0] to write to, so that stands last, here and in show_white.
 let trouble : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
-  | d what -> match text.equal (string.view (trouble_of d)) (string.view what) with
-    | true  -> ()
-    | false -> (
-      say d what;
-      set_trouble d what
-    )
-
-let trouble_of : ref (vec desk) -> string / alloc, fail oom :=
-  | d when 0 < vec.len d -> "${d[0].trouble}"
-  | _                    -> ""
-
-let set_trouble : mut (vec desk) -> string -> () / state :=
   | d what when 0 < vec.len d -> (
-    d[0].trouble := what;
+    match text.equal (string.view d[0].trouble) (string.view what) with
+      | false -> (
+        say d what;
+        d[0].trouble := what;
+      )
+      | true  -> ()
   )
   | _ _ -> ()
 
@@ -207,7 +199,7 @@ let aim_for :
   mut (vec desk) -> reading -> policy.aim / log, clock, state, alloc, fail oom :=
   | d r -> (
     let t := tenths r;
-    show_white d "${div t 10}.${mod t 10}";
+    show_white d "built-in ${div t 10}.${mod t 10} nits";
     aim_on d r
   )
 
@@ -216,20 +208,13 @@ let aim_on : ref (vec desk) -> reading -> policy.aim :=
   | _ _ -> policy.dark
 
 let show_white : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
-  | d white -> match text.equal (string.view (white_of d)) (string.view white) with
-    | true  -> ()
-    | false -> (
-      detail d "built-in ${white} nits";
-      set_white d white
-    )
-
-let white_of : ref (vec desk) -> string / alloc, fail oom :=
-  | d when 0 < vec.len d -> "${d[0].white}"
-  | _                    -> ""
-
-let set_white : mut (vec desk) -> string -> () / state :=
   | d white when 0 < vec.len d -> (
-    d[0].white := white;
+    match text.equal (string.view d[0].white) (string.view white) with
+      | false -> (
+        detail d white;
+        d[0].white := white;
+      )
+      | true  -> ()
   )
   | _ _ -> ()
 
@@ -369,14 +354,11 @@ let is_known : ref (vec desk) -> bool :=
   | _                    -> false
 
 let know : mut (vec desk) -> () / state, alloc, fail oom :=
-  | d when 0 < vec.len d -> know_name d[0] (name_of d)
-  | _                    -> ()
-
-let know_name : mut desk -> string -> () / state :=
-  | d name -> (
-    d.wanted := name;
-    d.known := true;
+  | d when 0 < vec.len d -> (
+    d[0].wanted := name_of d;
+    d[0].known := true;
   )
+  | _                    -> ()
 
 let keep_answer : mut (vec desk) -> string -> () / state :=
   | d reply when 0 < vec.len d -> (
