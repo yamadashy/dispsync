@@ -12,9 +12,10 @@ scripts/check-fixtures.py
 scripts/lyren-build.sh "$lyr"
 
 cd lyren
-names=(units refused nits monitor try_set)
+names=(units refused follow nits monitor try_set)
 "$lyr" test > "$logs/units" 2>&1 < /dev/null & jobs=($!)
 tests/refused.sh "$lyr" > "$logs/refused" 2>&1 & jobs+=($!)
+tests/follow.sh "$lyr" > "$logs/follow" 2>&1 & jobs+=($!)
 for name in nits monitor try_set; do tests/$name.sh > "$logs/$name" 2>&1 & jobs+=($!); done
 failed=0
 for i in "${!names[@]}"; do

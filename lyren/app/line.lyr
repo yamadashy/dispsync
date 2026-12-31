@@ -1,0 +1,29 @@
+// Turns BRIGHT and DARK into the two whole numbers of a line, for follow.lyr.
+let env.core.(
+  option.(none, some),
+  result.(err, ok),
+  text.(string),
+  effect.(log),
+)
+
+let env.package.adjustments.(line_in)
+let env.std.host.(argument, exit, failure, success)
+
+let refused : string -> exit / log :=
+  | what -> (
+    log what;
+    failure 2
+  )
+
+let main : () -> exit / io, log :=
+  | () -> match (argument 0, argument 1) with
+    | (some bright, some dark) -> (
+      match line_in (string.view bright) (string.view dark) with
+        | err what -> refused what
+        | ok l     -> (
+          let (rise, start) := l;
+          log "${rise} ${start}";
+          success
+        )
+    )
+    | _                        -> refused "BRIGHT and DARK go together"
