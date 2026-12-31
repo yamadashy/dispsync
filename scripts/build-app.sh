@@ -2,7 +2,7 @@
 # Builds dist/Dispsync.app. Installs nothing.
 # DISPSYNC_VERSION sets the version, such as 0.2.0.
 set -eu
-version="${DISPSYNC_VERSION-0.1.0}"
+version="${DISPSYNC_VERSION-0.1.1}"
 # The first pattern also rejects line breaks, which grep would treat as separate lines.
 case "$version" in *[!0-9.]*) valid=no ;; *) valid=yes ;; esac
 if [ "$valid" = no ] || ! printf '%s\n' "$version" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'; then
