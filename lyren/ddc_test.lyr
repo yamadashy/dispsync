@@ -1,0 +1,194 @@
+// The tests of ddc.lyr. Run with: lyr test ddc_test.lyr
+// They need no monitor. test_monitor.sh has the tests of the whole command.
+let env.core.(
+  effect.(log),
+  mem.(alloc),
+  num.(u16, u32, u8),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.ddc
+let env.std.(encoding.hex, testing.(ended, expect, it, missed, suite))
+
+// 75 of 100, as in DDCPacketTests.swift, with the byte more that the system reads.
+let good : str := "6e88020010000064004b8b00"
+
+let main :=
+  | () -> with suite
+    requests ()
+    replies ()
+    faults ()
+    helper ()
+    retries ()
+    selection ()
+
+let requests : () -> () / log, ended :=
+  | () -> (
+    with it "asks for the brightness"
+      let data := ddc.read_request ()
+      expect (hex.encode hex.lower data[0..4]) "820110ac";
+    with it "builds the request for a value up to the maximum"
+      expect (request 100   50)    "84031000329a"
+      expect (request 100   0)     "8403100000a8"
+      expect (request 100   100)   "8403100064cc"
+      expect (request 65535 258)   "8403100102ab"
+      expect (request 65535 65535) "840310ffffa8"
+      expect (request 0     0)     "8403100000a8";
+    with it "builds none above the maximum"
+      expect (request 100 101) "none"
+      expect (request 0   1)   "none"
+      expect (request 255 256) "none";
+    with it "reads a typed value"
+      expect (typed "0")     "0"
+      expect (typed "65535") "65535"
+      expect (typed "65536") "is too large"
+      expect (typed "99999999999") "is too large"
+      expect (typed "-1") "has no digit at offset 0"
+      expect (typed "5x") "has no digit at offset 1"
+      expect (typed "")   "ends without a digit"
+  )
+
+let request : u16 -> u16 -> string :=
+  | most wanted -> match ddc.request_for most wanted with
+    | some data -> hex.encode hex.lower data[0..6]
+    | none      -> "none"
+
+let typed : str -> string :=
+  | said -> match ddc.value_of said with
+    | ok n     -> "${n}"
+    | err what -> what
+
+let replies : () -> () / log, ended, alloc :=
+  | () -> (
+    with it "takes the value and the maximum"
+      expect (said good) "75 of 100"
+      expect (said "6e880200100000640000c000") "0 of 100"
+      expect (said "6e8802001000123401028100") "258 of 4660"
+      expect (said "6e8802001000ffffffffa400") "65535 of 65535";
+    with it "takes a reply with 51 in place of the length"
+      expect (said "6e51020010000064004b8b00") "75 of 100";
+    with it "needs only the 11 bytes of the reply"
+      expect (said "6e88020010000064004b8b")   "75 of 100"
+      expect (said "6e88020010000064004b8bff") "75 of 100";
+    with it "leaves a value above the maximum as it is, like Swift"
+      expect (said "6e880200100000640065a500") "101 of 100";
+    with it "knows a monitor without the setting"
+      expect (said "6e88020110000064004b8a00") "unsupported"
+  )
+
+let faults : () -> () / log, ended, alloc :=
+  | () -> (
+    with it "refuses a short reply"
+      expect (said "6e88020010000064004b") "only 10 bytes"
+      expect (said "") "only 0 bytes";
+    with it "refuses what is no reply"
+      expect (said "000000000000000000000000") "not a DDC reply"
+      expect (said "5188020010000064004b8b00") "not a DDC reply"
+      expect (said "6e87020010000064004b8b00") "not a DDC reply"
+      expect (
+        said "6e80be000000000000000000"
+      ) "an empty reply, the monitor is busy or does not know the request";
+    with it "refuses a wrong checksum"
+      expect (said "6e88020010000064004b8a00") "a wrong checksum"
+      expect (said "6e88020010000064004c8b00") "a wrong checksum";
+    with it "refuses the reply to something else"
+      expect (said "6e88030010000064004b8a00") "a reply to another request (3)"
+      expect (said "6e88020012000064004b8900") "a reply about another setting (18)"
+      expect (said "6e88020210000064004b8900") "an unknown result (2)";
+    with it "refuses a maximum of 0"
+      expect (said "6e88020010000000004bef00") "a maximum of 0";
+    with it "refuses what is not hexadecimal"
+      expect (said "6e8")   "the helper gave no bytes"
+      expect (said "hello") "the helper gave no bytes"
+  )
+
+let said : str -> string / alloc :=
+  | digits -> from_helper 0 digits
+
+let from_helper : u8 -> str -> string / alloc :=
+  | status digits -> match ddc.heard status digits with
+    | ok reply -> shown reply
+    | err what -> "stop: ${what}"
+
+let shown : ddc.reply -> string :=
+  | ddc.value found  -> "${found.current} of ${found.max}"
+  | ddc.unsupported  -> "unsupported"
+  | ddc.unusable why -> ddc.told why
+
+let helper : () -> () / log, ended, alloc :=
+  | () -> (
+    with it "allows a line break behind the digits"
+      expect (from_helper 0 "6e88020010000064004b8b00\n") "75 of 100";
+    with it "asks again after a failed transfer only"
+      expect (from_helper 1   good) "the I2C transfer failed"
+      expect (from_helper 2   good) "stop: the helper refused the request"
+      expect (from_helper 3   good) "stop: there is no DDC connection to it"
+      expect (from_helper 127 "")   "stop: dispsync-ddc is not on PATH"
+      expect (from_helper 139 "")   "stop: dispsync-ddc ended with status 139"
+  )
+
+let retries : () -> () / log, ended :=
+  | () -> (
+    with it "tries four times"
+      expect "${ddc.tries}" "4";
+    with it "stops at an answer"
+      expect (step 3 (ddc.value (current := 75, max := 100))) "75 of 100"
+      expect (step 0 (ddc.value (current := 75, max := 100))) "75 of 100"
+      expect (step 3 ddc.unsupported) "error: it does not support brightness over DDC";
+    with it "asks again while a try is left, and then says why it gave up"
+      expect (step 3 (ddc.unusable ddc.bad_checksum)) "again"
+      expect (step 1 (ddc.unusable ddc.no_transfer))  "again"
+      expect (
+        step 0 (ddc.unusable ddc.bad_checksum)
+      ) "error: no usable answer over DDC in 4 tries (check that DDC/CI is on in the monitor's menu). The last one: a wrong checksum"
+  )
+
+let step : u32 -> ddc.reply -> string :=
+  | left reply -> match ddc.after left reply with
+    | ddc.again            -> "again"
+    | ddc.done (ok  found) -> "${found.current} of ${found.max}"
+    | ddc.done (err what)  -> "error: ${what}"
+
+let selection : () -> () / log, ended :=
+  | () -> (
+    let built_in := entry "disp0"    "";
+    let dell     := entry "dispext0" "DELL U2723QX";
+    let empty    := entry "dispext1" "";
+    let lg       := entry "dispext2" "LG HDR 4K";
+    with it "takes the only monitor"
+      expect (chosen "" "${built_in}${dell}${empty}") "dispext0 DELL U2723QX"
+      expect (chosen "" "${built_in}${empty}${lg}")   "dispext2 LG HDR 4K";
+    with it "never takes the built-in display"
+      expect (chosen "" (entry "disp0" "Color LCD")) "no external monitor was found";
+    with it "finds a part of the name, in capitals or not"
+      expect (chosen "lg"  "${dell}${lg}") "dispext2 LG HDR 4K"
+      expect (chosen "u27" "${dell}${lg}") "dispext0 DELL U2723QX";
+    with it "does not guess"
+      expect (
+        chosen "" "${dell}${lg}"
+      ) "more than one external monitor matches, so give a part of its name. Found: DELL U2723QX, LG HDR 4K"
+      expect (
+        chosen "Eizo" "${dell}${lg}"
+      ) "no external monitor matches \"Eizo\". Found: DELL U2723QX, LG HDR 4K";
+    with it "says that there is none"
+      expect (chosen "" "") "no external monitor was found"
+      expect (chosen "" "garbage") "no external monitor was found"
+      expect (chosen "dell" "${built_in}${empty}") "no external monitor was found";
+    with it "leaves out an entry that is cut off"
+      expect (
+        chosen "" "+-o X\n \"IONameMatched\" = \"dispext0,t\"\n {\"ProductName\"=\"DEL"
+      ) "no external monitor was found"
+  )
+
+let chosen : str -> string -> string :=
+  | wanted report -> match ddc.choose wanted (string.view report) with
+    | ok m     -> "${m.port} ${m.name}"
+    | err what -> what
+
+// The entry of a display as ioreg prints it, with the lines that count.
+let entry : str -> str -> string :=
+  | port ""   ->
+    "+-o IOMobileFramebufferShim  <class>\n  |   \"IONameMatched\" = \"${port},t605x\"\n"
+  | port name ->
+    "+-o IOMobileFramebufferShim  <class>\n  |   \"IONameMatched\" = \"${port},t605x\"\n  |   \"DisplayAttributes\" = {\"ProductAttributes\"={\"ProductName\"=\"${name}\",\"ProductID\"=1}}\n"

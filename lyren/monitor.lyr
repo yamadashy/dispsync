@@ -1,0 +1,155 @@
+// Reads the brightness of an external monitor over DDC/CI and prints it, with its maximum.
+// It never changes the monitor: dispsync-ddc (ddc.c) carries the bytes and takes the one
+// request that only reads. "would-set" prints the bytes that would set a value.
+//
+//   monitor [NAME]                 NAME is a part of the monitor's name, if there are several
+//   monitor would-set VALUE [NAME]
+//   monitor requests ROWS          for the tests: MAX VALUE in each line
+//   monitor replies ROWS           for the tests: a reply in hexadecimal digits in each line
+let env.core.(
+  effect.(log),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, option, some),
+  result.(err, ok, result),
+  task.(async),
+  text.(str, string),
+)
+let env.ddc
+let env.std.(
+  encoding.hex,
+  host.(
+    argument, command, exit, failure, finished, reason, success, tool, warn,
+    with_argument
+  ),
+  process, text, time,
+)
+
+let output_of : string -> command -> result finished string / async, process :=
+  | name asked -> match process.output asked with
+    | err cause -> err "${name} did not run: ${reason cause}"
+    | ok ended  -> ok ended
+
+// ioreg only reads the I/O Registry, and nothing is sent to a monitor.
+let find : str -> result ddc.monitor string / async, process :=
+  | wanted -> match output_of "ioreg" (
+    tool "ioreg"
+      |> with_argument "-rc"
+      |> with_argument "IOMobileFramebufferShim"
+  ) with
+    | err what -> err what
+    | ok ended -> match ended.status with
+      | 0      -> ddc.choose wanted (string.view ended.text)
+      | status -> err "ioreg ended with status ${status}"
+
+// Asks the monitor on a port once. The request is built here, so no caller can pass another.
+let exchange : ref string -> result ddc.reply string / async, process, alloc :=
+  | port -> (
+    let request := ddc.read_request ();
+    match output_of "dispsync-ddc" (
+      tool "dispsync-ddc"
+        |> with_argument port
+        |> with_argument (hex.encode hex.lower request[0..4])
+    ) with
+      | err what -> err what
+      | ok ended -> ddc.heard ended.status (string.view ended.text)
+  )
+
+// The count falls with every try, so this comes to an end. The type would say diverge if
+// that were not clear.
+let ask : ref string -> u32 -> result ddc.range string / async, process, alloc :=
+  | _ 0 -> err "no try is left"
+  | port left -> match exchange port with
+    | err what -> err what
+    | ok reply -> match ddc.after (left - 1) reply with
+      | ddc.done answer -> answer
+      | ddc.again -> (
+        process.sleep (time.duration (nanoseconds := 50000000,));
+        ask port (left - 1)
+      )
+
+let read : str -> result (string, ddc.range) string / async, process, alloc :=
+  | wanted -> match find wanted with
+    | err what -> err what
+    | ok m     -> match ask m.port ddc.tries with
+      | err what -> err "${m.name}: ${what}"
+      | ok found -> ok ("${m.name}", found)
+
+let failed : string -> exit / io :=
+  | what -> (
+    warn "monitor: ${what}";
+    failure 1
+  )
+
+let refused : string -> exit / io :=
+  | what -> (
+    warn
+      "monitor: ${what}\nusage: monitor [NAME]\n       monitor would-set VALUE [NAME]";
+    failure 2
+  )
+
+let show : str -> exit / async, process, alloc, io, log :=
+  | wanted -> match read wanted with
+    | err what -> failed what
+    | ok (name, found) -> (
+      log "${name}: brightness ${found.current} of ${found.max}";
+      success
+    )
+
+// Reads the maximum, and prints the request for a value up to it. Nothing sends that one.
+let would_set : str -> str -> exit / async, process, alloc, io, log :=
+  | said wanted -> match ddc.value_of said with
+    | err what -> refused "VALUE ${what}"
+    | ok n     -> match read wanted with
+      | err what -> failed what
+      | ok (name, found) -> match ddc.request_for found.max n with
+        | none -> failed "${name} goes up to ${found.max}, so ${n} is not possible"
+        | some data -> (
+          log
+            "${name} is at ${found.current} of ${found.max}. ${n} would be ${hex.encode hex.lower data[0..6]}. Nothing was sent.";
+          success
+        )
+
+let request_row : () -> str -> () / log :=
+  | _ row -> match text.cut " " row with
+    | none -> log "bad row"
+    | some (most, value) -> match (ddc.value_of most, ddc.value_of value) with
+      | (ok m, ok v) -> (
+        match ddc.request_for m v with
+          | some data -> log (hex.encode hex.lower data[0..6])
+          | none      -> log "none"
+      )
+      | _            -> log "bad row"
+
+let reply_row : () -> str -> () / alloc, log :=
+  | _ row -> match ddc.heard 0 row with
+    | ok (ddc.value found)  -> log "${found.current} ${found.max}"
+    | ok ddc.unsupported    -> log "unsupported"
+    | ok (ddc.unusable why) -> log "invalid: ${ddc.told why}"
+    | err what              -> log what
+
+let chosen :
+  str -> option string -> option string -> exit / async, process, alloc, io, log :=
+  | first second third -> match (first, second, third) with
+    | ("would-set", some value, none) -> would_set (string.view value) ""
+    | ("would-set", some value, some name) ->
+      would_set (string.view value) (string.view name)
+    | ("requests", some rows, none) -> (
+      let first := ddc.read_request ();
+      log (hex.encode hex.lower first[0..4]);
+      text.lines request_row () (string.view rows);
+      success
+    )
+    | ("replies", some rows, none)  -> (
+      text.lines reply_row () (string.view rows);
+      success
+    )
+    | ("would-set", none, _) -> refused "would-set needs a VALUE"
+    | (name, none, _)        -> show name
+    | _                      -> refused "too many arguments"
+
+let main : () -> exit / async, process, alloc, io, log :=
+  | () -> match (argument 0, argument 1, argument 2, argument 3) with
+    | (none, _, _, _) -> show ""
+    | (some first, second, third, none) -> chosen (string.view first) second third
+    | _                                 -> refused "too many arguments"

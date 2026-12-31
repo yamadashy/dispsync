@@ -1,0 +1,230 @@
+// DDC/CI for one setting of an external monitor, its brightness (VCP code 0x10): the bytes
+// of the requests, what a reply says, when to ask again, and which monitor to ask. Nothing
+// here talks to a monitor. monitor.lyr does, and ddc_test.lyr has the tests.
+//
+// The layout follows DDCPacket.swift, and that follows m1ddc (MIT, THIRD_PARTY_LICENSES).
+let env.core.(
+  array.(array, slice, vec),
+  bool.(bool, false, true),
+  effect.(attempt),
+  mem.(alloc, mut, ref),
+  num.(u16, u32, u8),
+  option.(none, option, some),
+  result.(err, ok, result),
+  text.(str, string),
+)
+let env.std.(encoding.hex, num.u16, parse, slice, text, text.ascii)
+
+// "Get VCP Feature" for the brightness. It changes nothing.
+let {pub} read_request : () -> array u8 4 :=
+  | () -> (
+    let said : array u8 3 := [0x82, 0x01, 0x10];
+    [said[0], said[1], said[2], sent_sum said[0..3]]
+  )
+
+// "Set VCP Feature" for the brightness, which would change the monitor. Nothing in this
+// folder sends it. Whoever builds one has to prove that the monitor goes that far.
+let set_request :=
+  | (most : u16) (wanted : u16) {h @ 0 : wanted ≤ most} : array u8 6 -> (
+    let two := u16.bytes_be wanted;
+    let said : array u8 5 := [0x84, 0x03, 0x10, two[0], two[1]];
+    [said[0], said[1], said[2], said[3], said[4], sent_sum said[0..5]]
+  )
+
+// The request for a wanted value, or none if the monitor does not go that far.
+let {pub} request_for : u16 -> u16 -> option (array u8 6) :=
+  | most wanted when wanted ≤ most -> some (set_request most wanted)
+  | _ _ -> none
+
+// A value as somebody typed it.
+let {pub} value_of : str -> result u16 string :=
+  | said -> match parse.natural 4294967295 said with
+    | ok n when n < 65536 -> ok (u16 n)
+    | ok _                -> err "is too large"
+    | err what            -> err (parse.message what)
+
+// Both addresses count, although the I2C call of the system puts them in: 0x6E and 0x51.
+let sent_sum : slice u8 -> u8 :=
+  | data -> sum (0x6E ^ 0x51) data
+
+let sum : u8 -> slice u8 -> u8 :=
+  | start data -> slice.look (| made byte -> made ^ byte) start data
+
+let {pub} range := (
+  current : u16,
+  max     : u16,
+)
+
+let {pub} reply := (
+  | value    range
+  | unsupported
+  | unusable fault
+)
+
+// Why a reply does not count.
+let {pub} fault := (
+  | no_transfer
+  | no_hex
+  | too_short    u32
+  | null_reply
+  | no_reply_header
+  | bad_checksum
+  | other_opcode u8
+  | other_code   u8
+  | other_result u8
+  | no_maximum
+)
+
+// What the monitor replied. The system reads one byte more than a reply has.
+let parse_reply : slice u8 -> reply :=
+  | data when 11 ≤ slice.len data -> parse_whole data[0..11]
+  | data -> unusable (too_short (slice.len data))
+
+// 6E 88 02 RESULT 10 TYPE MAX MAX NOW NOW CHECKSUM. Some monitors have 51 in place of the
+// length 88, and the checksum is over 88 all the same. It starts with the host's address 50.
+let parse_whole : slice u8 11 -> reply :=
+  | d -> match (d[0], d[1]) with
+    | (0x6E, 0x80) -> unusable null_reply
+    | (0x6E, 0x88) -> parse_sum d
+    | (0x6E, 0x51) -> parse_sum d
+    | _            -> unusable no_reply_header
+
+let parse_sum : slice u8 11 -> reply :=
+  | d -> match sum (0x50 ^ 0x6E ^ 0x88) d[2..11] with
+    | 0 -> parse_feature d
+    | _ -> unusable bad_checksum
+
+let parse_feature : slice u8 11 -> reply :=
+  | d -> match (d[2], d[4], d[3]) with
+    | (0x02, 0x10, 0) ->
+      parse_range (u16.of_bytes_be [d[8], d[9]]) (u16.of_bytes_be [d[6], d[7]])
+    | (0x02, 0x10, 1) -> unsupported
+    | (0x02, 0x10, result) -> unusable (other_result result)
+    | (0x02, code, _)      -> unusable (other_code   code)
+    | (opcode, _, _)       -> unusable (other_opcode opcode)
+
+let parse_range : u16 -> u16 -> reply :=
+  | _ 0      -> unusable no_maximum
+  | now most -> value (current := now, max := most)
+
+// What the helper said: its status, and the reply in hexadecimal digits. An error is one
+// that another try cannot mend.
+let {pub} heard : u8 -> str -> result reply string / alloc :=
+  | 0 said   -> ok (parse_hex (text.trim said))
+  | 1 _      -> ok (unusable no_transfer)
+  | 2 _      -> err "the helper refused the request"
+  | 3 _      -> err "there is no DDC connection to it"
+  | 127 _    -> err "dispsync-ddc is not on PATH"
+  | status _ -> err "dispsync-ddc ended with status ${status}"
+
+let parse_hex : str -> reply / alloc :=
+  | said -> (
+    let data := mut (vec.empty ());
+    match with (attempt hex.problem) (hex.into data said) with
+      | ok _  -> parse_reply (vec.view data)
+      | err _ -> unusable no_hex
+  )
+
+// A monitor sometimes misses a request or answers badly, so it is asked up to four times,
+// as in Swift.
+let {pub} tries : u32 := 4
+
+let {pub} next := (
+  | done (result range string)
+  | again
+)
+
+// What to do after a reply when so many tries are left.
+let {pub} after : u32 -> reply -> next :=
+  | _ (value found)  -> done (ok  found)
+  | _ unsupported    -> done (err "it does not support brightness over DDC")
+  | 0 (unusable why) ->
+    done (
+      err
+        "no usable answer over DDC in ${tries} tries (check that DDC/CI is on in the monitor's menu). The last one: ${told why}"
+    )
+  | _ _ -> again
+
+let {pub} told : fault -> string :=
+  | no_transfer -> "the I2C transfer failed"
+  | no_hex      -> "the helper gave no bytes"
+  | too_short n -> "only ${n} bytes"
+  | null_reply  -> "an empty reply, the monitor is busy or does not know the request"
+  | no_reply_header -> "not a DDC reply"
+  | bad_checksum    -> "a wrong checksum"
+  | other_opcode n  -> "a reply to another request (${n})"
+  | other_code   n  -> "a reply about another setting (${n})"
+  | other_result n  -> "an unknown result (${n})"
+  | no_maximum      -> "a maximum of 0"
+
+let {pub} monitor := (
+  port : string,
+  name : string,
+)
+
+let found := (
+  | nobody
+  | one monitor
+  | several
+)
+
+// The names of all monitors so far, and those that were asked for.
+let search := (
+  names : string,
+  found : found,
+)
+
+// The monitor in the output of ioreg whose name has the wanted part, in capitals or not. It
+// has to be the only one. The entry of a display ends where the next one starts, and that
+// of a port without a monitor has no name.
+let {pub} choose : str -> str -> result monitor string :=
+  | wanted report -> (
+    let all := text.split "+-o " (with_entry wanted) (
+      names := "",
+      found := nobody
+    ) report;
+    match (all.found, string.view all.names) with
+      | (one m, _)   -> ok m
+      | (several, _) ->
+        err
+          "more than one external monitor matches, so give a part of its name. Found: ${all.names}"
+      | (nobody, "") -> err "no external monitor was found"
+      | (nobody, _)  ->
+        err "no external monitor matches \"${wanted}\". Found: ${all.names}"
+  )
+
+let with_entry : str -> search -> str -> search :=
+  | wanted all entry ->
+    match (
+      between "\"IONameMatched\" = \"" ","  entry,
+      between "\"ProductName\"=\""     "\"" entry
+    ) with
+      | (some port, some name) when text.starts "dispext" port -> (
+        names := joined (string.view all.names) name,
+        found := match has_part wanted name with
+          | true  -> more (monitor (port := "${port}", name := "${name}")) all.found
+          | false -> all.found,
+      )
+      | _                                                      -> all
+
+let has_part : str -> str -> bool :=
+  | part name -> (
+    let small_part := ascii.lower part;
+    let small_name := ascii.lower name;
+    text.has (string.view small_part) (string.view small_name)
+  )
+
+let more : monitor -> found -> found :=
+  | m nobody -> one m
+  | _ _      -> several
+
+let joined : str -> str -> string :=
+  | "" name  -> "${name}"
+  | all name -> "${all}, ${name}"
+
+let between : str -> str -> str -> option str :=
+  | before behind whole -> match text.cut before whole with
+    | none -> none
+    | some (_, rest) -> match text.cut behind rest with
+      | none           -> none
+      | some (part, _) -> some part
