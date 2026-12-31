@@ -21,8 +21,11 @@ status=3
 while [ $status = 3 ]; do
   (trap '' INT TERM HUP QUIT PIPE; exec dispsync-follow "$dir" $$ "$@") &
   program=$!
-  # A signal ends wait early.
-  while wait $program; status=$?; kill -0 $program 2> /dev/null; do :; done
+  # A signal ends wait early, even if the program ends right after it. So the status is asked
+  # for once more at the end, which bash remembers.
+  while wait $program; kill -0 $program 2> /dev/null; do :; done
+  wait $program
+  status=$?
 done
 
 # It is there as long as the monitor may have another brightness than at first.
