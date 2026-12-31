@@ -22,3 +22,33 @@ jobs:
       - run: swift --version
       - run: swift test --package-path swift
       - run: ./scripts/build-app.sh
+
+  # Every pull request runs this too. With a path filter a required check could wait forever.
+  lyren:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      # Keep in step with release.yml.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      # Keep in step with lyren/README.md. Newer versions refuse the programs.
+      LYREN_COMMIT: 893a624db6a71f6f5d44baaac2c15b95cb7bbba38508d66ffb9dd69766cb3361
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: lyren
+        with:
+          path: ~/lyren
+          key: lyren-${{ runner.os }}-${{ runner.arch }}-${{ env.LYREN_COMMIT }}
+      - name: Build Lyren
+        if: steps.lyren.outputs.cache-hit != 'true'
+        run: |
+          # Its commits have SHA-256 names, so Git has to be told before the first fetch.
+          git init --quiet --object-format=sha256 ~/lyren
+          cd ~/lyren
+          git fetch --quiet --depth 1 https://github.com/lyren-lang/lyren.git "$LYREN_COMMIT"
+          git checkout --quiet FETCH_HEAD
+          ./x boot
+      - run: ./scripts/lyren-test.sh "$(cat ~/lyren/.work/boot-path)"
+      - run: ./scripts/lyren-compare.sh "$(cat ~/lyren/.work/boot-path)"
