@@ -22,18 +22,40 @@ let {pub} read_request : () -> array u8 4 :=
     [said[0], said[1], said[2], sent_sum said[0..3]]
   )
 
-// "Set VCP Feature" for the brightness, which would change the monitor. Nothing in this
-// folder sends it. Whoever builds one has to prove that the monitor goes that far.
-let set_request :=
-  | (most : u16) (wanted : u16) {h @ 0 : wanted ≤ most} : array u8 6 -> (
-    let two := u16.bytes_be wanted;
+// What the helper gets to change the brightness: the bytes of the request, and the maximum
+// that it compares the value with once more. Both in hexadecimal digits.
+let {pub} order := (
+  data : string,
+  most : string,
+)
+
+// "Set VCP Feature" for the brightness, which changes the monitor. Whoever calls this has to
+// prove that the monitor goes that far.
+let set_order :=
+  | (max : u16) (wanted : u16) {h @ 0 : wanted ≤ max} : order -> (
+    let two  := u16.bytes_be wanted;
+    let most := u16.bytes_be max;
     let said : array u8 5 := [0x84, 0x03, 0x10, two[0], two[1]];
-    [said[0], said[1], said[2], said[3], said[4], sent_sum said[0..5]]
+    let data : array u8 6 := [
+      said[0],
+      said[1],
+      said[2],
+      said[3],
+      said[4],
+      sent_sum said[0..5]
+    ];
+    (data := hex.encode hex.lower data[0..6], most := hex.encode hex.lower most[0..2])
   )
 
-// The request for a wanted value, or none if the monitor does not go that far.
-let {pub} request_for : u16 -> u16 -> option (array u8 6) :=
-  | most wanted when wanted ≤ most -> some (set_request most wanted)
+// The order for a wanted value, or none if the monitor does not go that far. It asks for the
+// reply of the monitor and not for a number, so no other module can make a maximum up.
+let {pub} order_after : str -> u16 -> option order / alloc :=
+  | said wanted -> match parse_hex (text.trim said) with
+    | value found -> order_up_to found.max wanted
+    | _           -> none
+
+let order_up_to : u16 -> u16 -> option order :=
+  | max wanted when wanted ≤ max -> some (set_order max wanted)
   | _ _ -> none
 
 // A value as somebody typed it.
@@ -112,10 +134,19 @@ let parse_range : u16 -> u16 -> reply :=
 let {pub} heard : u8 -> str -> result reply string / alloc :=
   | 0 said   -> ok (parse_hex (text.trim said))
   | 1 _      -> ok (unusable no_transfer)
-  | 2 _      -> err "the helper refused the request"
-  | 3 _      -> err "there is no DDC connection to it"
-  | 127 _    -> err "dispsync-ddc is not on PATH"
-  | status _ -> err "dispsync-ddc ended with status ${status}"
+  | status _ -> err (stopped status)
+
+// The same after a request that sets the brightness, which has no reply.
+let {pub} sent : u8 -> result () string :=
+  | 0      -> ok ()
+  | 1      -> err (told    no_transfer)
+  | status -> err (stopped status)
+
+let stopped : u8 -> string :=
+  | 2      -> "the helper refused the request"
+  | 3      -> "there is no DDC connection to it"
+  | 127    -> "dispsync-ddc is not on PATH"
+  | status -> "dispsync-ddc ended with status ${status}"
 
 let parse_hex : str -> reply / alloc :=
   | said -> (
@@ -144,6 +175,27 @@ let {pub} after : u32 -> reply -> next :=
         "no usable answer over DDC in ${tries} tries (check that DDC/CI is on in the monitor's menu). The last one: ${told why}"
     )
   | _ _ -> again
+
+// A monitor may need a moment to report a new value, so it is read back up to eight times,
+// which takes about a second, as in Swift.
+let {pub} looks : u32 := 8
+
+// The last value that it reported, after one more reply.
+let {pub} seen : option u16 -> reply -> option u16 :=
+  | _ (value found) -> some found.current
+  | last _          -> last
+
+// What the last value that was read back says about a request to go from old to wanted.
+let {pub} verdict : u16 -> u16 -> option u16 -> result () string :=
+  | _ wanted (some now) when now = wanted -> ok ()
+  | old wanted (some now) when now = old  ->
+    err "${wanted} was sent, but it still reports ${old}"
+  | old wanted (some now) ->
+    err
+      "${wanted} was sent, but it reports ${now}. It was at ${old}, so something else may have changed it"
+  | old wanted none ->
+    err
+      "${wanted} was sent, but it gave no usable answer afterwards, so its brightness is not known. It was at ${old}"
 
 let {pub} told : fault -> string :=
   | no_transfer -> "the I2C transfer failed"

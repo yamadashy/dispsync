@@ -1,6 +1,6 @@
 // The Swift side of compare_monitor.sh, built with the unchanged DDCPacket of NitsCore.
 //   request-rows, reply-rows     prints the inputs
-//   requests < rows              the bytes of the Swift encoder for MAX VALUE
+//   requests < rows              the bytes of the Swift encoder for REPLY VALUE, and the maximum
 //   replies < rows               what the Swift parser makes of a reply
 import Foundation
 
@@ -16,19 +16,26 @@ import Foundation
 
     static func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
 
+    static func bytes(_ text: some StringProtocol) -> [UInt8] {
+        let digits = Array(text)
+        return stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...$0 + 1]), radix: 16)! }
+    }
+
     static func requests() {
         print(hex(DDCPacket.read(DDCPacket.luminance)))
         while let row = readLine() {
-            let field = row.split(separator: " ").map { UInt16($0)! }
+            let field = row.split(separator: " ")
+            let value = UInt16(field[1])!
             // The Swift encoder knows no maximum. Its callers stay within it.
-            print(field[1] <= field[0] ? hex(DDCPacket.write(DDCPacket.luminance, value: field[1])) : "none")
+            guard case .value(_, let max) = DDCPacket.parseReply(bytes(field[0]), code: DDCPacket.luminance), max > 0, value <= max
+            else { print("none"); continue }
+            print(hex(DDCPacket.write(DDCPacket.luminance, value: value)), String(format: "%04x", max))
         }
     }
 
     static func replies() {
         while let row = readLine() {
-            let digits = Array(row)
-            let data = stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...$0 + 1]), radix: 16)! }
+            let data = bytes(row)
             // As in ExternalDisplay.readBrightness: a maximum of 0 is no answer.
             switch DDCPacket.parseReply(data, code: DDCPacket.luminance) {
             case .value(let current, let max) where max > 0: print(current, max)
@@ -39,19 +46,22 @@ import Foundation
     }
 
     static func requestRows() {
+        func print(_ max: Int, _ value: Int) { Swift.print(hex(reply(75, max)), value) }
         for value in 0...65535 { print(65535, value) }
         for max in [0, 1, 99, 100, 101, 255, 256, 65534] { for value in [0, max - 1, max, max + 1] where value >= 0 { print(max, value) } }
     }
 
+    static func reply(_ current: Int, _ max: Int, length: UInt8 = 0x88) -> [UInt8] {
+        summed([0x6E, length, 2, 0, 0x10, 0, UInt8(max >> 8), UInt8(max & 255), UInt8(current >> 8), UInt8(current & 255), 0, 0])
+    }
+
+    static func summed(_ data: [UInt8]) -> [UInt8] {
+        var data = data
+        data[10] = data[2..<10].reduce(0x50 ^ 0x6E ^ 0x88, ^)
+        return data
+    }
+
     static func replyRows() {
-        func reply(_ current: Int, _ max: Int, length: UInt8 = 0x88) -> [UInt8] {
-            summed([0x6E, length, 2, 0, 0x10, 0, UInt8(max >> 8), UInt8(max & 255), UInt8(current >> 8), UInt8(current & 255), 0, 0])
-        }
-        func summed(_ data: [UInt8]) -> [UInt8] {
-            var data = data
-            data[10] = data[2..<10].reduce(0x50 ^ 0x6E ^ 0x88, ^)
-            return data
-        }
         for max in [0, 1, 100, 255, 256, 65535] { for current in [0, 1, 75, 100, 255, 256, 65535] {
             print(hex(reply(current, max)), hex(reply(current, max, length: 0x51)), separator: "\n")
         } }

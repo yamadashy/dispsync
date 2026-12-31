@@ -4,7 +4,7 @@ let env.core.(
   effect.(log),
   mem.(alloc),
   num.(u16, u32, u8),
-  option.(none, some),
+  option.(none, option, some),
   result.(err, ok),
   text.(str, string),
 )
@@ -17,10 +17,12 @@ let good : str := "6e88020010000064004b8b00"
 let main :=
   | () -> with suite
     requests ()
+    orders ()
     replies ()
     faults ()
     helper ()
     retries ()
+    reading_back ()
     selection ()
 
 let requests : () -> () / log, ended :=
@@ -28,17 +30,6 @@ let requests : () -> () / log, ended :=
     with it "asks for the brightness"
       let data := ddc.read_request ()
       expect (hex.encode hex.lower data[0..4]) "820110ac";
-    with it "builds the request for a value up to the maximum"
-      expect (request 100   50)    "84031000329a"
-      expect (request 100   0)     "8403100000a8"
-      expect (request 100   100)   "8403100064cc"
-      expect (request 65535 258)   "8403100102ab"
-      expect (request 65535 65535) "840310ffffa8"
-      expect (request 0     0)     "8403100000a8";
-    with it "builds none above the maximum"
-      expect (request 100 101) "none"
-      expect (request 0   1)   "none"
-      expect (request 255 256) "none";
     with it "reads a typed value"
       expect (typed "0")     "0"
       expect (typed "65535") "65535"
@@ -49,10 +40,35 @@ let requests : () -> () / log, ended :=
       expect (typed "")   "ends without a digit"
   )
 
-let request : u16 -> u16 -> string :=
-  | most wanted -> match ddc.request_for most wanted with
-    | some data -> hex.encode hex.lower data[0..6]
-    | none      -> "none"
+// Replies with other maxima than 100. Each is at 0.
+let most_65535 : str := "6e8802001000ffff0000a400"
+
+let most_255 : str := "6e880200100000ff00005b00"
+
+let orders : () -> () / log, ended, alloc :=
+  | () -> (
+    with it "makes the order for a value up to the maximum in the reply"
+      expect (order good       50)    "84031000329a 0064"
+      expect (order good       0)     "8403100000a8 0064"
+      expect (order good       100)   "8403100064cc 0064"
+      expect (order most_65535 258)   "8403100102ab ffff"
+      expect (order most_65535 65535) "840310ffffa8 ffff"
+      expect (order most_255   255)   "84031000ff57 00ff";
+    with it "makes none above the maximum"
+      expect (order good     101) "none"
+      expect (order most_255 256) "none";
+    with it "makes none after anything but a good reply"
+      expect (order "6e88020010000064004b8a00" 50) "none"
+      expect (order "6e88020110000064004b8a00" 50) "none"
+      expect (order "6e88020010000000004bef00" 0)  "none"
+      expect (order "6e80be000000000000000000" 0)  "none"
+      expect (order "" 0) "none"
+  )
+
+let order : str -> u16 -> string / alloc :=
+  | said wanted -> match ddc.order_after said wanted with
+    | some o -> "${o.data} ${o.most}"
+    | none   -> "none"
 
 let typed : str -> string :=
   | said -> match ddc.value_of said with
@@ -149,6 +165,50 @@ let step : u32 -> ddc.reply -> string :=
     | ddc.again            -> "again"
     | ddc.done (ok  found) -> "${found.current} of ${found.max}"
     | ddc.done (err what)  -> "error: ${what}"
+
+let reading_back : () -> () / log, ended :=
+  | () -> (
+    with it "looks eight times"
+      expect "${ddc.looks}" "8";
+    with it "keeps the last value that came"
+      expect (last none (ddc.value (current := 75, max := 100))) "75"
+      expect (last (some 75) (ddc.value (current := 50, max := 100))) "50"
+      expect (last (some 75) (ddc.unusable ddc.bad_checksum)) "75"
+      expect (last (some 75) ddc.unsupported) "75"
+      expect (last none (ddc.unusable ddc.no_transfer)) "none";
+    with it "is content with the wanted value only"
+      expect (judged 75 50 (some 50)) "ok"
+      expect (judged 75 75 (some 75)) "ok"
+      expect (judged 75 50 (some 75)) "50 was sent, but it still reports 75"
+      expect (
+        judged 75 50 (some 60)
+      ) "50 was sent, but it reports 60. It was at 75, so something else may have changed it"
+      expect (
+        judged 75 50 none
+      ) "50 was sent, but it gave no usable answer afterwards, so its brightness is not known. It was at 75";
+    with it "says why the helper sent nothing"
+      expect (after_sending 0)   "ok"
+      expect (after_sending 1)   "the I2C transfer failed"
+      expect (after_sending 2)   "the helper refused the request"
+      expect (after_sending 3)   "there is no DDC connection to it"
+      expect (after_sending 127) "dispsync-ddc is not on PATH"
+      expect (after_sending 142) "dispsync-ddc ended with status 142"
+  )
+
+let last : option u16 -> ddc.reply -> string :=
+  | before reply -> match ddc.seen before reply with
+    | some n -> "${n}"
+    | none   -> "none"
+
+let judged : u16 -> u16 -> option u16 -> string :=
+  | old wanted now -> match ddc.verdict old wanted now with
+    | ok _     -> "ok"
+    | err what -> what
+
+let after_sending : u8 -> string :=
+  | status -> match ddc.sent status with
+    | ok _     -> "ok"
+    | err what -> what
 
 let selection : () -> () / log, ended :=
   | () -> (
