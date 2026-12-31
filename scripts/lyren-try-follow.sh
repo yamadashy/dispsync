@@ -41,7 +41,8 @@ finish() {
   trap - EXIT
   set +e
   if [ -n "$follow" ]; then
-    kill -TERM "$follow" 2> /dev/null
+    # One that comes while follow is being started can be lost, so until it is gone.
+    while kill -TERM "$follow" 2> /dev/null; do sleep 0.2; done
     wait "$follow" || ended=$?
     [ $status != 0 ] || status=$ended
     sleep 0.2
