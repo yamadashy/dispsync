@@ -433,6 +433,51 @@ final class SetupEngineTests: XCTestCase {
         XCTAssertEqual(SetupRecordStore(defaults: defaults).load(), [])
         XCTAssertNil(defaults.object(forKey: "setupRestore"))
     }
+
+    // MARK: With the sensor's changes left alone
+
+    func testTheReportsOfItsOwnSliderMovesAreNotTheOwners() {
+        let engine = desk.engine()
+        engine.setSync(true)
+        engine.setFollowsSensor(false)
+        desk.run(engine, for: 3)
+        let held = dell.value
+        desk.wander = { _ in 0.5 }  // The sensor makes it darker, which is not followed.
+        desk.run(engine, for: 3)
+        XCTAssertEqual(dell.value, held)
+
+        var moves = desk.sliderWrites.count
+        /// macOS reports each move of the slider as if the owner had made it.
+        func report() {
+            guard desk.sliderWrites.count > moves else { return }
+            moves = desk.sliderWrites.count
+            engine.userChangedBrightness(isFinished: false)
+        }
+        engine.setSetup(demand(level: 60))
+        desk.run(engine, for: 6, each: report)
+        XCTAssertGreaterThan(moves, 0)
+        XCTAssertNotEqual(dell.value, held)
+        engine.setSetup(nil)
+        desk.run(engine, for: 1, each: report)
+        engine.userChangedBrightness(isFinished: true)
+        desk.run(engine, for: 5)
+        XCTAssertEqual(dell.value, held)
+    }
+
+    func testKeepingTheResultMatchesTheBuiltInDisplayAsItIsNow() {
+        let engine = desk.engine()
+        engine.setSync(true)
+        engine.setFollowsSensor(false)
+        desk.run(engine, for: 3)
+        desk.wander = { _ in 0.5 }
+        engine.setSetup(demand())
+        desk.run(engine, for: 3)
+        let shown = dell.value
+        engine.setSettings(new, for: "A")
+        engine.keepSetup()
+        desk.run(engine, for: 5)
+        XCTAssertEqual(dell.value, shown)
+    }
 }
 
 /// When the setup opens by itself.

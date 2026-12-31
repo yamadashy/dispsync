@@ -53,6 +53,8 @@ public struct SyncStatus: Equatable {
     public var problem: Problem?
     /// While a guided setup runs and its monitor answers.
     public var setup: SetupStatus?
+    /// False once macOS has kept quiet about changes of the built-in brightness, so all of them are followed.
+    public var canTellUserChanges = true
     public init() {}
 }
 
@@ -93,6 +95,45 @@ public final class SyncEngine {
         static let conflictWindow = 600.0
         /// How long to look at the monitors for a reason other than sync, such as finding new ones.
         static let brief = 10.0
+        /// How long the monitors follow after the owner changed the built-in brightness. macOS confirms a change
+        /// about 1 s after the last one, and the brightness has arrived by then.
+        static let afterUserChange = 2.0
+        static let afterConfirmation = 0.3
+        /// After wake the built-in brightness counts as settled once it stood this long. Pauses of up to 2.0 s
+        /// were seen before the sensor started to move it.
+        static let steady = 2.5
+        /// How long to wait for that at most. The longest seen was 9.0 s of changes, and `steady` comes on top.
+        static let arrival = 12.0
+        /// macOS reports a change at once, so after this long it is not going to.
+        static let report = 2.0
+    }
+
+    /// The built-in display's brightness, in both ways to match it.
+    private struct Level {
+        var nits: Double?
+        var slider: Double?
+    }
+
+    /// The built-in display is back, but macOS and the sensor may still be moving its brightness.
+    private struct Arrival {
+        let at: TimeInterval
+        var nits = 0.0
+        var steadySince: TimeInterval
+
+        init(at: TimeInterval) { (self.at, steadySince) = (at, at) }
+
+        mutating func isOver(nits new: Double, at time: TimeInterval) -> Bool {
+            if abs(new - nits) > new * 0.01 { (nits, steadySince) = (new, time) }
+            return time - steadySince >= Timing.steady || time - at >= Timing.arrival
+        }
+    }
+
+    /// Changes of the slider that macOS did not report.
+    private struct Silence {
+        /// Where the slider was when it last was in order. Nil to start from the next reading.
+        var slider: Double?
+        var movedAt: TimeInterval?
+        var count = 0
     }
 
     /// What is known about a monitor that answers.
@@ -183,6 +224,18 @@ public final class SyncEngine {
     private var unrestored: [SetupRecord]
     private let saveUnrestored: ([SetupRecord]) -> Void
     private var briefUntil = -Double.infinity
+    private var followsSensor = true
+    // These are kept up to date also while the sensor is followed, but only used while it is not.
+    /// What the monitors stay matched to. Nil to take the next reading.
+    private var held: Level?
+    private var arrival: Arrival?
+    /// The built-in display was off or gone at the last reading.
+    private var wasOff = false
+    /// The owner is changing the built-in brightness until then.
+    private var userUntil = -Double.infinity
+    /// When a guided setup last moved the slider, which macOS reports like a change by the owner.
+    private var setupMovedSliderAt = -Double.infinity
+    private var silence = Silence()
 
     /// `readNits` and `readSlider` return nil when the built-in display is off or gone.
     /// `readSlider` gives the system's brightness slider, 0-1, and `writeSlider` sets it. `hasOtherScreen` tells whether
@@ -221,8 +274,26 @@ public final class SyncEngine {
         conflicts = [:]
         screenProblem = nil
         wanted = [:]
+        held = nil
         lookAgain()
     }
+
+    /// Whether the monitors follow every change of the built-in brightness, or only the owner's.
+    /// The latter needs `userChangedBrightness` and `brightnessWasReported`.
+    public func setFollowsSensor(_ on: Bool) {
+        followsSensor = on || !status.canTellUserChanges
+        held = nil
+        silence = Silence()
+    }
+
+    /// macOS reported that the owner changes the built-in brightness, or has just finished.
+    public func userChangedBrightness(isFinished: Bool) {
+        guard !asleep, setup == nil, now() - setupMovedSliderAt >= Timing.afterUserChange else { return }
+        userUntil = now() + (isFinished ? Timing.afterConfirmation : Timing.afterUserChange)
+    }
+
+    /// macOS reported a change of the built-in brightness, whatever its reason.
+    public func brightnessWasReported() { silence = Silence() }
 
     /// A slider was moved. `value` is a percentage for the built-in display and DDC/CI units
     /// for a monitor. A monitor's is written by `tick`, at the rate syncing writes at.
@@ -232,6 +303,7 @@ public final class SyncEngine {
         case .builtIn:
             guard isBuiltInAdjustable(nits: readNits(), slider: readSlider()) else { return }
             writeSlider(min(max(value / 100, 0), 1))
+            if setup == nil { userUntil = now() + Timing.afterUserChange }
         case .monitor(let id):
             // With sync on, the monitor follows the built-in display.
             guard !status.syncOn, setup?.demand.monitorID != id, let link = monitors.first(where: { $0.id == id })?.link else { return }
@@ -290,6 +362,7 @@ public final class SyncEngine {
     public func keepSetup() {
         returnBuiltIn()
         setup = nil
+        held = nil
         saveUnrestored(unrestored)
     }
 
@@ -299,10 +372,15 @@ public final class SyncEngine {
     /// Follows the displays for a few seconds, also without sync. Writes only what a setup left behind.
     public func lookBriefly() { briefUntil = now() + Timing.brief }
 
+    private func moveSlider(to value: Double) {
+        setupMovedSliderAt = now()
+        writeSlider(value)
+    }
+
     private func returnBuiltIn() {
         guard writesAllowed, setup?.isBuiltInMoved == true, let slider = setup?.before?.slider else { return }
         setup?.isBuiltInMoved = false
-        writeSlider(slider)
+        moveSlider(to: slider)
     }
 
     private func endSetup(atOnce: Bool) {
@@ -346,10 +424,12 @@ public final class SyncEngine {
             setup?.isBuiltInMoved = true
             setup?.before?.writtenSlider = new
             saveSetup()
-            writeSlider(new)
+            moveSlider(to: new)
         }
         if setup?.kept == nil, let hold = setup?.hold, hold.isSettled {
-            setup?.kept = target(monitors[index], with: current.demand.settings, nits: hold.steadyNits)
+            // On its own line, because it reads `setup`.
+            let kept = target(monitors[index], with: current.demand.settings, nits: hold.steadyNits)
+            setup?.kept = kept
         }
         let id = monitors[index].id
         if let target = target(monitors[index]) { follow(target, at: index) } else { checkIfDue(index) }
@@ -380,7 +460,7 @@ public final class SyncEngine {
                 // Someone else's change stays.
                 if !SetupRecord.isSame(slider, before), let written = unrestored[index].writtenSlider,
                    SetupRecord.isSame(slider, written) {
-                    writeSlider(before)
+                    moveSlider(to: before)
                 } else {
                     unrestored[index].slider = nil
                 }
@@ -417,10 +497,12 @@ public final class SyncEngine {
         asleep = true
         monitors = []
         wanted = [:]
+        userUntil = -.infinity
     }
 
     public func didWake() {
         asleep = false
+        arrival = Arrival(at: now())
         displaysChanged()
         scanAt = now() + Timing.retry.lowerBound  // monitors need a moment
     }
@@ -445,6 +527,8 @@ public final class SyncEngine {
         if nits != status.nits { lastNitsChange = now() }
         status.nits = nits
         slider = readSlider().flatMap { (0...1).contains($0) ? $0 : nil }
+        updateHeld()
+        checkReports()
 
         if isScanDue { scan() }
         guard setup == nil else {
@@ -465,6 +549,51 @@ public final class SyncEngine {
         }
         wanted = wanted.filter { id, _ in monitors.contains { $0.id == id && $0.link != nil } }
         report()
+    }
+
+    // MARK: What to match
+
+    /// While a guided setup runs, the monitor follows whatever the setup does to the built-in display.
+    private var matched: Level {
+        if followsSensor || setup != nil { return Level(nits: status.nits, slider: slider) }
+        // With the display off or its brightness still on the move, the monitors are left as they are.
+        guard status.nits != nil, arrival == nil, let held else { return Level() }
+        return held
+    }
+
+    private func updateHeld() {
+        guard setup == nil else { return }
+        guard let nits = status.nits else {
+            // Dark because its slider is at zero is not off, and neither is on its way up from there.
+            if slider != 0 && now() > userUntil { wasOff = true }
+            return
+        }
+        if wasOff { arrival = Arrival(at: now()) }
+        wasOff = false
+        if arrival != nil {
+            // What the owner does meanwhile is in the value that is matched in the end. What macOS
+            // itself reports as the owner's when the display turns on makes no difference that way.
+            guard arrival!.isOver(nits: nits, at: now()) else { return }
+            (arrival, held) = (nil, nil)
+        }
+        if held == nil || !status.syncOn || now() <= userUntil { held = Level(nits: nits, slider: slider) }
+    }
+
+    /// Without reports, the owner's changes would go unnoticed too, so follow everything then.
+    private func checkReports() {
+        guard !followsSensor else { return }
+        guard let slider, status.nits != nil, arrival == nil, setup == nil, now() > userUntil else {
+            (silence.slider, silence.movedAt) = (nil, nil)
+            return
+        }
+        guard let old = silence.slider else { return silence.slider = slider }
+        guard let movedAt = silence.movedAt else {
+            if abs(slider - old) >= 0.02 { silence.movedAt = now() }
+            return
+        }
+        guard now() - movedAt >= Timing.report else { return }
+        silence = Silence(slider: slider, count: silence.count + 1)
+        if silence.count >= 2 { (followsSensor, status.canTellUserChanges) = (true, false) }
     }
 
     // MARK: Finding the monitors
@@ -554,9 +683,10 @@ public final class SyncEngine {
         return status.syncOn ? target(monitor, with: monitor.settings) : setup.before?.value
     }
 
-    /// `nits` is the built-in display's, if other than the last reading.
+    /// `nits` is the built-in display's, if other than what is matched.
     private func target(_ original: Monitor, with settings: MonitorSettings, nits: Double? = nil) -> UInt16? {
-        guard let link = original.link, let nits = nits ?? status.nits else { return nil }
+        let level = matched
+        guard let link = original.link, let nits = nits ?? level.nits else { return nil }
         var monitor = original
         monitor.settings = settings
         switch monitor.mode {
@@ -565,7 +695,7 @@ public final class SyncEngine {
             return Mapping(ratedMaxNits: maxNits, calibration: monitor.settings.nits)?
                 .vcpValue(forNits: nits, monitorMax: link.max)
         case .percent:
-            guard let slider else { return nil }
+            guard let slider = level.slider else { return nil }
             return Mapping(percentWith: monitor.settings.percent)?
                 .vcpValue(forNits: slider * 100, monitorMax: link.max)
         }

@@ -545,6 +545,269 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertNil(engine.status.issue)
     }
 
+    // MARK: Only the owner's changes
+
+    /// Synced at 200 nits, then set to leave the sensor's changes alone.
+    private func holding() -> SyncEngine {
+        let engine = synced()
+        engine.setFollowsSensor(false)
+        engine.tick()
+        return engine
+    }
+
+    /// The built-in brightness changes, and macOS reports it as it does for real.
+    private func change(_ engine: SyncEngine, to nits: Double, byUser: Bool) {
+        world.nits = nits
+        world.slider = nits / 400
+        engine.brightnessWasReported()
+        if byUser { engine.userChangedBrightness(isFinished: false) }
+    }
+
+    /// The same, with the confirmation a second later.
+    private func press(_ engine: SyncEngine, to nits: Double) {
+        change(engine, to: nits, byUser: true)
+        world.run(engine, for: 1)
+        engine.userChangedBrightness(isFinished: true)
+        world.run(engine, for: 0.5)
+    }
+
+    func testFollowsTheSensorUnlessToldOtherwise() {
+        let engine = synced()
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 2)
+        XCTAssertEqual(dell.value, 25)
+    }
+
+    func testHoldsWhenTheSensorChangesTheBrightnessAndFollowsTheOwner() {
+        let engine = holding()
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 30)
+        XCTAssertEqual(dell.values, [50])
+        XCTAssertEqual(engine.status.nits, 100)
+        press(engine, to: 120)
+        XCTAssertEqual(dell.value, 30)
+        change(engine, to: 300, byUser: false)
+        world.run(engine, for: 30)
+        XCTAssertEqual(dell.values, [50, 30])
+        XCTAssertNil(engine.status.issue)
+    }
+
+    func testHoldsInPercentModeToo() {
+        let engine = holding()
+        world.choose(engine) { $0.mode = .percent }
+        world.run(engine, for: 2)
+        let held = dell.value
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.value, held)
+        press(engine, to: 320)
+        XCTAssertEqual(dell.value, 80)
+    }
+
+    func testAChangeByTheOwnerWhileTheSensorMovesEndsWithTheConfirmation() {
+        let engine = holding()
+        world.run(engine, for: 2) { change(engine, to: world.nits! - 2, byUser: false) }
+        XCTAssertEqual(dell.values, [50])
+        change(engine, to: 160, byUser: true)
+        world.run(engine, for: 1) { change(engine, to: world.nits! - 1, byUser: false) }
+        engine.userChangedBrightness(isFinished: true)
+        world.run(engine, for: 0.6)
+        let end = dell.value
+        XCTAssertLessThan(end, 40)
+        change(engine, to: 40, byUser: false)
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.value, end)
+    }
+
+    func testAChangeByTheOwnerEndsWithoutAConfirmation() {
+        let engine = holding()
+        for nits in [180.0, 160, 140] {  // Each key press gives it more time.
+            change(engine, to: nits, byUser: true)
+            world.run(engine, for: 1.5)
+        }
+        XCTAssertEqual(dell.value, 35)
+        world.run(engine, for: 1)
+        change(engine, to: 300, byUser: false)
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.value, 35)
+    }
+
+    func testThePanelsBuiltInSliderCountsAsTheOwnerWithoutAReport() {
+        let engine = holding()
+        for (slider, nits) in [(80.0, 320.0), (20, 80), (60, 240)] {
+            engine.setBrightness(slider, of: .builtIn)
+            world.nits = nits
+            world.run(engine, for: 5)
+            XCTAssertEqual(Double(dell.value), nits / 4)
+        }
+        XCTAssertTrue(engine.status.canTellUserChanges)
+    }
+
+    func testMatchesOnceWhenSyncOrTheSettingIsSwitched() {
+        let engine = holding()
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 5)
+        engine.setSync(false)
+        engine.setSync(true)
+        world.run(engine, for: 2)
+        XCTAssertEqual(dell.value, 25)
+        change(engine, to: 200, byUser: false)
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.value, 25)
+        engine.setFollowsSensor(true)
+        world.run(engine, for: 2)
+        XCTAssertEqual(dell.value, 50)
+        engine.setFollowsSensor(false)
+        engine.tick()
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.value, 50)
+    }
+
+    func testMatchesAtTheStart() {
+        let engine = world.engine()
+        engine.setFollowsSensor(false)
+        engine.setSync(true)
+        world.run(engine, for: 2)
+        XCTAssertEqual(dell.value, 50)
+    }
+
+    func testACalibrationAndANewMonitorUseTheHeldBrightness() {
+        let engine = holding()
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 5)
+        world.displays = [dell, world.lg]
+        world.choose(engine, "L") { $0.mode = .percent }
+        engine.displaysChanged()
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.value, 50)
+        XCTAssertEqual(world.lg.value, 50)
+        world.choose(engine) { $0.nits = Calibration(bright: -20) }
+        world.run(engine, for: 1)
+        XCTAssertEqual(dell.value, 40)
+    }
+
+    /// Asleep for an hour, during which the monitor came back different.
+    private func wake(_ engine: SyncEngine) {
+        engine.willSleep()
+        world.time += 3600
+        dell.value = 93
+        dell.writes = []
+        engine.didWake()
+    }
+
+    func testMatchesOnceAfterWakeWhenTheBrightnessHasSettled() {
+        let engine = holding()
+        wake(engine)
+        world.run(engine, for: 0.6)
+        change(engine, to: 180, byUser: false)
+        world.run(engine, for: 2)  // the longest pause that was seen
+        let start = world.time
+        world.run(engine, for: 6.4) { change(engine, to: 180 - 12 * (world.time - start), byUser: false) }
+        change(engine, to: 100, byUser: false)
+        XCTAssertEqual(dell.values, [])
+        world.run(engine, for: 4)
+        XCTAssertEqual(dell.values, [25])
+        change(engine, to: 300, byUser: false)
+        world.run(engine, for: 30)
+        XCTAssertEqual(dell.values, [25])
+        XCTAssertNil(engine.status.issue)
+        press(engine, to: 200)
+        XCTAssertEqual(dell.value, 50)
+    }
+
+    func testDoesNotWaitForeverForTheBrightnessToSettle() {
+        let engine = holding()
+        wake(engine)
+        var step = 0.0
+        world.run(engine, for: 11.5) { step += 1; change(engine, to: 100 + step, byUser: false) }
+        XCTAssertEqual(dell.values, [])
+        world.run(engine, for: 5) { step += 1; change(engine, to: 100 + step, byUser: false) }
+        XCTAssertEqual(dell.values.count, 1)
+    }
+
+    func testAKeyRightAfterWakeCountsAndTheReportOfMacOSDoesNot() {
+        let engine = holding()
+        wake(engine)
+        change(engine, to: 60, byUser: true)  // macOS itself, as the display turns on
+        world.run(engine, for: 1.2)
+        change(engine, to: 100, byUser: false)
+        XCTAssertEqual(dell.values, [])
+        world.run(engine, for: 0.8)
+        press(engine, to: 160)
+        XCTAssertEqual(dell.values, [])
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.values, [40])
+        change(engine, to: 300, byUser: false)
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.values, [40])
+    }
+
+    func testAKeyAtTheEndOfTheWaitIsFollowedToItsEnd() {
+        let engine = holding()
+        wake(engine)
+        var step = 0.0
+        world.run(engine, for: 11.8) { step += 1; change(engine, to: 100 + step, byUser: true) }
+        press(engine, to: 320)
+        XCTAssertEqual(dell.value, 80)
+    }
+
+    func testOpeningTheLidIsLikeWaking() {
+        let engine = holding()
+        world.nits = nil
+        world.slider = nil
+        world.run(engine, for: 60)
+        change(engine, to: 60, byUser: true)
+        world.run(engine, for: 2)
+        change(engine, to: 100, byUser: false)
+        world.run(engine, for: 2)
+        XCTAssertEqual(dell.values, [50])
+        world.run(engine, for: 3)
+        XCTAssertEqual(dell.values, [50, 25])
+        change(engine, to: 300, byUser: false)
+        world.run(engine, for: 10)
+        XCTAssertEqual(dell.values, [50, 25])
+    }
+
+    func testTurningTheBrightnessUpFromZeroIsNoReturn() {
+        let engine = holding()
+        press(engine, to: 0)
+        world.run(engine, for: 10)
+        engine.userChangedBrightness(isFinished: false)
+        world.slider = 0.25  // before the display gets there
+        world.run(engine, for: 0.2)
+        change(engine, to: 100, byUser: true)
+        world.run(engine, for: 0.6)
+        XCTAssertEqual(dell.value, 25)
+    }
+
+    func testFollowsEverythingOnceMacOSKeepsQuiet() {
+        let engine = holding()
+        for nits in [100.0, 300] {
+            XCTAssertTrue(engine.status.canTellUserChanges)
+            (world.nits, world.slider) = (nits, nits / 400)
+            world.run(engine, for: 5)
+        }
+        XCTAssertFalse(engine.status.canTellUserChanges)
+        XCTAssertEqual(dell.value, 75)
+        engine.setFollowsSensor(false)
+        (world.nits, world.slider) = (200, 0.5)
+        world.run(engine, for: 5)
+        XCTAssertEqual(dell.value, 50)
+    }
+
+    func testOneUnreportedChangeIsForgiven() {
+        let engine = holding()
+        for nits in [100.0, 300, 100, 300] {
+            (world.nits, world.slider) = (nits, nits / 400)
+            world.run(engine, for: 5)
+            engine.brightnessWasReported()
+            world.run(engine, for: 1)
+        }
+        XCTAssertTrue(engine.status.canTellUserChanges)
+        XCTAssertEqual(dell.values, [50])
+    }
+
     // MARK: Sliders
 
     /// Sync off and the panel open, as when a monitor's slider shows.
