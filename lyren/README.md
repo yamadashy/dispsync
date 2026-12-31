@@ -4,16 +4,17 @@ Parts of Dispsync in the Lyren language, as commands. The app does not use them.
 
 - `nits` prints the built-in display's nits and the value a 400-nit monitor would get in the nits mode. It never writes to a display.
 - `monitor` reads the brightness of an external monitor over DDC/CI, and can set it.
+- `follow` keeps one monitor in step with the built-in display until Ctrl-C, and then puts its first brightness back.
 
 | Folder | What is in it |
 | --- | --- |
 | [app/](app) | The programs, in Lyren |
-| [native/](native) | Two helpers in C, for what Lyren cannot do yet |
+| [native/](native) | Two helpers in C and a script, for what Lyren cannot do yet |
 | [tests/](tests) | The tests. Some read the tables in [fixtures/](../fixtures), as the Swift tests do |
 
 ## Build
 
-It needs Lyren `893a624db6a71f6f5d44baaac2c15b95cb7bbba38508d66ffb9dd69766cb3361` (main, 30 December 2026) on Apple silicon. Newer versions refuse both programs. There is no Mac download, so build it in a folder of its own (about 30 seconds, 85 MB, needs Xcode's command line tools):
+It needs Lyren `893a624db6a71f6f5d44baaac2c15b95cb7bbba38508d66ffb9dd69766cb3361` (main, 30 December 2026) on Apple silicon. Newer versions refuse the programs. There is no Mac download, so build it in a folder of its own (about 30 seconds, 85 MB, needs Xcode's command line tools):
 
 ```sh
 git clone https://github.com/lyren-lang/lyren.git && cd lyren
@@ -44,27 +45,33 @@ monitor dell                         # a part of the name, if there are several
 monitor would-set 50                 # prints the bytes that would set 50, sends nothing
 monitor set 50                       # CHANGES the brightness, and reads it back
 scripts/lyren-try-set.sh PATH_TO_LYR # CHANGES the real Dell by 5 and puts it back
+follow --dry-run                     # follows, and only says what it would send
+follow dell                          # CHANGES the brightness until Ctrl-C
+follow 28.88 11.59 dell              # the same with the app's Bright and Dark
+scripts/lyren-try-follow.sh PATH_TO_LYR   # CHANGES the real Dell for 30 seconds and puts it back
 ```
 
-Quit the Dispsync app before the last two, since it writes to the monitor too. `set` does not save the old value, it only prints it.
+Quit the Dispsync app before all that change something, since it writes to the monitor too. `follow` does not start while the app runs, except as a dry run. `set` does not save the old value, it only prints it. With `--verbose`, `follow` also says what it reads.
 
 ## What is not Lyren
 
 - [headroom.c](native/headroom.c) reads the HDR headroom with the function the Swift version uses, and prints it as a whole number. Lyren cannot take a float from a C function.
 - [ddc.c](native/ddc.c) carries the bytes to the monitor and back, because Lyren cannot pass bytes to a C function or link IOKit. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others.
+- [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
 - `ioreg`, a tool of macOS, reads the backlight level and lists the monitors.
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 14 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 17 changes.
 
 - The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
 - It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
-- A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [monitor.lyr](app/monitor.lyr)).
+- A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [bus.lyr](app/bus.lyr)).
+- `follow` sends no value that the monitor should have already, none above the maximum, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
 
 Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the C helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can build the request from a number of its own.
 
-The prover has 23,040 steps for a whole program, of which `nits` uses 18,696 and `never_falls.lyr` 19,383. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
+The prover has 23,040 steps for a whole program, of which `nits` uses 18,696 and `never_falls.lyr` 19,383. `follow` is close to the limit too, so it leaves reading **Bright** and **Dark** to a small program, `dispsync-line`. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
 
 ## Differences from Swift
 
@@ -75,4 +82,16 @@ The prover has 23,040 steps for a whole program, of which `nits` uses 18,696 and
 - The level and the headroom are read by two programs, one after the other, so they can disagree for a moment while HDR content comes or goes.
 - If one monitor has DDC/CI and another does not, `monitor` asks for a name, while `dispsync` picks the first kind by itself.
 
-`lyren-compare.sh` expects exactly the known differences: 181 values and 500 shown nits in 83,227 rows, most of them chosen at the edges, and none in the DDC/CI bytes.
+`follow` has the rules and times of `SyncEngine.swift`: at most one value in 150 ms, reading back, waiting longer after each failure, giving way when something else keeps changing the brightness, and reading again after sleep, a closed lid or a pulled cable. What differs:
+
+- A value stays if a display 0.5 % darker or brighter would ask for it. Without that, readings that go back and forth at a rounding edge make Swift send about three values a second.
+- It follows one monitor, in the nits mode with 400 nits. After its first answer it never moves on to another monitor.
+- It does not read the monitor while the built-in display is off, only afterwards.
+- A maximum other than 100 can give a value that differs by 1, since it rounds to a whole percentage first.
+- It gets no messages from macOS. It takes more than 5 seconds without a look for sleep.
+- When something else keeps changing the brightness, it ends, and does not put the first brightness back.
+- It looks for the app only when it starts, and every few minutes when the script starts it again.
+
+`lyren-compare.sh` also runs [scenarios.txt](tests/scenarios.txt) through both. [scenarios_known.txt](tests/scenarios_known.txt) has the lines that differ.
+
+For `nits`, `lyren-compare.sh` expects exactly the known differences: 181 values and 500 shown nits in 83,227 rows, most of them chosen at the edges, and none in the DDC/CI bytes.
