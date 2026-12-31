@@ -57,7 +57,7 @@ Quit the Dispsync app before all that change something, since it writes to the m
 
 - [headroom.c](native/headroom.c) reads the HDR headroom with the function the Swift version uses, and prints it as a whole number. Lyren cannot take a float from a C function.
 - [ddc.c](native/ddc.c) carries the bytes to the monitor and back, because Lyren cannot pass bytes to a C function or link IOKit. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others.
-- [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
+- [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, for example because it ran out of memory, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
 - [nits.sh](native/nits.sh) is the command `nits`. It starts the program (`dispsync-nits`) again about every six hours, for the same reason. The present reading is then printed once more.
 - `ioreg`, a tool of macOS, reads the backlight level and lists the monitors.
 
@@ -72,7 +72,7 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 
 Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the C helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can build the request from a number of its own.
 
-The prover has 23,040 steps for a whole program, of which `nits` uses 18,696 and `never_falls.lyr` 19,383. `follow` is close to the limit too, so it leaves reading **Bright** and **Dark** to a small program, `dispsync-line`. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
+The prover has 23,040 steps for a whole program, and `never_falls.lyr` uses 19,319 of them. `follow` is the closest to the limit, with room for about two more small proofs. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
 
 ## Differences from Swift
 

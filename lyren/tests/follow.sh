@@ -11,7 +11,7 @@ dir=$(mktemp -d)
 trap '/bin/rm -rf "$dir"' EXIT
 
 mkdir "$dir/bin"
-cp bin/follow bin/dispsync-follow bin/dispsync-line bin/monitor "$dir/bin"
+cp bin/follow bin/dispsync-follow bin/monitor "$dir/bin"
 # The level of the built-in display is in "nits". If that has two words, it changes between
 # them with every look. "monitors" has a port and a name in each line.
 cat > "$dir/bin/ioreg" <<'STUB'

@@ -7,6 +7,5 @@ let {pub} app := package (
     binary (name := "nits"),
     binary (name := "monitor"),
     binary (name := "follow"),
-    binary (name := "line"),
   ],
 )

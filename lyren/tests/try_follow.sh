@@ -10,7 +10,7 @@ trap '/bin/rm -rf "$dir"' EXIT
 bin=$dir/trial/lyren/bin
 mkdir -p "$bin" "$dir/trial/scripts" "$dir/trial/tmp"
 cp scripts/lyren-try-follow.sh "$dir/trial/scripts"
-cp lyren/bin/{follow,dispsync-follow,dispsync-line,monitor} "$bin"
+cp lyren/bin/{follow,dispsync-follow,monitor} "$bin"
 printf '#!/bin/bash\n' > "$dir/trial/scripts/lyren-build.sh"
 cat > "$bin/ioreg" <<'STUB'
 #!/bin/bash

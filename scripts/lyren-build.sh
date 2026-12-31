@@ -15,7 +15,6 @@ cp .work/dev/app/monitor bin/
 "$lyr" build --dialect full --memory 1024 app/nits.lyr --out bin/dispsync-nits
 cp native/nits.sh bin/nits
 "$lyr" build --dialect full --memory 1024 app/follow.lyr --out bin/dispsync-follow
-cp .work/dev/app/line bin/dispsync-line
 cp native/follow.sh bin/follow
 cc -O2 -Wall native/headroom.c -o bin/dispsync-headroom -framework CoreGraphics -framework CoreDisplay
 cc -O2 -Wall native/ddc.c -o bin/dispsync-ddc -framework CoreFoundation -framework IOKit

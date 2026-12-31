@@ -26,6 +26,7 @@ let env.core.(
   text.(str, string),
 )
 let env.package.(
+  adjustments.(line_in),
   aim.(aim_of),
   percent.(headroom, level, line, line_of, reading, tenths),
   readings.(headroom_in, level_of),
@@ -493,36 +494,13 @@ let options : string -> string -> u32 -> bool -> bool -> exit / row :=
           argument (at + 3)
         )
 
-// dispsync-line reads the two numbers, since f64.parse alone would take a quarter of the
-// prover's steps, and there are not that many left here.
-let line_in :
-  string -> string -> result line string / async, process, alloc, fail oom :=
-  | bright dark -> match bus.output_of "dispsync-line" (
-    tool "dispsync-line"
-      |> with_argument bright
-      |> with_argument dark
-  ) with
-    | err what -> err what
-    | ok ended -> match ended.status with
-      | 0 -> line_said (string.view ended.text)
-      | _ -> err "${text.trim (string.view ended.text)}"
-
-let line_said : str -> result line string :=
-  | said -> match text.cut " " (text.trim said) with
-    | none -> err "dispsync-line gave something else"
-    | some (rise, start) ->
-      match (parse.natural 400000000 rise, parse.natural 225500000 start) with
-        | (ok r, ok s) when (r ≤ 400000000) ∧ (s ≤ 225500000) ∧ (r + s ≤ 400500000) ->
-          ok (r, s)
-        | _ -> err "dispsync-line gave something else"
-
 let words :
   string -> string -> bool -> bool -> string -> option string -> option string ->
     option string -> exit / row :=
   | dir parent live verbose name none _ _ ->
     begin dir parent live verbose (plain ()) name
   | dir parent live verbose bright (some dark) name none -> (
-    match line_in bright dark with
+    match line_in (string.view bright) (string.view dark) with
       | err what -> refused what
       | ok l     -> match name with
         | none      -> begin dir parent live verbose l ""
