@@ -1,0 +1,46 @@
+// Reads the tables in fixtures/ for the tests beside this file.
+let env.core.(
+  bool.(false, true),
+  num.(u32),
+  option.(none, some),
+  result.(err, ok),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(host.(tool, with_argument), process, text, testing.(expect, missed))
+
+// Calls check with every row, after the names of the columns. A table that is missing, has
+// other columns or no rows is a miss. The path counts from the folder lyren.
+let {pub} rows : str -> str -> (str -> () / e) -> () / async, process, missed, e :=
+  | name columns check ->
+    match process.output (tool "cat" |> with_argument "../fixtures/${name}") with
+      | err _    -> expect "cat did not run" ""
+      | ok ended -> match text.cut "\n" (string.view ended.text) with
+        | none -> expect "no ${name}" ""
+        | some (first, rest) -> (
+          expect "${first}" "${columns}";
+          match text.lines (counted check) 0 rest with
+            | 0 -> expect "no rows" ""
+            | _ -> ()
+        )
+
+// expect, and a miss names the row.
+let {pub} same : str -> str -> str -> () / missed :=
+  | row found wanted -> expect "${found} in ${row}" "${wanted} in ${row}"
+
+let counted : (str -> () / e) -> u32 -> str -> u32 / e :=
+  | check n row -> (
+    check row;
+    n + 1
+  )
+
+// The cell at a place in a row, from 0.
+let {pub} cell : u32 -> str -> str :=
+  | 0 row -> (
+    match text.cut "\t" row with
+      | some (first, _) -> first
+      | none            -> row
+  )
+  | n row -> match text.cut "\t" row with
+    | some (_, rest) -> cell (n - 1) rest
+    | none           -> ""

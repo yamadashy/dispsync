@@ -1,0 +1,48 @@
+#!/bin/bash
+# What the build proves: the same source with one thing wrong must be refused, by the check of
+# never_falls.lyr (law) or by the build of a program.
+# Usage: tests/refused.sh PATH_TO_LYR
+set -eu
+lyr=$(realpath "$1")
+cd "$(dirname "$0")/.."
+dir=$(mktemp -d)
+trap '/bin/rm -rf "$dir"' EXIT
+
+# refuse NAME law|PROGRAM FILE CODE SED [MESSAGE]: the change to the FILE in app/ is for sed.
+refuse() (
+  at="$dir/$1"
+  mkdir "$at" && cp -R .config.lyr app "$at"
+  sed "$5" "app/$3" > "$at/app/$3"
+  ! cmp -s "app/$3" "$at/app/$3" || { echo "FAIL $1 changes nothing"; exit 1; }
+  cd "$at"
+  case $2 in
+    law) said=$("$lyr" check app/never_falls.lyr 2>&1) ;;
+    *)   said=$("$lyr" build "//app:$2" --profile dev 2>&1) ;;
+  esac && { echo "FAIL $1 was not refused"; exit 1; }
+  # In a file of the program. N31 is called a warning, but nothing is built.
+  [[ $said =~ (^|/|$'\n')app/[a-z_]+\.lyr:[0-9]+:[0-9]+\ +(error|warning)\[$4\]\ ([^$'\n']*) && ${BASH_REMATCH[3]} = "${6-}"* ]] ||
+    { echo "FAIL $1 was refused with something else: $said"; exit 1; }
+)
+changes=()
+change() { refuse "$@" & changes+=($!); }
+# The value is the right one, and from 0 to 100.
+change over     nits percent.lyr  N30 's/300 < raised/301 < raised/'
+change under    nits percent.lyr  N31 's/200 ≤ raised/199 ≤ raised/'
+change top      nits percent.lyr  N30 's/(level, gain, base, whole, 100)/(level, gain, base, whole, 99)/'
+change other    nits percent.lyr  N31 's/(level, gain, base, whole, p)$/(0, gain, base, whole, p)/'
+# It never falls.
+change falls    nits percent.lyr  N31 's/(raised - 200)/(300 - raised)/'
+change order    law  never_falls.lyr N30 's/(n ≤ n2) ∧/(n2 ≤ n) ∧/'
+change base     law  never_falls.lyr N30 's/ ∧ (b = b2) ∧/ ∧/'
+change loose    law  answer.lyr   N30 '/(p = 100) ∨/d'
+# Nothing overflows, and the readings are within the limits this needs.
+change rise     nits percent.lyr  N31 's/rise \* 8,/rise * 9,/'
+change headroom nits percent.lyr  N31 's/(0 < n) ∧ (n ≤ 2147483648)/n ≤ 2147483648/'
+change level    nits readings.lyr N31 's/| ok n when n ≤ 4294967295 -> ok n/| ok n -> ok n/'
+change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| ok n -> ok n/'
+# No value goes to a monitor that was not compared with its maximum, or with a made-up one.
+change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
+change made_up monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
+for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
+[ -z "${bad:-}" ] || exit 1
+echo "${#changes[@]} changes refused"

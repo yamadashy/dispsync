@@ -4,10 +4,9 @@
 # Quit the Dispsync app first, since it writes to the monitor too. This does not quit it.
 # If anything fails, or this is interrupted or terminated, the old brightness is set again.
 # Only kill -9, a crash or a power cut can prevent that, so it prints the command to do it by hand.
-# Usage: ./try_set.sh PATH_TO_LYR
+# Usage: scripts/lyren-try-set.sh PATH_TO_LYR
 set -euo pipefail
-cd "$(dirname "$0")"
-[ $# = 1 ] || { echo "usage: ./try_set.sh PATH_TO_LYR" >&2; exit 2; }
+[ $# = 1 ] || { echo "usage: scripts/lyren-try-set.sh PATH_TO_LYR" >&2; exit 2; }
 
 # The status 1 says that there is none. Any other one says that pgrep did not work. The
 # command-line tool has the same name, and must not run now either.
@@ -22,13 +21,14 @@ app_is_off() {
 }
 
 app_is_off
-./build_monitor.sh "$1" > /dev/null
-export PATH="$PWD:$PATH"
+"$(dirname "$0")/lyren-build.sh" "$1" > /dev/null
+cd "$(dirname "$0")/.."
+export PATH="$PWD/lyren/bin:$PATH"
 
 # Reads the monitor with this part of its name into name, now and max.
 look() {
   local said
-  said=$(./monitor "$1" 2>&1) || { echo "$said"; return 1; }
+  said=$(monitor "$1" 2>&1) || { echo "$said"; return 1; }
   [[ $said =~ ^(.*):\ brightness\ ([0-9]+)\ of\ ([0-9]+)$ ]] || { echo "not understood: $said"; return 1; }
   name=${BASH_REMATCH[1]} now=${BASH_REMATCH[2]} max=${BASH_REMATCH[3]}
 }
@@ -36,7 +36,7 @@ look() {
 # Sets the brightness, and reads it once more with a new process.
 change() {
   local said
-  said=$(./monitor set "$1" "$name" 2>&1) || { echo "$said"; return 1; }
+  said=$(monitor set "$1" "$name" 2>&1) || { echo "$said"; return 1; }
   echo "$said"
   look "$name" || return 1
   echo "$name: brightness $now of $max"
@@ -70,7 +70,7 @@ trap 'exit 143' TERM
 look dell || exit 1
 old=$now
 if [ "$old" -ge 5 ]; then new=$((old - 5)); else new=$((old + 5)); fi
-by_hand="cd '$PWD' && PATH=\"\$PWD:\$PATH\" ./monitor set $old '$name'"
+by_hand="cd '$PWD' && PATH=\"\$PWD/lyren/bin:\$PATH\" lyren/bin/monitor set $old '$name'"
 echo "$name: brightness $old of $max. Trying $new, and then $old again."
 echo "By hand, if this gets killed: $by_hand"
 

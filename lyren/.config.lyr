@@ -1,0 +1,53 @@
+let env.std.build.(
+  build, full, member, native, profile, run, task, test, workspace,
+)
+
+let dev := profile (name := "dev", backend := native)
+
+// lyr check passes over a library of the full dialect that no program uses, even if it is
+// wrong. So the proof is checked as a file. That also gives it a limit of steps of its own.
+let proof := task (
+  name   := "never_falls",
+  action := run ["lyr", "check", "app/never_falls.lyr"],
+)
+
+let programs := [
+  proof,
+  task (
+    name   := "nits",
+    action := build (target := "//app:nits", profile := dev),
+  ),
+  task (
+    name   := "monitor",
+    action := build (target := "//app:monitor", profile := dev),
+  ),
+]
+
+// lyr test runs these.
+let tests := [
+  task (name := "percent",       action := test "tests/percent.lyr"),
+  task (name := "readings",      action := test "tests/readings.lyr"),
+  task (name := "rising",        action := test "tests/rising.lyr"),
+  task (name := "ddc",           action := test "tests/ddc.lyr"),
+  task (name := "mapping_table", action := test "tests/mapping_table.lyr"),
+  task (name := "ddc_tables",    action := test "tests/ddc_tables.lyr"),
+]
+
+let build_all := task (name := "build", after := programs)
+
+let test_all  := task (name := "test",  after := tests)
+
+let steps     := [
+  build_all,
+  test_all,
+  task (name := "check", after := [build_all, test_all]),
+  ..programs
+]
+
+// Only what is Lyren. ../scripts/lyren-build.sh and lyren-test.sh do the C helpers too.
+let {pub} root := workspace (
+  members  := [member (name := "app", path := "app", tasks := tests)],
+  profiles := [dev],
+  tasks    := steps,
+  dialect  := full,
+)

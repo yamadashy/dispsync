@@ -16,7 +16,7 @@ let env.core.(
   task.(async),
   text.(str, string),
 )
-let env.ddc
+let env.package.ddc
 let env.std.(
   encoding.hex,
   host.(

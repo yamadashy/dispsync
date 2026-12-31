@@ -1,5 +1,2 @@
-nits
-dispsync-headroom
-.work
-monitor
-dispsync-ddc
+.work/
+bin/

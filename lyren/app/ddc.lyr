@@ -1,6 +1,6 @@
 // DDC/CI for one setting of an external monitor, its brightness (VCP code 0x10): the bytes
 // of the requests, what a reply says, when to ask again, and which monitor to ask. Nothing
-// here talks to a monitor. monitor.lyr does, and ddc_test.lyr has the tests.
+// here talks to a monitor. monitor.lyr does, and tests/ddc.lyr has the tests.
 //
 // The layout follows DDCPacket.swift, and that follows m1ddc (MIT, THIRD_PARTY_LICENSES).
 let env.core.(

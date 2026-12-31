@@ -1,7 +1,7 @@
 // A test with random inputs, not a proof. never_falls.lyr proves the same about any two
 // answers; this also runs the way from a line and a reading to the two answers.
 let env.core.(num.(i64, u64))
-let env.percent.(bright, dark, headroom, level, line_of, value)
+let env.deps.app.percent.(bright, dark, headroom, level, line_of, value)
 let env.std.testing.(it, missed, suite)
 let env.std.testing.sample.(between, draw, each, up_to)
 

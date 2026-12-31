@@ -1,0 +1,5 @@
+let env.std.build.(binary, package)
+
+// never_falls.lyr is a proof and not a target. As a library it would never be checked, see
+// the workspace.
+let {pub} app := package (targets := [binary (name := "nits"), binary (name := "monitor")],)

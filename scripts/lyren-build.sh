@@ -1,7 +1,14 @@
 #!/bin/bash
-# Builds nits and its helper into this folder. Usage: ./build.sh PATH_TO_LYR
+# Checks the proof, and builds nits, monitor and their C helpers into lyren/bin.
+# Usage: scripts/lyren-build.sh PATH_TO_LYR
 set -eu
-cd "$(dirname "$0")"
-"$1" check --dialect full never_falls.lyr
-"$1" build --dialect full nits.lyr --out nits
-cc -O2 -Wall headroom.c -o dispsync-headroom -framework CoreGraphics -framework CoreDisplay
+[ $# = 1 ] || { echo "usage: scripts/lyren-build.sh PATH_TO_LYR" >&2; exit 2; }
+lyr=$(realpath "$1")
+cd "$(dirname "$0")/../lyren"
+"$lyr" task build
+mkdir -p bin
+# A new file each time, since macOS ends a program whose file is overwritten.
+rm -f bin/*
+cp .work/dev/app/nits .work/dev/app/monitor bin/
+cc -O2 -Wall native/headroom.c -o bin/dispsync-headroom -framework CoreGraphics -framework CoreDisplay
+cc -O2 -Wall native/ddc.c -o bin/dispsync-ddc -framework CoreFoundation -framework IOKit

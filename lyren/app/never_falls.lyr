@@ -1,11 +1,11 @@
 // Proves that the monitor value never falls as the display gets brighter. Nothing here
-// runs: build.sh checks this file before it builds nits.
+// runs: lyr task build checks this file, see .config.lyr.
 //
 // percent gives its result as an answer, and never_falls is about any two answers. So this
 // is about what the program calculates, not about a copy of its formula. It has a file of
 // its own and goes in small steps, since the prover has a limited number of steps for each
 // program and splits only the last two conditions with "or" that it has read.
-let env.answer.(answer)
+let env.package.answer.(answer)
 let env.core.(
   num.(nat, u64),
   proof.(decide, no, yes),

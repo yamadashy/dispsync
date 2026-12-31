@@ -1,4 +1,4 @@
-// The Swift side of compare_monitor.sh, built with the unchanged DDCPacket of NitsCore.
+// The Swift side of lyren-compare.sh, built with the unchanged DDCPacket of NitsCore.
 //   request-rows, reply-rows     prints the inputs
 //   requests < rows              the bytes of the Swift encoder for REPLY VALUE, and the maximum
 //   replies < rows               what the Swift parser makes of a reply

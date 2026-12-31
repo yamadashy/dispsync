@@ -1,4 +1,4 @@
-let env.answer.(answer)
+let env.package.answer.(answer)
 let env.core.(
   arith.(div, mod),
   bool.(true),

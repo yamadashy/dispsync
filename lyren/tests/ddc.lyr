@@ -1,5 +1,5 @@
-// The tests of ddc.lyr. Run with: lyr test ddc_test.lyr
-// They need no monitor. test_monitor.sh has the tests of the whole command.
+// The tests of ddc.lyr. Run with: lyr test tests/ddc.lyr
+// They need no monitor. monitor.sh has the tests of the whole command.
 let env.core.(
   effect.(log),
   mem.(alloc),
@@ -8,7 +8,7 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.ddc
+let env.deps.app.ddc
 let env.std.(encoding.hex, testing.(ended, expect, it, missed, suite))
 
 // 75 of 100, as in DDCPacketTests.swift, with the byte more that the system reads.

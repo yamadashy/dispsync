@@ -6,7 +6,7 @@ let env.core.(
   result.(err, ok, result),
   text.(str, string),
 )
-let env.percent.(bright, dark, headroom, level, line, line_of, reading, white)
+let env.package.percent.(bright, dark, headroom, level, line, line_of, reading, white)
 let env.std.(
   math,
   num.f64,
@@ -70,7 +70,7 @@ let millionths : str -> result i64 string :=
       | none   -> err "is too large"
       | some n -> ok n
 
-// A line of the table for compare.sh: a level, a headroom, BRIGHT and DARK.
+// A line of the table for lyren-compare.sh: a level, a headroom, BRIGHT and DARK.
 let {pub} row_in : str -> result (line, reading) string :=
   | row -> match text.cut " " row with
     | none                -> err "bad row"

@@ -1,0 +1,49 @@
+// The rows of fixtures/ddc-replies.tsv and ddc-requests.tsv. FixtureTests.swift reads the
+// same tables.
+let env.core.(
+  mem.(alloc),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.deps.app.ddc
+let env.table.(cell, rows, same)
+let env.std.(encoding.hex, testing.(it, missed, suite))
+
+let main :=
+  | () -> with suite
+    with it "understands the replies in the table"
+      rows "ddc-replies.tsv" "reply\tanswer\tnote" reply
+    with it "makes the requests in the table"
+      rows "ddc-requests.tsv" "reply\tvalue\trequest\tnote" request
+
+let reply : str -> () / missed, alloc :=
+  | row -> (
+    let said := answer (cell 0 row);
+    same row (string.view said) (cell 1 row)
+  )
+
+let answer : str -> string / alloc :=
+  | digits -> match ddc.heard 0 digits with
+    | ok (ddc.value found) -> "${found.current} ${found.max}"
+    | ok ddc.unsupported   -> "unsupported"
+    | ok (ddc.unusable _)  -> "invalid"
+    | err what             -> what
+
+let request : str -> () / missed, alloc :=
+  | row -> (
+    let made := bytes (cell 0 row) (cell 1 row);
+    same row (string.view made) (cell 2 row)
+  )
+
+// The request that reads the brightness if there is no reply yet.
+let bytes : str -> str -> string / alloc :=
+  | "-" _ -> (
+    let data := ddc.read_request ();
+    hex.encode hex.lower data[0..4]
+  )
+  | said wanted -> match ddc.value_of wanted with
+    | err what -> what
+    | ok n     -> match ddc.order_after said n with
+      | some order -> "${order.data}"
+      | none       -> "none"

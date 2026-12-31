@@ -1,11 +1,11 @@
 // The tests of ddc.c, with a pretended IOKit. This is linked without the real one, so it
-// cannot reach a monitor whatever ddc.c does. test_monitor.sh builds and runs it.
+// cannot reach a monitor whatever ddc.c does. monitor.sh builds and runs it.
 #define main helper
 #define usleep pretend_usleep
 #define alarm pretend_alarm
 #define send send_request
 #include <unistd.h>
-#include "ddc.c"
+#include "../native/ddc.c"
 #undef main
 #undef send
 #include <stdlib.h>

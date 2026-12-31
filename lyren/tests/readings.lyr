@@ -4,8 +4,8 @@ let env.core.(
   result.(err, ok, result),
   text.(string),
 )
-let env.percent.(headroom, level, line, reading, shown, value)
-let env.readings.(headroom_in, level_of, line_in, row_in, same)
+let env.deps.app.percent.(headroom, level, line, reading, shown, value)
+let env.deps.app.readings.(headroom_in, level_of, line_in, row_in, same)
 let env.std.testing.(expect, it, suite)
 
 let level_said : result level string -> string :=

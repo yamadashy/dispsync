@@ -3,7 +3,7 @@
 let env.core.(
   text.(string),
 )
-let env.percent.(headroom, level, line, line_of, percent, reading, shown, value, white)
+let env.deps.app.percent.(headroom, level, line, line_of, percent, reading, shown, value, white)
 let env.std.testing.(expect, it, suite)
 
 // The percentage for a level at a headroom of 1.

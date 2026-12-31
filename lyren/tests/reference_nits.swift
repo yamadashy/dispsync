@@ -1,4 +1,4 @@
-// The Swift side of compare.sh, built with the unchanged Mapping and Calibration of NitsCore.
+// The Swift side of lyren-compare.sh, built with the unchanged Mapping and Calibration of NitsCore.
 //   rows                  prints the inputs: LEVEL HEADROOM(times 2^23) BRIGHT DARK
 //   answers < rows        prints what the Swift version gives: monitor value, nits as shown
 import Foundation
