@@ -14,7 +14,7 @@ Parts of Dispsync in the Lyren language, as commands. The app does not use them.
 
 ## Build
 
-It needs Lyren `2d54294fb1a6c79d7d1e22b864c30c6e1887d57057adb8823a9d7b569f9e1713` (main, 31 December 2026) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 85 MB, needs Xcode's command line tools):
+It needs Lyren `2d54294fb1a6c79d7d1e22b864c30c6e1887d57057adb8823a9d7b569f9e1713` (main, 31 December 2026) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 300 MB, needs Xcode's command line tools):
 
 ```sh
 git clone https://github.com/lyren-lang/lyren.git && cd lyren
