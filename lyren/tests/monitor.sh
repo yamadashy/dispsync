@@ -16,7 +16,7 @@ unsupported=6e88020110000064004b8a00
 
 cat > "$dir/ioreg" <<STUB
 #!/bin/bash
-[ "\$*" = "-rc IOMobileFramebufferShim" ] || exit 9
+[ "\$*" = "-w 2000 -rc IOMobileFramebufferShim" ] || exit 9
 cat "$dir/displays"
 exit \$(cat "$dir/ioreg.status")
 STUB

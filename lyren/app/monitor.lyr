@@ -16,106 +16,9 @@ let env.core.(
   task.(async),
   text.(str, string),
 )
+let env.package.bus
 let env.package.ddc
-let env.std.(
-  encoding.hex,
-  host.(
-    argument, command, exit, failure, finished, reason, success, tool, warn,
-    with_argument
-  ),
-  process, text, time,
-)
-
-let output_of : string -> command -> result finished string / async, process :=
-  | name asked -> match process.output asked with
-    | err cause -> err "${name} did not run: ${reason cause}"
-    | ok ended  -> ok ended
-
-// ioreg only reads the I/O Registry, and nothing is sent to a monitor.
-let find : str -> result ddc.monitor string / async, process :=
-  | wanted -> match output_of "ioreg" (
-    tool "ioreg"
-      |> with_argument "-rc"
-      |> with_argument "IOMobileFramebufferShim"
-  ) with
-    | err what -> err what
-    | ok ended -> match ended.status with
-      | 0      -> ddc.choose wanted (string.view ended.text)
-      | status -> err "ioreg ended with status ${status}"
-
-// Asks the monitor on a port once, and gives what the helper said with its meaning. The
-// request is built here, so no caller can pass another.
-let exchange :
-  ref string -> result (string, ddc.reply) string / async, process, alloc :=
-  | port -> (
-    let request := ddc.read_request ();
-    match output_of "dispsync-ddc" (
-      tool "dispsync-ddc"
-        |> with_argument port
-        |> with_argument (hex.encode hex.lower request[0..4])
-    ) with
-      | err what -> err what
-      | ok ended -> match ddc.heard ended.status (string.view ended.text) with
-        | err what -> err what
-        | ok reply -> ok ("${ended.text}", reply)
-  )
-
-let pause : () -> () / async, process :=
-  | () -> process.sleep (time.duration (nanoseconds := 50000000,))
-
-// The count falls with every try, so this comes to an end. The type would say diverge if
-// that were not clear.
-let ask :
-  ref string -> u32 -> result (string, ddc.range) string / async, process, alloc :=
-  | _ 0 -> err "no try is left"
-  | port left -> match exchange port with
-    | err what -> err what
-    | ok (said, reply) -> match ddc.after (left - 1) reply with
-      | ddc.done (ok  found) -> ok (said, found)
-      | ddc.done (err what)  -> err what
-      | ddc.again -> (
-        pause ();
-        ask port (left - 1)
-      )
-
-// A monitor that answered: what it is, the reply as it came, and what that says.
-let answer := (
-  monitor : ddc.monitor,
-  said    : string,
-  found   : ddc.range,
-)
-
-let read : str -> result answer string / async, process, alloc :=
-  | wanted -> match find wanted with
-    | err what -> err what
-    | ok m     -> match ask m.port ddc.tries with
-      | err what         -> err "${m.name}: ${what}"
-      | ok (said, found) -> ok (monitor := m, said := said, found := found)
-
-// CHANGES the brightness of the monitor on a port.
-let send : ref string -> ddc.order -> result () string / async, process :=
-  | port order -> match output_of "dispsync-ddc" (
-    tool "dispsync-ddc"
-      |> with_argument port
-      |> with_argument order.data
-      |> with_argument order.most
-  ) with
-    | err what -> err what
-    | ok ended -> ddc.sent ended.status
-
-// Reads until the wanted value shows up. Otherwise the last value that came counts.
-let read_back :
-  ref string -> u16 -> u32 -> option u16 ->
-    result (option u16) string / async, process, alloc :=
-  | _ _ 0 last -> ok last
-  | port wanted left last -> (
-    pause ();
-    match exchange port with
-      | err what -> err what
-      | ok (_, reply) -> match ddc.seen last reply with
-        | some now when now = wanted -> ok (some now)
-        | other -> read_back port wanted (left - 1) other
-  )
+let env.std.(encoding.hex, host.(argument, exit, failure, success, warn), text)
 
 let failed : string -> exit / io :=
   | what -> (
@@ -131,7 +34,7 @@ let refused : string -> exit / io :=
   )
 
 let show : str -> exit / async, process, alloc, io, log :=
-  | wanted -> match read wanted with
+  | wanted -> match bus.read wanted with
     | err what -> failed what
     | ok a     -> (
       log "${a.monitor.name}: brightness ${a.found.current} of ${a.found.max}";
@@ -139,7 +42,7 @@ let show : str -> exit / async, process, alloc, io, log :=
     )
 
 let plan := (
-  answer : answer,
+  answer : bus.answer,
   n      : u16,
   order  : ddc.order,
 )
@@ -149,7 +52,7 @@ let plan := (
 let planned : str -> str -> result plan exit / async, process, alloc, io :=
   | said wanted -> match ddc.value_of said with
     | err what -> err (refused "VALUE ${what}")
-    | ok n     -> match read wanted with
+    | ok n     -> match bus.read wanted with
       | err what -> err (failed what)
       | ok a     -> match ddc.order_after (string.view a.said) n with
         | some order -> ok (answer := a, n := n, order := order)
@@ -175,24 +78,13 @@ let set : str -> str -> exit / async, process, alloc, io, log :=
   | said wanted -> match planned said wanted with
     | err status -> status
     | ok p ->
-      match changed p.answer.monitor.port p.answer.found.current p.n p.order with
+      match bus.changed p.answer.monitor.port p.answer.found.current p.n p.order with
         | err what -> failed "${p.answer.monitor.name}: ${what}"
         | ok _     -> (
           log
             "${p.answer.monitor.name}: brightness set from ${p.answer.found.current} to ${p.n} of ${p.answer.found.max}";
           success
         )
-
-// Sends the order to the monitor on a port, and checks that it went from old to n.
-let changed :
-  ref string -> u16 -> u16 -> ddc.order -> result () string / async, process, alloc :=
-  | port old n order -> (
-    match send port order with
-      | err what -> err "${n} was not sent, or only in part: ${what}. It was at ${old}"
-      | ok _     -> match read_back port n ddc.looks none with
-        | err what -> err "${n} was sent, but not read back: ${what}. It was at ${old}"
-        | ok last  -> ddc.verdict old n last
-  )
 
 let request_row : () -> str -> () / alloc, log :=
   | _ row -> match text.cut " " row with

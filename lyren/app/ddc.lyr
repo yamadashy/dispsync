@@ -246,18 +246,19 @@ let {pub} choose : str -> str -> result monitor string :=
   )
 
 let with_entry : str -> search -> str -> search :=
-  | wanted all entry ->
-    match (
-      between "\"IONameMatched\" = \"" ","  entry,
-      between "\"ProductName\"=\""     "\"" entry
-    ) with
-      | (some port, some name) when text.starts "dispext" port -> (
-        names := joined (string.view all.names) name,
-        found := match has_part wanted name with
-          | true  -> more (monitor (port := "${port}", name := "${name}")) all.found
-          | false -> all.found,
-      )
-      | _                                                      -> all
+  | wanted all entry -> match between "\"IONameMatched\" = \"" "," entry with
+    | some port when text.starts "dispext" port -> with_monitor wanted all port entry
+    | _                                         -> all
+
+let with_monitor : str -> search -> str -> str -> search :=
+  | wanted all port entry -> match between "\"ProductName\"=\"" "\"" entry with
+    | some name -> (
+      names := joined (string.view all.names) name,
+      found := match has_part wanted name with
+        | true  -> more (monitor (port := "${port}", name := "${name}")) all.found
+        | false -> all.found,
+    )
+    | none -> all
 
 let has_part : str -> str -> bool :=
   | part name -> (
