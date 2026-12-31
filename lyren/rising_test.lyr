@@ -1,0 +1,41 @@
+// A test with random inputs, not a proof. never_falls.lyr proves the same about any two
+// answers; this also runs the way from a line and a reading to the two answers.
+let env.core.(num.(i64, u64))
+let env.percent.(bright, dark, headroom, level, line_of, value)
+let env.std.testing.(it, missed, suite)
+let env.std.testing.sample.(between, draw, each, up_to)
+
+let main :=
+  | () -> with suite
+    with it "never falls as the level rises"
+      each 100000 rising
+
+// Two levels at one line and one headroom.
+let rising : () -> () / draw, missed :=
+  | () -> (
+    let l := line_of (bright_in (between (-70000000) 100000000)) (dark_in (between (-200000000) 25000000));
+    let h := headroom_of (8388608 + up_to 58720256);
+    let low := up_to 60000000;
+    let more := up_to 3000000;
+    let a := value l (level := level_at low, headroom := h);
+    let b := value l (level := level_at (low + more), headroom := h);
+    match b with
+      | n when a ≤ n -> ()
+      | n            -> missed ("${n} after ${more} more than ${low}", "at least ${a}")
+  )
+
+let bright_in : i64 -> bright :=
+  | n when (-70000000 ≤ n) ∧ (n ≤ 100000000) -> n
+  | _ -> 0
+
+let dark_in : i64 -> dark :=
+  | n when (-200000000 ≤ n) ∧ (n ≤ 25000000) -> n
+  | _ -> 0
+
+let headroom_of : u64 -> headroom :=
+  | n when (0 < n) ∧ (n ≤ 2147483648) -> n
+  | _ -> 8388608
+
+let level_at : u64 -> level :=
+  | n when n ≤ 4294967295 -> n
+  | _ -> 4294967295

@@ -1,0 +1,77 @@
+// Tests what percent.lyr calculates. That the value is from 0 to 100 and never falls is
+// proved when it is built, so this is about which value it is.
+let env.core.(
+  text.(string),
+)
+let env.percent.(headroom, level, line, line_of, percent, reading, shown, value, white)
+let env.std.testing.(expect, it, suite)
+
+// The percentage for a level at a headroom of 1.
+let at : line -> level -> string :=
+  | l n -> "${value l (level := n, headroom := 8388608)}"
+
+let hdr : line -> level -> headroom -> string :=
+  | l n h -> "${value l (level := n, headroom := h)}"
+
+let tells : level -> headroom -> string :=
+  | n h -> shown (line_of 0 0) (level := n, headroom := h)
+
+let white_of : reading -> string :=
+  | r -> "${white r}"
+
+let main :=
+  | () -> with suite (
+    with it "is the share of 400 nits"
+      expect (at (line_of 0 0) 0)        "0"
+      expect (at (line_of 0 0) 6553600)  "25"
+      expect (at (line_of 0 0) 13107200) "50"
+      expect (at (line_of 0 0) 26214400) "100";
+    with it "stays at 100 above 400 nits"
+      expect (at (line_of 0 0) 26214401)   "100"
+      expect (at (line_of 0 0) 4294967295) "100";
+    with it "rounds to the nearest, and a half up"
+      expect (at (line_of 0 0) 131071)   "0"
+      expect (at (line_of 0 0) 131072)   "1"
+      expect (at (line_of 0 0) 3801087)  "14"
+      expect (at (line_of 0 0) 3801088)  "15"
+      expect (at (line_of 0 0) 26083327) "99"
+      expect (at (line_of 0 0) 26083328) "100";
+    with it "takes the share of HDR content away"
+      expect (hdr (line_of 0 0) 26214400 33554432)     "25"
+      expect (hdr (line_of 0 0) 26214400 16777216)     "50"
+      expect (hdr (line_of 0 0) 4294967295 2147483648) "64";
+    with it "adds Dark at 0 nits and Bright at 400"
+      expect (at (line_of (-10000000) 20000000) 0)        "20"
+      expect (at (line_of (-10000000) 20000000) 9437184)  "45"
+      expect (at (line_of (-10000000) 20000000) 26214400) "90"
+      expect (at (line_of 0 (-20000000)) 6553600)         "10";
+    with it "stays at 0 and at 100 with adjustments beyond them"
+      expect (at (line_of 0 (-20000000)) 0)                "0"
+      expect (at (line_of 100000000 0) 13107200)         "100"
+      expect (at (line_of 100000000 0) 26214400)         "100"
+      expect (at (line_of 100000000 (-200000000)) 13107200) "0";
+    with it "takes the limits of both adjustments"
+      expect (at (line_of (-70000000) 25000000) 0)          "25"
+      expect (at (line_of (-70000000) 25000000) 26214400)   "30"
+      expect (at (line_of 100000000 (-200000000)) 13238272) "2"
+      expect (hdr (line_of 100000000 (-200000000)) 4294967295 2147483648) "56";
+    with it "gives an answer about its own inputs"
+      expect (parts (line_of 0 0) (level := 6553600, headroom := 8388608))
+        "6553600 800000000 42047897600000000 209715200000000 25";
+    with it "shows the nits in tenths, a half up"
+      expect (tells 0 8388608)          "built-in 0.0 nits, monitor 0 %"
+      expect (tells 3276 8388608)       "built-in 0.0 nits, monitor 0 %"
+      expect (tells 3277 8388608)       "built-in 0.1 nits, monitor 0 %"
+      expect (tells 9437051 8388608)    "built-in 144.0 nits, monitor 36 %"
+      expect (tells 26214400 33554432)  "built-in 100.0 nits, monitor 25 %";
+    with it "gives the white without HDR content"
+      expect (white_of (level := 6553600, headroom := 8388608))   "6553600"
+      expect (white_of (level := 26214400, headroom := 33554432)) "6553600"
+      expect (white_of (level := 4294967295, headroom := 8388608)) "4294967295"
+  )
+
+let parts : line -> reading -> string :=
+  | l r -> (
+    let (n, gain, base, whole, p) := percent l r;
+    "${n} ${gain} ${base} ${whole} ${p}"
+  )

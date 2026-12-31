@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests nits with a stand-in ioreg and headroom helper on PATH, one canned answer of each for
-# every reading.
+# Runs the unit tests, checks that wrong versions are refused, and tests nits with a stand-in
+# ioreg and headroom helper on PATH, one canned answer of each for every reading.
 # Usage: ./test.sh PATH_TO_LYR
 set -eu
 cd "$(dirname "$0")"
@@ -8,14 +8,53 @@ lyr=$(realpath "$1")
 dir=$(mktemp -d)
 trap '/bin/rm -rf "$dir"' EXIT
 
+# What percent.lyr and readings.lyr calculate and read, one process for each file.
+for suite in percent readings rising; do
+  "$lyr" test "${suite}_test.lyr" > "$dir/$suite.log" 2>&1 & suites+=($!)
+done
+for pid in "${suites[@]}"; do wait "$pid" || { cat "$dir"/*.log; echo "FAIL unit tests"; exit 1; }; done
+grep -h passed "$dir"/*.log
+
+"$lyr" check --dialect full never_falls.lyr
 "$lyr" build --dialect full nits.lyr --out nits > /dev/null 2>&1
-# The same source with one number wrong must not build.
-sed 's/n when n ≤ 100 ->/n when n ≤ 101 ->/' nits.lyr > "$dir/reject.lyr"
-! cmp -s nits.lyr "$dir/reject.lyr" || { echo "FAIL reject.lyr is the same"; exit 1; }
-if refused=$(cd "$dir" && "$lyr" build --dialect full reject.lyr --out "$dir/reject" 2>&1) ||
-  [[ $refused != *"error[N30]"* ]]; then
-  echo "FAIL reject.lyr was not refused with N30"; exit 1
-fi
+
+# What the build proves: the same source with one thing wrong must be refused, by the check
+# of never_falls.lyr (law) or by the build of nits (nits).
+# refuse NAME law|nits CHANGED_FILE CODE SED
+refuse() (
+  at="$dir/$1-$2"
+  mkdir "$at" && cp answer.lyr percent.lyr never_falls.lyr readings.lyr nits.lyr "$at"
+  sed "$5" "$3" > "$at/$3"
+  ! cmp -s "$3" "$at/$3" || { echo "FAIL $1 changes nothing"; exit 1; }
+  cd "$at"
+  case $2 in
+    law)  said=$("$lyr" check --dialect full never_falls.lyr 2>&1) ;;
+    nits) said=$("$lyr" build --dialect full nits.lyr --out nits 2>&1) ;;
+  esac && { echo "FAIL $1 was not refused"; exit 1; }
+  # In one of these files. N31 is called a warning, but nothing is built.
+  [[ $said =~ (^|/|$'\n')(answer|percent|never_falls|readings)\.lyr:[0-9]+:[0-9]+\ +(error|warning)\[$4\] ]] ||
+    { echo "FAIL $1 was refused with something else: $said"; exit 1; }
+)
+changes=()
+change() { refuse "$@" & changes+=($!); }
+# The value is the right one, and from 0 to 100.
+change over     nits percent.lyr  N30 's/300 < raised/301 < raised/'
+change under    nits percent.lyr  N31 's/200 ≤ raised/199 ≤ raised/'
+change top      nits percent.lyr  N30 's/(level, gain, base, whole, 100)/(level, gain, base, whole, 99)/'
+change other    nits percent.lyr  N31 's/(level, gain, base, whole, p)$/(0, gain, base, whole, p)/'
+# It never falls.
+change falls    nits percent.lyr  N31 's/(raised - 200)/(300 - raised)/'
+change order    law  never_falls.lyr N30 's/(n ≤ n2) ∧/(n2 ≤ n) ∧/'
+change base     law  never_falls.lyr N30 's/ ∧ (b = b2) ∧/ ∧/'
+change loose    law  answer.lyr   N30 '/(p = 100) ∨/d'
+# Nothing overflows, and the readings are within the limits this needs.
+change rise     nits percent.lyr  N31 's/rise \* 8,/rise * 9,/'
+change headroom nits percent.lyr  N31 's/(0 < n) ∧ (n ≤ 2147483648)/n ≤ 2147483648/'
+change level    nits readings.lyr N31 's/| ok n when n ≤ 4294967295 -> ok n/| ok n -> ok n/'
+change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| ok n -> ok n/'
+for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
+[ -z "${bad:-}" ] || exit 1
+echo "ok: ${#changes[@]} changes refused"
 
 n=0
 # frame IOREG [STATUS] [HEADROOM], the headroom times 2^23 or a word that is none
@@ -99,9 +138,9 @@ rm -f "$dir/count"
 PATH="$dir:$PATH" ./nits > "$dir/actual" &
 pid=$!
 # Two readings a second, and more time if the Mac is busy.
-for i in $(seq 120); do [ "$(cat "$dir/count" 2> /dev/null)" = $n ] && break; sleep 0.5; done
+for _ in $(seq 120); do [ "$(cat "$dir/count" 2> /dev/null)" = $n ] && break; sleep 0.5; done
 sleep 1
 kill $pid 2> /dev/null || true
 wait $pid 2> /dev/null || true
 [ "$(cat "$dir/count")" = $n ] || { echo "FAIL not all readings were asked for"; exit 1; }
-diff "$dir/expected" "$dir/actual" && echo "ok: $n readings, reject.lyr refused with N30"
+diff "$dir/expected" "$dir/actual" && echo "ok: $n readings"

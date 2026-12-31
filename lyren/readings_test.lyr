@@ -1,0 +1,100 @@
+// Tests how readings.lyr reads the output of other programs and the arguments.
+let env.core.(
+  bool.(false, true),
+  result.(err, ok, result),
+  text.(string),
+)
+let env.percent.(headroom, level, line, reading, shown, value)
+let env.readings.(headroom_in, level_of, line_in, row_in, same)
+let env.std.testing.(expect, it, suite)
+
+let level_said : result level string -> string :=
+  | (ok n)     -> "${n}"
+  | (err what) -> what
+
+let headroom_said : result headroom string -> string :=
+  | (ok n)     -> "${n}"
+  | (err what) -> what
+
+// A line, as its percentages at 0 and at 400 nits.
+let ends : result line string -> string :=
+  | (ok l) -> "${value l (level := 0, headroom := 8388608)} ${value l (level := 26214400, headroom := 8388608)}"
+  | (err what) -> what
+
+let row_said : result (line, reading) string -> string :=
+  | (ok (l, r)) -> shown l r
+  | (err what)  -> what
+
+let jitter : result reading string -> result reading string -> string :=
+  | a b -> match same a b with
+    | true  -> "same"
+    | false -> "other"
+
+let at : level -> headroom -> result reading string :=
+  | n h -> ok (level := n, headroom := h)
+
+let main :=
+  | () -> with suite (
+    with it "reads the level of the built-in display"
+      expect (level_said (level_of "+-o A\n  \"IONameMatched\" = \"disp0,t605x\"\n  \"IOMFBBrightnessLevel\" = 9437051\n")) "9437051"
+      expect (level_said (level_of "\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 4294967295\n+-o B\n")) "4294967295";
+    with it "never takes the level of another display"
+      expect (level_said (level_of "+-o A\n\"IONameMatched\" = \"dispext0,t605x\"\n\"IOMFBBrightnessLevel\" = 65536\n+-o B\n\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 7\n")) "7"
+      expect (level_said (level_of "+-o A\n\"IONameMatched\" = \"disp0,t605x\"\n+-o B\n\"IONameMatched\" = \"dispext0,t605x\"\n\"IOMFBBrightnessLevel\" = 65536\n")) "no brightness level for the built-in display"
+      expect (level_said (level_of "\"IONameMatched\" = \"dispext0,t605x\"\n\"IOMFBBrightnessLevel\" = 65536\n")) "no built-in display in the ioreg output";
+    with it "refuses a bad level"
+      expect (level_said (level_of "")) "no built-in display in the ioreg output"
+      expect (level_said (level_of "\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 94")) "the ioreg output is cut off"
+      expect (level_said (level_of "\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 0\n")) "the built-in display is off (0 nits)"
+      expect (level_said (level_of "\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 12x4\n")) "the brightness level has no digit at offset 2"
+      expect (level_said (level_of "\"IONameMatched\" = \"disp0,t605x\"\n\"IOMFBBrightnessLevel\" = 4294967296\n")) "the brightness level is too large";
+    with it "reads the headroom, and at least 1"
+      expect (headroom_said (headroom_in "33554432\n"))  "33554432"
+      expect (headroom_said (headroom_in "8388609"))     "8388609"
+      expect (headroom_said (headroom_in "8388607"))     "8388608"
+      expect (headroom_said (headroom_in "0"))           "8388608"
+      expect (headroom_said (headroom_in "2147483648"))  "2147483648";
+    with it "refuses a bad headroom"
+      expect (headroom_said (headroom_in "2147483649")) "the HDR headroom is too large"
+      expect (headroom_said (headroom_in "nan"))        "the HDR headroom has no digit at offset 0"
+      expect (headroom_said (headroom_in "-1"))         "the HDR headroom has no digit at offset 0";
+    with it "reads Bright and Dark in percent"
+      expect (ends (line_in "0" "0"))         "0 100"
+      expect (ends (line_in "-10" "20"))      "20 90"
+      expect (ends (line_in "-28.88" "11.59")) "12 71"
+      expect (ends (line_in "-0.5" "0.5"))    "1 100"
+      expect (ends (line_in "-0.500001" "0.499999")) "0 99"
+      expect (ends (line_in "0" "24.499999")) "24 100"
+      expect (ends (line_in "0" "24.5"))      "25 100";
+    with it "takes the limits of the app for values beyond them"
+      expect (ends (line_in "-70" "25"))   "25 30"
+      expect (ends (line_in "-99" "99"))   "25 30"
+      expect (ends (line_in "999" "-999")) "0 100"
+      expect (row_said (row_in "13238272 8388608 999 -999")) "built-in 202.0 nits, monitor 2 %";
+    with it "refuses bad adjustments and says which"
+      expect (ends (line_in "x" "0"))   "BRIGHT has no digit at offset 0"
+      expect (ends (line_in "0" ""))    "DARK ends without a digit"
+      expect (ends (line_in "x" "y"))   "BRIGHT has no digit at offset 0"
+      expect (ends (line_in "1e300" "0")) "BRIGHT is too large";
+    with it "reads a row of the table"
+      expect (row_said (row_in "9437184 8388608 -10 20")) "built-in 144.0 nits, monitor 45 %"
+      expect (row_said (row_in "0 8388608 0 0"))          "built-in 0.0 nits, monitor 0 %"
+      expect (row_said (row_in "4294967295 8388608 0 0")) "built-in 65536.0 nits, monitor 100 %"
+      expect (row_said (row_in ""))                       "bad row"
+      expect (row_said (row_in "1 8388608 0"))            "bad row"
+      expect (row_said (row_in "1 8388608"))              "bad row"
+      expect (row_said (row_in "4294967296 8388608 0 0")) "bad row"
+      expect (row_said (row_in "1 x 0 0"))                "bad row"
+      expect (row_said (row_in "1 8388608 0 x"))          "bad row";
+    with it "takes less than one nit for jitter"
+      expect (jitter (at 6553600 8388608) (at 6619135 8388608)) "same"
+      expect (jitter (at 6619135 8388608) (at 6553600 8388608)) "same"
+      expect (jitter (at 6553600 8388608) (at 6619136 8388608)) "other"
+      expect (jitter (at 6619136 8388608) (at 6553600 8388608)) "other"
+      expect (jitter (at 6553600 8388608) (at 26214400 33554432)) "same";
+    with it "takes the same error for no change"
+      expect (jitter (err "a") (err "a"))            "same"
+      expect (jitter (err "a") (err "b"))            "other"
+      expect (jitter (err "a") (at 6553600 8388608)) "other"
+      expect (jitter (at 6553600 8388608) (err "a")) "other"
+  )
