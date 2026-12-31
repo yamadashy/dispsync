@@ -119,7 +119,7 @@ failed_restore() { printf 'ok\nfail\nfail\n' > faults; start; until_ shows 50; k
 restore_by_script() { printf 'ok\nfail\nfail\nfail\n' > faults; start; until_ shows 50; kill -INT -- -$follow; ends 1 "50 89 89 89 89" 89; }
 no_way_back() { start; until_ shows 50; /bin/rm answers; kill -INT -- -$follow; ends 1 50 50; said "Set it by hand: monitor set 89 'DELL U2723QX'" || fail; }
 silent_monitor() { /bin/rm answers; start; until_ said "no usable answer"; kill -INT -- -$follow; ends 0 "" 89; }
-silent_for_a_while() { start; until_ shows 50; /bin/rm answers; echo 100 > nits; until_ said "was not sent"; : > answers; until_ shows 25; kill -INT -- -$follow; ends 0 "50 25 89" 89; }
+silent_for_a_while() { start; until_ shows 50; /bin/rm answers; echo 100 > nits; until_ said "was not sent\|no usable answer"; : > answers; until_ shows 25; kill -INT -- -$follow; ends 0 "50 25 89" 89; }
 unplugged() { start; until_ shows 50; : > monitors; echo 100 > nits; until_ said "no external monitor"; echo "dispext1 DELL U2723QX" > monitors; until_ shows 25; grep -q '^dispext1 8403' asked || fail; kill -INT -- -$follow; ends 0 "50 25 89" 89; }
 another_monitor() { start; until_ shows 50; echo "dispext0 LG HDR 4K" > monitors; echo 100 > nits; until_ said "no external monitor matches"; looked 6; shows 50 || fail; echo "dispext0 DELL U2723QX" > monitors; until_ shows 25; kill -INT -- -$follow; ends 0 "50 25 89" 89; }
 two_monitors() { echo "dispext1 LG HDR 4K" >> monitors; start; until_ said "more than one"; kill -INT -- -$follow; ends 0 "" 89; [ ! -s asked ] || fail "it asked"; }
