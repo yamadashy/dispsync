@@ -1,0 +1,59 @@
+// Proves that the monitor value never falls as the display gets brighter. Nothing here
+// runs: build.sh checks this file before it builds nits.
+//
+// percent gives its result as an answer, and never_falls is about any two answers. So this
+// is about what the program calculates, not about a copy of its formula. It has a file of
+// its own and goes in small steps, since the prover has a limited number of steps for each
+// program and splits only the last two conditions with "or" that it has read.
+let env.answer.(answer)
+let env.core.(
+  num.(nat, u64),
+  proof.(decide, no, yes),
+)
+
+// The claim: for the same gain, base and whole, which percent makes from the line and the
+// headroom alone, a level that is not lower gives a percentage that is not lower.
+let never_falls : answer -> answer -> u64 :=
+  | darker brighter -> match brighter with
+    | (n2, g2, b2, w2, q) -> above darker n2 g2 b2 w2 q
+
+let above :=
+  | (darker : answer) (n2 : u64) (g2 : u64) (b2 : u64) (w2 : u64) (q : u64)
+    {not_low @ 0 : (q = 100) ∨ g2 * n2 + b2 < (q + 201) * w2} : u64 -> match darker with
+    | (n, g, b, w, p) -> compared n g b w p n2 g2 b2 w2 q {not_low := not_low}
+
+let compared :=
+  | (n : u64) (g : u64) (b : u64) (w : u64) (p : u64)
+    (n2 : u64) (g2 : u64) (b2 : u64) (w2 : u64) (q : u64)
+    {range @ 0 : p ≤ 100}
+    {not_high @ 0 : (p = 0) ∨ (p + 200) * w ≤ g * n + b}
+    {not_low @ 0 : (q = 100) ∨ g2 * n2 + b2 < (q + 201) * w2} : u64 ->
+    match decide ((n ≤ n2) ∧ (g = g2) ∧ (b = b2) ∧ (w = w2)) with
+      | yes same -> ends n g b w p n2 g2 b2 w2 q
+        {range := range}
+        {not_high := not_high}
+        {not_low := not_low}
+        {rises := rises n g b n2 g2 b2 {same := same}}
+        {next := next q w w2 {same := same}}
+      | no _     -> 0
+
+let ends :=
+  | (n : u64) (g : u64) (b : u64) (w : u64) (p : u64)
+    (n2 : u64) (g2 : u64) (b2 : u64) (w2 : u64) (q : u64)
+    {range @ 0 : p ≤ 100}
+    {not_high @ 0 : (p = 0) ∨ (p + 200) * w ≤ g * n + b}
+    {not_low @ 0 : (q = 100) ∨ g2 * n2 + b2 < (q + 201) * w2}
+    {rises @ 0 : g * n + b ≤ g2 * n2 + b2}
+    {next @ 0 : (q + 201) * w2 ≤ (q + 201) * w} : u64 -> ordered p q
+
+// Asks for the proof that the second is not below the first.
+let ordered :=
+  | (p : u64) (q : u64) {h @ 0 : p ≤ q} : u64 -> q
+
+let rises :=
+  | (n : nat) (g : nat) (b : nat) (n2 : nat) (g2 : nat) (b2 : nat)
+    {same @ 0 : (n ≤ n2) ∧ (g = g2) ∧ (b = b2)} : g * n + b ≤ g2 * n2 + b2 -> same
+
+let next :=
+  | (q : nat) (w : nat) (w2 : nat)
+    {same @ 0 : w = w2} : (q + 201) * w2 ≤ (q + 201) * w -> same

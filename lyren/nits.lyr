@@ -1,94 +1,21 @@
 let env.core.(
-  bool.(bool, false, true),
-  arith.(div, mod),
+  bool.(false, true),
   effect.(diverge, log),
   mem.(ref),
-  num.(f64, i64, u32, u64),
+  num.(u32),
   result.(err, ok, result),
   option.(none, some),
   task.(async),
   text.(str, string),
 )
+let env.percent.(headroom, level, line, line_of, reading, shown, tenths, value)
+let env.readings.(headroom_in, level_of, line_in, row_in, same)
 let env.std.(
   host.(argument, command, exit, failure, reason, success, tool, with_argument),
-  math,
-  num.f64,
-  num.i64,
-  parse,
   process,
   text,
   time,
 )
-
-// What goes to the monitor. The caller has to prove that it is a percentage.
-let checked :=
-  | (percent : u64) {h @ 0 : percent ≤ 100} : u64 -> percent
-
-// One reading of the built-in display. The level is in nits with 16 bits behind the
-// point, and rises with HDR content. The headroom says by how much: 8388608 (2^23) is 1.
-let reading := (
-  level    : u64,
-  headroom : u64,
-)
-
-// The line from 0 nits to the 400 of the monitor, in millionths of a percent: how much it
-// rises in all, and where it starts, above 0 (lift) or below (drop). One of these is 0.
-let line := (
-  rise : u64,
-  lift : u64,
-  drop : u64,
-)
-
-let one : u64 := 8388608
-
-// percent = start + rise * (level / 2^16) / (headroom / 2^23) / 400, rounded to the nearest.
-// Nothing is rounded before that. The divisor is never 0, but div asks for the test. No
-// product overflows for a level below 2^32, a headroom up to 2^31 and a line from line_of:
-// the largest sum is about 1.38e19 of 1.84e19.
-let percent : line -> reading -> u64 :=
-  | l r -> (
-    let unit  := 25 * r.headroom;
-    let whole := unit * 1000000;
-    let up    := l.rise * 8 * r.level + l.lift * unit;
-    let down  := l.drop * unit;
-    match true with
-      | _ when down < up ∧ 0 < whole -> nearest (div (up - down + div whole 2) whole)
-      | _                            -> checked 0
-  )
-
-let nearest : u64 -> u64 :=
-  | n when n ≤ 100 -> checked n
-  | _              -> checked 100
-
-// The nits of ordinary white in tenths.
-let tenths : reading -> u64 :=
-  | r when 0 < r.headroom -> div (r.level * 1280 + div r.headroom 2) r.headroom
-  | _                     -> 0
-
-let shown : line -> reading -> string :=
-  | l r -> (
-    let t := tenths r;
-    "built-in ${div t 10}.${mod t 10} nits, monitor ${percent l r} %"
-  )
-
-// The level of the built-in display. Its entry ends where the next one starts, so the
-// level of another display is never taken for it.
-let level_of : str -> result u64 string :=
-  | report -> match text.cut "\"IONameMatched\" = \"disp0," report with
-    | none -> err "no built-in display in the ioreg output"
-    | some (_, found) -> match text.cut "+-o " found with
-      | some (entry, _) -> level_in entry
-      | none            -> level_in found
-
-let level_in : str -> result u64 string :=
-  | entry -> match text.cut "\"IOMFBBrightnessLevel\" = " entry with
-    | none -> err "no brightness level for the built-in display"
-    | some (_, tail) -> match text.cut "\n" tail with
-      | none -> err "the ioreg output is cut off"
-      | some (digits, _) -> match parse.natural 4294967295 (text.trim digits) with
-        | ok 0     -> err "the built-in display is off (0 nits)"
-        | ok level -> ok level
-        | err what -> err "the brightness level ${parse.message what}"
 
 // The answer of a program that only reads.
 let output_of : ref string -> command -> result string string / async, process :=
@@ -99,19 +26,13 @@ let output_of : ref string -> command -> result string string / async, process :
       | status -> err "${name} ended with status ${status}"
 
 // Lyren cannot call the function that knows the headroom, since it gives a float and is in a
-// framework. headroom.c calls it and prints a whole number. Below 1 counts as 1, as in Swift.
-let headroom : () -> result u64 string / async, process :=
+// framework. headroom.c calls it and prints a whole number.
+let read_headroom : () -> result headroom string / async, process :=
   | () -> match output_of "dispsync-headroom" (tool "dispsync-headroom") with
     | err what -> err what
     | ok said  -> headroom_in (string.view said)
 
-let headroom_in : str -> result u64 string :=
-  | said -> match parse.natural 2147483648 (text.trim said) with
-    | ok n when n < one -> ok one
-    | ok n              -> ok n
-    | err what          -> err "the HDR headroom ${parse.message what}"
-
-let level : () -> result u64 string / async, process :=
+let read_level : () -> result level string / async, process :=
   | () -> match output_of "ioreg" (
     tool "ioreg"
       |> with_argument "-rc"
@@ -121,21 +42,11 @@ let level : () -> result u64 string / async, process :=
     | ok said  -> level_of (string.view said)
 
 let read : () -> result reading string / async, process :=
-  | () -> match level () with
+  | () -> match read_level () with
     | err what -> err what
-    | ok l     -> match headroom () with
+    | ok l     -> match read_headroom () with
       | err what -> err what
       | ok h     -> ok (level := l, headroom := h)
-
-// Less than one nit (65536) from the last printed white is jitter.
-let white : ref reading -> u64 :=
-  | r when 0 < r.headroom -> div (r.level * one) r.headroom
-  | _                     -> 0
-
-let same : ref (result reading string) -> ref (result reading string) -> bool :=
-  | (ok  a) (ok  b) -> white a < white b + 65536 ∧ white b < white a + 65536
-  | (err a) (err b) -> text.equal (string.view a) (string.view b)
-  | _ _             -> false
 
 let watch : line -> result reading string -> () / async, process, log, diverge :=
   | l last -> (
@@ -153,46 +64,12 @@ let tell : line -> ref (result reading string) -> () / log :=
   | l (ok r)     -> log (shown l r)
   | _ (err what) -> log "cannot read the brightness: ${what}"
 
-// The two adjustments of the monitor in the app, in percent as "28.88", to the nearest
-// millionth. Values beyond the limits of the app count as the limits, as in Swift.
-let line_of : str -> str -> result line string :=
-  | bright dark -> match (millionths (-70) 100 bright, millionths (-200) 25 dark) with
-    | (ok b, ok d) -> ok (
-      rise := u64_of (100000000 + b - d),
-      lift := u64_of d,
-      drop := u64_of (0 - d),
-    )
-    | (err what, _) -> err "BRIGHT ${what}"
-    | (_, err what) -> err "DARK ${what}"
-
-let millionths : i64 -> i64 -> str -> result i64 string :=
-  | lowest highest said -> match f64.parse said with
-    | err what -> err (parse.message what)
-    | ok x     -> match f64.to_i64 (math.round (x * 1000000)) with
-      | none   -> err "is too large"
-      | some n -> ok (i64.clamp (lowest * 1000000) (highest * 1000000) n)
-
-// Below 0 counts as 0.
-let u64_of : i64 -> u64 :=
-  | n when 0 ≤ n -> u64 n
-  | _            -> 0
-
 // For the tests: each line of the text has a level, a headroom, BRIGHT and DARK. Answers
 // with the percentage and the tenths of a nit, from the same functions as above.
-let answer : () -> str -> () / log :=
-  | _ row -> match text.cut " " row with
-    | none                -> log "bad row"
-    | some (first, rest)  -> match text.cut " " rest with
-      | none                 -> log "bad row"
-      | some (second, ends)  -> match text.cut " " ends with
-        | none                -> log "bad row"
-        | some (bright, dark) ->
-          match (parse.natural 4294967295 first, headroom_in second, line_of bright dark) with
-            | (ok n, ok h, ok l) -> (
-              let r : reading := (level := n, headroom := h);
-              log "${percent l r} ${tenths r}"
-            )
-            | _ -> log "bad row"
+let answer_row : () -> str -> () / log :=
+  | _ row -> match row_in row with
+    | ok (l, r)  -> log "${value l r} ${tenths r}"
+    | err what   -> log what
 
 let once : line -> exit / async, process, log :=
   | l -> (
@@ -219,9 +96,9 @@ let refused : string -> exit / log :=
 
 let with_line : u32 -> (line -> exit / e) -> exit / io, log, e :=
   | at go -> match (argument at, argument (at + 1), argument (at + 2)) with
-    | (none, _, _) -> go (rise := 100000000, lift := 0, drop := 0)
+    | (none, _, _) -> go (line_of 0 0)
     | (some bright, some dark, none) -> (
-      match line_of (string.view bright) (string.view dark) with
+      match line_in (string.view bright) (string.view dark) with
         | ok l     -> go l
         | err what -> refused what
     )
@@ -236,7 +113,7 @@ let main : () -> exit / async, process, io, log, diverge :=
         match argument 1 with
           | none      -> refused "table needs its rows"
           | some rows -> (
-            text.lines answer () (string.view rows);
+            text.lines answer_row () (string.view rows);
             success
           )
       )

@@ -1,0 +1,112 @@
+let env.answer.(answer)
+let env.core.(
+  arith.(div, mod),
+  bool.(true),
+  mem.(ref),
+  num.(i64, u64),
+  proof.(refine),
+  text.(string),
+)
+
+// The level is in nits with 16 bits behind the point, and rises with HDR content. The
+// headroom says by how much: 8388608 (2^23) is 1.
+let {pub} level := refine u64 (| n -> n ≤ 4294967295)
+
+let {pub} headroom := refine u64 (| n -> (0 < n) ∧ (n ≤ 2147483648))
+
+// One reading of the built-in display.
+let {pub} reading := (
+  level    : level,
+  headroom : headroom,
+)
+
+// The two adjustments of the monitor in the app, in millionths of a percent.
+let {pub} bright := refine i64 (| n -> (-70000000 ≤ n) ∧ (n ≤ 100000000))
+
+let {pub} dark := refine i64 (| n -> (-200000000 ≤ n) ∧ (n ≤ 25000000))
+
+// The line from 0 nits to the 400 of the monitor, in millionths of a percent: how much it
+// rises in all, and where it starts. The start has 200.5 % added, 200 so that it is never
+// below 0 and a half so that div rounds. The sum has a limit because both depend on Dark.
+let {pub} line := refine (u64, u64) (| (rise, start) -> (rise ≤ 400000000) ∧ (start ≤ 225500000) ∧ (rise + start ≤ 400500000))
+
+let {pub} line_of : bright -> dark -> line :=
+  | b d -> (u64 (100000000 + b - d), u64 (200500000 + d))
+
+// The line for one headroom.
+let slope := refine (u64, u64) (| (gain, base) -> (gain ≤ 400000000 * 8) ∧ (base ≤ (4294967295 - gain) * 4294967295))
+
+let whole := refine u64 (| n -> (0 < n) ∧ (n ≤ 25000000 * 2147483648))
+
+let slope_of : line -> headroom -> slope :=
+  | l h -> (
+    let (rise, start) := l;
+    (rise * 8, start * 25 * h)
+  )
+
+let whole_of : headroom -> whole :=
+  | h -> 25000000 * h
+
+// What goes to the monitor:
+// percent = start + rise * (level / 2^16) / (headroom / 2^23) / 400, rounded to the nearest.
+// Nothing is rounded before that.
+let {pub} percent : line -> reading -> answer :=
+  | l r -> rounded (slope_of l r.headroom) (whole_of r.headroom) r.level
+
+let rounded : slope -> whole -> level -> answer :=
+  | s whole level -> (
+    let (gain, base) := s;
+    let raised := div (gain * level + base) whole;
+    cut_off level gain base whole raised
+  )
+
+// Takes the added 200 % away again. What stands in braces is proved when this is built and
+// does not run. Sums and products there are exact, so they cannot overflow.
+let cut_off :=
+  | (level : u64) (gain : u64) (base : u64) (whole : u64) (raised : u64)
+    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
+    {not_high @ 0 : raised * whole ≤ gain * level + base}
+    {not_low @ 0 : gain * level + base < (raised + 1) * whole} : answer -> match true with
+    | _ when 300 < raised  -> highest level gain base whole {bounds := bounds}
+    | _ when 200 ≤ raised -> between level gain base whole (raised - 200) {bounds := bounds}
+    | _                    -> lowest level gain base whole {bounds := bounds}
+
+// The only three places that make an answer. Each asks for the proof that its percentage
+// is the right one.
+let highest :=
+  | (level : u64) (gain : u64) (base : u64) (whole : u64)
+    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
+    {not_high @ 0 : 300 * whole ≤ gain * level + base} : answer -> (level, gain, base, whole, 100)
+
+let between :=
+  | (level : u64) (gain : u64) (base : u64) (whole : u64) (p : u64)
+    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
+    {range @ 0 : p ≤ 100}
+    {not_high @ 0 : (p + 200) * whole ≤ gain * level + base}
+    {not_low @ 0 : gain * level + base < (p + 201) * whole} : answer -> (level, gain, base, whole, p)
+
+let lowest :=
+  | (level : u64) (gain : u64) (base : u64) (whole : u64)
+    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
+    {not_low @ 0 : gain * level + base < 201 * whole} : answer -> (level, gain, base, whole, 0)
+
+// The nits of ordinary white in tenths.
+let {pub} tenths : reading -> u64 :=
+  | r -> div (r.level * 1280 + div r.headroom 2) r.headroom
+
+// The nits of ordinary white with 16 bits behind the point.
+let {pub} white : ref reading -> u64 :=
+  | r -> div (r.level * 8388608) r.headroom
+
+// The percentage alone.
+let {pub} value : line -> reading -> u64 :=
+  | l r -> (
+    let (_, _, _, _, p) := percent l r;
+    p
+  )
+
+let {pub} shown : line -> reading -> string :=
+  | l r -> (
+    let t := tenths r;
+    "built-in ${div t 10}.${mod t 10} nits, monitor ${value l r} %"
+  )
