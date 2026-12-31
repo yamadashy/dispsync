@@ -22,6 +22,9 @@ final class PanelModel: ObservableObject {
     @Published var opensAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var loginFailed = false
+    @Published var followsSensor = true
+    /// Whether macOS tells the owner's changes of the brightness from the sensor's.
+    var canTellUserChanges = true
     @Published private(set) var language = LanguageChoice.system
     let noWrite: Bool
     /// The app's own domain, also in no-write mode: macOS reads the language from nowhere else.
@@ -29,6 +32,7 @@ final class PanelModel: ObservableObject {
         defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "dispsync")
 
     var syncChanged: (Bool) -> Void = { _ in }
+    var followsSensorChanged: (Bool) -> Void = { _ in }
     var settingsChanged: (String, MonitorSettings) -> Void = { _, _ in }
     var slid: (SliderTarget, Double) -> Void = { _, _ in }
     var openSettings: () -> Void = {}
@@ -89,6 +93,14 @@ final class PanelModel: ObservableObject {
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         languagePreference.save(choice)
         refreshLanguage()
+    }
+
+    /// Without that, the monitors follow every change.
+    var canChooseSensor: Bool { canTellUserChanges && status.canTellUserChanges }
+
+    func setFollowsSensor(_ on: Bool) {
+        followsSensor = on
+        followsSensorChanged(on)
     }
 
     var loginNote: String? {

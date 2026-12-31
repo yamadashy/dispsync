@@ -61,6 +61,7 @@ open dist/Dispsync.app
   - **General**:
     - **Language**: English or Japanese, or the same as your Mac.
     - **Open at Login** starts Dispsync with your Mac. Move the app to `/Applications` first.
+    - **Follow Automatic Brightness**: turn it off if the monitors should change only when you adjust your Mac’s brightness, not with the light around you. They still match your MacBook once after it wakes.
   - **Displays** has a page for each connected monitor. Its settings are remembered when you plug it in again:
     - **Match Color & Brightness**, also in the panel, guides you through both, full screen. Nothing is saved until you choose **Use These Settings**.
     - **Sync Based On**: by brightness in nits, or by percentage.

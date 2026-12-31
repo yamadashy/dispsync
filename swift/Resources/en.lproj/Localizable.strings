@@ -74,6 +74,9 @@
 "Quit Dispsync" = "Quit Dispsync";
 "Allow Dispsync in System Settings under Login Items." = "Allow Dispsync in System Settings under Login Items.";
 "Couldn’t change the setting." = "Couldn’t change the setting.";
+"Follow Automatic Brightness" = "Follow Automatic Brightness";
+"When off, monitors change only when you adjust your Mac’s brightness." = "When off, monitors change only when you adjust your Mac’s brightness.";
+"Not available on this version of macOS." = "Not available on this version of macOS.";
 "The built-in display is off, so the external monitor is left as it is." = "The built-in display is off, so the external monitor is left as it is.";
 "Sync will resume when you connect the monitor." = "Sync will resume when you connect the monitor.";
 "This display can’t be controlled over DDC/CI, so it isn’t synced." = "This display can’t be controlled over DDC/CI, so it isn’t synced.";

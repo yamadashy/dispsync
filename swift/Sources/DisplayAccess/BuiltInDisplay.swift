@@ -33,11 +33,16 @@ public struct BuiltInDisplay {
     /// The SDR maximum in nits, from the display's own table; nil if macOS does not publish it.
     public let sdrMax: Double?
 
-    public init() throws {
+    /// Nil with the lid closed.
+    static var onlineID: CGDirectDisplayID? {
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         CGGetOnlineDisplayList(16, &ids, &count)
-        guard let id = ids.prefix(Int(count)).first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
+        return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
+    }
+
+    public init() throws {
+        guard let id = Self.onlineID else {
             throw Failure("no built-in display is online (is the lid closed?)")
         }
         guard let framebuffer = RegistryEntry.all(ofClass: "IOMobileFramebufferShim")

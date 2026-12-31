@@ -51,6 +51,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             whiteTint?.settingsChanged(for: key)
         }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
+        model.followsSensorChanged = { [worker, settings] on in
+            settings.set(on, forKey: "followsSensor")
+            worker?.setFollowsSensor(on)
+        }
         model.slid = { [worker] target, value in worker?.setBrightness(value, of: target) }
         model.quit = { NSApp.terminate(nil) }
         model.openSettings = { [weak self] in self?.openSettings() }
@@ -60,6 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.languageChanged = { [weak self] in self?.settingsWindow?.title = tr("Settings") }
         NSApp.mainMenu = Self.menu()
 
+        model.canTellUserChanges = UserBrightnessWatcher.isAvailable
+        model.followsSensor = settings.object(forKey: "followsSensor") as? Bool ?? true
+        if !model.followsSensor && model.canTellUserChanges { worker.setFollowsSensor(false) }
         if settings.bool(forKey: "syncOn") { worker.perform { $0.setSync(true) } }
         worker.perform { $0.lookBriefly() }  // for the first launch
         watchSystem()
@@ -305,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [worker] _ in
-                worker?.perform { $0.didWake() }
+                worker?.didWake()
             }
         }
         NotificationCenter.default.addObserver(

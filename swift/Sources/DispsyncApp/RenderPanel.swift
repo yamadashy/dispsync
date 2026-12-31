@@ -82,7 +82,7 @@ func renderPanel(into folder: URL) throws {
     }
     // What the guided setup may find for a monitor much dimmer than expected, outside the sliders.
     let outside = monitor(77, calibration: Calibration(bright: 63.4, dark: -108.6))
-    // The settings window; "notes" has the longest note about the login item.
+    // The settings window; "notes" has the longest note about the login item, and a macOS without the sensor choice.
     let windows: [(String, SyncStatus)] = [
         ("nits", status([synced()])),
         ("percent", status([monitor(75, mode: .percent)])),
@@ -99,6 +99,7 @@ func renderPanel(into folder: URL) throws {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let model = PanelModel(noWrite: name == "notes")
             model.loginNeedsApproval = name == "notes"
+            model.canTellUserChanges = name != "notes"
             model.status = status
             model.startGuidedSetup = { _ in }
             if name == "lid-closed" { model.whitePickerProblem = { _ in .builtInOff } }

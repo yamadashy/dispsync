@@ -74,6 +74,9 @@
 "Quit Dispsync" = "Dispsync を終了";
 "Allow Dispsync in System Settings under Login Items." = "システム設定の「ログイン項目」で許可してください。";
 "Couldn’t change the setting." = "設定を変えられませんでした。";
+"Follow Automatic Brightness" = "自動の明るさ調節に追従";
+"When off, monitors change only when you adjust your Mac’s brightness." = "オフにすると、Mac の明るさを自分で変えたときだけモニターも変わります。";
+"Not available on this version of macOS." = "この macOS では使えません。";
 "The built-in display is off, so the external monitor is left as it is." = "内蔵ディスプレイがオフのため、外部モニターはそのままにしています。";
 "Sync will resume when you connect the monitor." = "モニターをつなぐと、自動で同期を再開します。";
 "This display can’t be controlled over DDC/CI, so it isn’t synced." = "このディスプレイは DDC/CI で操作できないため、同期できません。";
