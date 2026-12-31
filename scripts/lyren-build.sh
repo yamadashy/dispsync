@@ -9,8 +9,11 @@ cd "$(dirname "$0")/../lyren"
 mkdir -p bin
 # A new file each time, since macOS ends a program whose file is overwritten.
 rm -f bin/*
-cp .work/dev/app/nits .work/dev/app/monitor bin/
-# 1024 MiB allow four times the usual number of steps, see follow.lyr. It uses about 4.
+cp .work/dev/app/monitor bin/
+# 1024 MiB allow four times the usual number of steps, see follow.lyr and nits.lyr. They use
+# about 4.
+"$lyr" build --dialect full --memory 1024 app/nits.lyr --out bin/dispsync-nits
+cp native/nits.sh bin/nits
 "$lyr" build --dialect full --memory 1024 app/follow.lyr --out bin/dispsync-follow
 cp .work/dev/app/line bin/dispsync-line
 cp native/follow.sh bin/follow

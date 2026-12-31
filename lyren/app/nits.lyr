@@ -33,9 +33,12 @@ let read_headroom : () -> result headroom string / async, process :=
     | err what -> err what
     | ok said  -> headroom_in (string.view said)
 
+// One line has 218,000 characters, so longer ones than needed are cut off, as in bus.lyr.
 let read_level : () -> result level string / async, process :=
   | () -> match output_of "ioreg" (
     tool "ioreg"
+      |> with_argument "-w"
+      |> with_argument "2000"
       |> with_argument "-rc"
       |> with_argument "IOMobileFramebufferShim"
   ) with
@@ -49,15 +52,21 @@ let read : () -> result reading string / async, process :=
       | err what -> err what
       | ok h     -> ok (level := l, headroom := h)
 
-let watch : line -> result reading string -> () / async, process, log, diverge :=
-  | l last -> (
+// Lyren stops a program after a fixed number of steps. With the memory in lyren-build.sh
+// that is after about 90,000 readings. So this ends before, after about six hours, and
+// nits.sh starts it again. The new one says the present reading once more.
+let enough : u32 := 40000
+
+let watch : line -> result reading string -> u32 -> () / async, process, log :=
+  | _ _ 0 -> ()
+  | l last left -> (
     process.sleep (time.duration (nanoseconds := 500000000,));
     let next := read ();
     match same last next with
-      | true  -> watch l last
+      | true  -> watch l last (left - 1)
       | false -> (
         tell l next;
-        watch l next
+        watch l next (left - 1)
       )
   )
 
@@ -81,12 +90,12 @@ let once : line -> exit / async, process, log :=
       | err _ -> failure 1
   )
 
-let follow : line -> exit / async, process, log, diverge :=
+let follow : line -> exit / async, process, log :=
   | l -> (
     let first := read ();
     tell l first;
-    watch l first;
-    success
+    watch l first enough;
+    failure 3
   )
 
 let refused : string -> exit / log :=

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Tests nits with a stand-in ioreg and headroom helper on PATH, one canned answer of each for
 # every reading. scripts/lyren-build.sh has to run first.
+# Usage: tests/nits.sh PATH_TO_LYR
 set -eu
+lyr=$(realpath "$1")
 cd "$(dirname "$0")/../bin"
 dir=$(mktemp -d)
 trap '/bin/rm -rf "$dir"' EXIT
@@ -38,22 +40,28 @@ frame "$(entry disp0 6553600)$other" 0 nan
 frame "$(entry disp0 6553600)$other" 0 2147483649  # more than 256
 frame "$(entry disp0 6553600)$other" 0 fails
 
+# Both stand-ins find their files beside them, and "count" says which reading this is, since
+# ioreg is asked first. "programs" has the process that asked each time.
 cat > "$dir/ioreg" <<STUB
 #!/bin/bash
-i=\$(( \$(cat "$dir/count" 2> /dev/null || echo 0) + 1 ))
+[ "\$*" = "-w 2000 -rc IOMobileFramebufferShim" ] || exit 9
+cd "\$(dirname "\$0")"
+i=\$(( \$(cat count 2> /dev/null || echo 0) + 1 ))
 [ \$i -gt $n ] && i=$n
-echo \$i > "$dir/count"
-cat "$dir/\$i"
-exit \$(cat "$dir/\$i.status")
+echo \$i > count
+echo \$PPID >> programs
+cat "\$i"
+exit \$(cat "\$i.status")
 STUB
-# ioreg is asked first, so its count says which reading this is.
-cat > "$dir/dispsync-headroom" <<STUB
+cat > "$dir/dispsync-headroom" <<'STUB'
 #!/bin/bash
-said=\$(cat "$dir/\$(cat "$dir/count").headroom")
-[ "\$said" = fails ] && exit 1
-echo "\$said"
+cd "$(dirname "$0")"
+said=$(cat "$(cat count).headroom")
+[ "$said" = fails ] && exit 1
+echo "$said"
 STUB
 chmod +x "$dir/ioreg" "$dir/dispsync-headroom"
+cp nits dispsync-nits "$dir"
 
 cat > "$dir/expected" <<'OUT'
 built-in 144.0 nits, monitor 36 %
@@ -79,18 +87,41 @@ cannot read the brightness: dispsync-headroom ended with status 1
 OUT
 
 # The adjustments of the app: 20 % at 0 nits, and 10 % less at 400. Bad ones are refused.
-once() { rm -f "$dir/count"; PATH="$dir:$PATH" ./nits once "$@" || echo "status $?"; }
+once() { rm -f "$dir/count"; PATH="$dir:$PATH" nits once "$@" || echo "status $?"; }
 [ "$(once -10 20)" = "built-in 144.0 nits, monitor 45 %" ] || { echo "FAIL with adjustments"; exit 1; }
 [[ $(once 1) == *"go together"*"status 2" && $(once x 0) == *"BRIGHT has no digit"*"status 2" ]] ||
   { echo "FAIL bad adjustments were not refused"; exit 1; }
 rm -f "$dir/count"
 
-PATH="$dir:$PATH" ./nits > "$dir/actual" &
-pid=$!
-# Two readings a second, and more time if the Mac is busy.
-for _ in $(seq 120); do [ "$(cat "$dir/count" 2> /dev/null)" = $n ] && break; sleep 0.5; done
-sleep 1
-kill $pid 2> /dev/null || true
-wait $pid 2> /dev/null || true
-[ "$(cat "$dir/count")" = $n ] || { echo "FAIL not all readings were asked for"; exit 1; }
-diff "$dir/expected" "$dir/actual" && echo "$n readings"
+# The same program, but it reads faster and ends after 7 more readings, so that others go on.
+mkdir "$dir/short" "$dir/source"
+cp -R ../app ../.config.lyr "$dir/source"
+sed -i '' 's/^let enough : u32 := 40000$/let enough : u32 := 7/; s/nanoseconds := 500000000,/nanoseconds := 100000000,/' "$dir/source/app/nits.lyr"
+[ "$(diff ../app/nits.lyr "$dir/source/app/nits.lyr" | grep -c '^>')" = 2 ] || { echo "FAIL the limits are not changed"; exit 1; }
+cp "$dir"/{[0-9]*,ioreg,dispsync-headroom,nits} "$dir/short"
+(cd "$dir/source" && "$lyr" build --dialect full app/nits.lyr --out "$dir/short/dispsync-nits") > "$dir/log" 2>&1 || { cat "$dir/log"; exit 1; }
+
+# follow FOLDER SIGNAL STATUS: until all readings are asked for, and then the signal.
+follow() {
+  local at=$1 pid status=0 asked
+  PATH="$at:$PATH" perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP); exec @ARGV' nits > "$at/actual" & pid=$!
+  # Two readings a second, and more time if the Mac is busy.
+  for _ in $(seq 120); do [ "$(cat "$at/count" 2> /dev/null)" = $n ] && break; sleep 0.5; done
+  sleep 1
+  kill -$2 $pid
+  wait $pid || status=$?
+  [ $status = "$3" ] || { echo "FAIL status $status after $2"; return 1; }
+  [ "$(cat "$at/count")" = $n ] || { echo "FAIL not all readings were asked for"; return 1; }
+  asked=$(wc -l < "$at/programs"); sleep 1
+  [ "$(wc -l < "$at/programs")" -le $((asked + 1)) ] || { echo "FAIL it goes on after $2"; return 1; }
+}
+follow "$dir" TERM 143 & whole=$!
+follow "$dir/short" INT 130 & short=$!
+wait $whole
+wait $short
+diff "$dir/expected" "$dir/actual"
+# Each new process says the present reading, so the last one comes again.
+uniq "$dir/short/actual" | diff "$dir/expected" -
+programs=$(sort -u "$dir/short/programs" | wc -l | tr -d ' ')
+[ "$programs" -ge 4 ] || { echo "FAIL only $programs processes"; exit 1; }
+echo "$n readings, and again by $programs processes in turn"
