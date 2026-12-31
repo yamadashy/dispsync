@@ -70,6 +70,9 @@ variant short follow.lyr 's/^let enough : u32 := 1000$/let enough : u32 := 6/; s
 # It never takes a break for sleep. 5 seconds without a look are possible on a busy Mac, and the
 # monitor is then read again as if nothing had been sent. policy.lyr has the tests of sleep.
 variant awake policy.lyr 's/^let asleep : u32 := 5000$/let asleep : u32 := 1000000/' 1
+# It runs out of memory at the first look after a change.
+variant greedy follow.lyr 's/^        count d;$/        (match is_saved d with | true -> eat "greedy" | false -> ());/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
+&/' 2
 use() { /bin/cp -f "$dir/$1/program" bin/dispsync-follow; }
 
 # Starts follow in its own process group, as in a terminal, so that INT reaches all of it
@@ -131,6 +134,7 @@ stops_during_the_last_restore() { : > slow; start; until_ shows 50; /usr/bin/pki
 more_sets() { [ "$(wc -l < sets)" -ge "$1" ]; }
 process_around_it_is_killed() { start; until_ shows 50; kill -9 "$(/usr/bin/pgrep -P $follow)"; until_ all_gone; shows 89 || fail; [ "$(sort -u sets | paste -sd " " -)" = "50 89" ] || fail; }
 program_is_killed() { start; until_ shows 50; /usr/bin/pkill -9 -g $follow -x dispsync-follow; ends 1 "50 89" 89; said "ended with status 137" || fail; }
+runs_out_of_memory() { use greedy; start; ends 1 "50 89" 89; said "ended with status 1" || fail; }
 script_is_killed() { start; until_ shows 50; kill -9 $follow; until_ shows 89; until_ all_gone; [ "$(paste -sd ' ' sets)" = "50 89" ] || fail; }
 nobody_reads() {
   perl -e 'setpgrp; exec @ARGV' bash -c 'follow 2>&1 | sed "/ set /q"' > out & follow=$!
@@ -199,7 +203,7 @@ run() {
 all="follows_and_puts_back stops_on_TERM stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
   stops_with_its_folder stops_with_the_program stops_after_the_first_look stops_after_the_first_answer
   stops_during_a_send stops_during_a_restore stops_during_the_last_restore process_around_it_is_killed
-  program_is_killed script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
+  program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
   dry_run wavering no_change failed_send half_a_send ignored_send failed_restore restore_by_script
   no_way_back silent_monitor silent_for_a_while unplugged another_monitor two_monitors the_second lid
   adjustments adjustments_and_name maximum conflict unsaved no_helper wrong_words
