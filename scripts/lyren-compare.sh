@@ -85,6 +85,10 @@ compare_sync() {
   # The margin may only change what happens on the way.
   for who in exact lyren; do sed -n '/^=/p; s/.* ends at/ends at/p' "$dir/sync.$who" > "$dir/ends.$who"; done
   if ! diff "$dir/ends.exact" "$dir/ends.lyren"; then echo "FAIL the margin changes how it ends"; return 1; fi
+  # An hour at each brightness with readings that go back and forth by one nit.
+  for nits in $(seq 1 420); do printf '= %s\n3 nits %s\n10 wavers 1\n3610 end -\n' $nits $nits; done > "$dir/hours"
+  "$dir/scenarios" "$dir/hours" | awk '/^=/ { n = 0 } / sets / && ++n > 2 { print "it goes back and forth:", $0; bad = 1 }
+    / ends / { ends++ } END { exit bad || ends != 420 }' || { echo "FAIL the readings of an hour"; return 1; }
   echo "ok: $(grep -c '^=' "$dir/sync.swift") stories, $(grep -c '^<' "$dir/sync.diff") lines differ in time or by 1 (known)." \
     "$(grep -c ' sets ' "$dir/sync.exact") values sent without the margin, $(grep -c ' sets ' "$dir/sync.lyren") with it"
 }
