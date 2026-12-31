@@ -1,0 +1,50 @@
+reply	answer	note
+6e88020010000064004b8b00	75 100	75 of 100
+6e880200100000640000c000	0 100	0 of 100
+6e880200100000640001c100	1 100	1 of 100
+6e880200100000640064a400	100 100	100 of 100
+6e880200100000ff00ffa400	255 255	255 of 255
+6e8802001000010000ff5a00	255 256	255 of 256
+6e880200100001000100a400	256 256	256 of 256
+6e8802001000123401028100	258 4660	258 of 4660
+6e8802001000ffffffffa400	65535 65535	65535 of 65535
+6e8802001000ffff0000a400	0 65535	0 of 65535
+6e880200100000010000a500	0 1	0 of 1
+6e880200100000640065a500	101 100	a value above the maximum is kept as it is
+6e51020010000064004b8b00	75 100	some monitors send 51 in place of the length 88
+6e5102001000123401028100	258 4660	the same, with both bytes of each number
+6e88020010010064004b8a00	75 100	the type of the setting is not looked at
+6e88020010000064004b8b	75 100	only the 11 bytes of the reply
+6e88020010000064004b8bff	75 100	what follows the 11 bytes does not count
+6e88020110000064004b8a00	unsupported	result 1: the monitor does not have the setting
+6e880201100000000000a500	unsupported	the same, with zeros for the numbers
+6e51020110000064004b8a00	unsupported	the same, with 51 in place of the length
+6e88020010000000004bef00	invalid	a maximum of 0
+6e880200100000000000a400	invalid	a maximum of 0, and a value of 0
+6e88020210000064004b8900	invalid	result 2 means nothing
+6e88020310000064004b8800	invalid	result 3 means nothing
+6e8802ff10000064004b7400	invalid	result 255 means nothing
+6e88000010000064004b8900	invalid	opcode 0 is no reply to a read
+6e88010010000064004b8800	invalid	opcode 1 is no reply to a read
+6e88030010000064004b8a00	invalid	opcode 3 is no reply to a read
+6e8802000f000064004b9400	invalid	about the setting 0f
+6e88020012000064004b8900	invalid	about the setting 12
+6e88020000000064004b9b00	invalid	about the setting 00
+6e88020010000064004b8a00	invalid	a wrong checksum
+6e88020010000064004b0b00	invalid	a wrong checksum
+6e88020010000064004b7400	invalid	a wrong checksum
+6e88020010040064004b8b00	invalid	one bit of the type has changed
+6e88020010000464004b8b00	invalid	one bit of the maximum has changed
+6e88020010000060004b8b00	invalid	one bit of the maximum has changed
+6e88020010000064044b8b00	invalid	one bit of the value has changed
+6e88020010000064004f8b00	invalid	one bit of the value has changed
+6e51020010000064004b5200	invalid	a checksum over 51 and not over the real length
+5188020010000064004b8b00	invalid	another first byte
+6e87020010000064004b8b00	invalid	another length
+6e00020010000064004b8b00	invalid	a length of 0
+6e80be000000000000000000	invalid	an empty reply: the monitor is busy
+000000000000000000000000	invalid	only zeros
+ffffffffffffffffffffffff	invalid	only ones
+6e88020010000064004b	invalid	one byte too short
+6e88020010	invalid	cut off
+6e	invalid	one byte
