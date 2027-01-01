@@ -14,11 +14,11 @@ Parts of Dispsync in the Lyren language, as commands. The app does not use them.
 
 ## Build
 
-It needs Lyren `2d54294fb1a6c79d7d1e22b864c30c6e1887d57057adb8823a9d7b569f9e1713` (main, 31 December 2026) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 300 MB, needs Xcode's command line tools and a newer Bash than that of macOS, as from `brew install bash`):
+It needs Lyren `e44fe25484ca7f7975778cbbfa445a5d3d2f7e796c83b2956558b850fca2d1c7` (main, 1 January 2027) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 300 MB, needs Xcode's command line tools):
 
 ```sh
 git clone https://github.com/lyren-lang/lyren.git && cd lyren
-git checkout 2d54294fb1a6c79d7d1e22b864c30c6e1887d57057adb8823a9d7b569f9e1713
+git checkout e44fe25484ca7f7975778cbbfa445a5d3d2f7e796c83b2956558b850fca2d1c7
 ./x boot
 cat .work/boot-path   # PATH_TO_LYR below
 ```
@@ -72,7 +72,7 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 
 Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the C helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can build the request from a number of its own.
 
-The prover has 23,040 steps for a whole program, and `never_falls.lyr` uses 19,319 of them. `follow` is the closest to the limit, with room for about two more small proofs. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
+The prover has 23,040 steps for a whole program, and `never_falls.lyr` and `follow` also pass with 19,318. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
 
 ## Differences from Swift
 

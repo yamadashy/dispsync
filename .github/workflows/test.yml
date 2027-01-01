@@ -31,7 +31,7 @@ jobs:
       # Keep in step with release.yml.
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       # Keep in step with lyren/README.md. Other versions may refuse the programs.
-      LYREN_COMMIT: 2d54294fb1a6c79d7d1e22b864c30c6e1887d57057adb8823a9d7b569f9e1713
+      LYREN_COMMIT: e44fe25484ca7f7975778cbbfa445a5d3d2f7e796c83b2956558b850fca2d1c7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,8 +44,6 @@ jobs:
       - name: Build Lyren
         if: steps.lyren.outputs.cache-hit != 'true'
         run: |
-          # Its boot does not work with the Bash 3.2 of macOS.
-          brew install --quiet bash
           # Its commits have SHA-256 names, so Git has to be told before the first fetch.
           git init --quiet --object-format=sha256 ~/lyren
           cd ~/lyren

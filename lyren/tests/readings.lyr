@@ -29,7 +29,7 @@ let row_said : result (line, reading) string -> string / alloc, fail oom :=
   | (ok (l, r)) -> shown l r
   | (err what)  -> what
 
-let jitter : result reading string -> result reading string -> string :=
+let jitter : result reading string -> result reading string -> string / alloc, fail oom :=
   | a b -> match same a b with
     | true  -> "same"
     | false -> "other"

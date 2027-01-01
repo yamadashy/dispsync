@@ -1,0 +1,100 @@
+// Prints the HDR headroom of the built-in display times 2^23, so that every float from 1 up
+// is a whole number. Only reads. It asks the function that the Swift version asks.
+//
+// A program of its own, so that the tests of nits and follow can put a stand-in on PATH.
+// It ends with 1 if no built-in display is online, and with 2 if the headroom is no number.
+let env.core.(
+  effect.(fail, log),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(f32, i32, u32),
+  option.(none, option, some),
+  ptr.(ptr, ptr_mut, unsafe),
+)
+let env.std.(host.(exit, failure, success), math, num.f64)
+
+// Room for 16 displays, as in Swift. Lyren has no arrays in a record of C yet, and a pointer
+// to one item may not be used for those behind it.
+let four := (
+  a : u32,
+  b : u32,
+  c : u32,
+  d : u32
+)
+
+let c_four   := layout c four
+
+let displays := (
+  a : c_four,
+  b : c_four,
+  c : c_four,
+  d : c_four
+)
+
+let c_displays := layout c displays
+
+let list_online : u32 -> ptr_mut c_displays -> ptr_mut u32 -> i32 / unsafe := foreign (
+  symbol     := "CGGetOnlineDisplayList",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  framework  := "CoreGraphics",
+)
+
+let is_built_in : u32 -> u32 / unsafe := foreign (
+  symbol     := "CGDisplayIsBuiltin",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  framework  := "CoreGraphics",
+)
+
+let headroom_of : u32 -> f32 / unsafe := foreign (
+  symbol     := "CoreDisplay_Display_GetCurrentHeadroom",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+  framework  := "CoreDisplay",
+)
+
+let none_yet : () -> c_four :=
+  | () -> c_four (a := 0, b := 0, c := 0, d := 0)
+
+// The built-in display, or the one found before. The places without a display have a 0.
+let or_built_in : option u32 -> u32 -> option u32 / unsafe :=
+  | (some id) _ -> some id
+  | none 0      -> none
+  | none id -> match is_built_in id with
+    | 0 -> none
+    | _ -> some id
+
+let among : option u32 -> ref c_four -> option u32 / unsafe :=
+  | found ids ->
+    or_built_in (or_built_in (or_built_in (or_built_in found ids.a) ids.b) ids.c) ids.d
+
+let built_in : () -> option u32 / unsafe :=
+  | () -> (
+    let ids := mut (
+      c_displays (
+        a := none_yet (),
+        b := none_yet (),
+        c := none_yet (),
+        d := none_yet ()
+      )
+    );
+    let count := mut (u32 0);
+    let _     := list_online 16 (ptr.from_mut ids) (ptr.from_mut count);
+    among (among (among (among none ids.a) ids.b) ids.c) ids.d
+  )
+
+let main : () -> exit / log, alloc, fail oom :=
+  | () -> with unsafe
+    match built_in () with
+      | none    -> failure 1
+      | some id ->
+        match f64.to_u64 (math.round (f64.of_f32 (headroom_of id) * 8388608.0)) with
+          | some n -> (
+            log "${n}";
+            success
+          )
+          | none   -> failure 2
