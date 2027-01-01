@@ -71,7 +71,7 @@ variant wary follow.lyr 's/^let looks_between : u32 := 1000$/let looks_between :
 # monitor is then read again as if nothing had been sent. policy.lyr has the tests of sleep.
 variant awake policy.lyr 's/^let asleep : u32 := 5000$/let asleep : u32 := 1000000/' 1
 # It runs out of memory at the first look after a change.
-variant greedy follow.lyr 's/^      | false -> look d$/      | false -> ((match is_saved d with | true -> eat "greedy" | false -> ()); look d)/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
+variant greedy follow.lyr 's/^      | nobody -> went (rested signals d ms)$/      | nobody -> (eat "greedy"; went (rested signals d ms))/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
 &/' 2
 use() { /bin/cp -f "$dir/$1/program" bin/dispsync-follow; }
 
@@ -135,7 +135,7 @@ stops_during_a_restore() { : > slow; start; until_ shows 50; interrupt; until_ m
 stops_during_the_last_restore() { : > slow; start; until_ shows 50; kill -9 "$(program)"; until_ more_sets 2; interrupt; interrupt HUP; ends 1 "50 89" 89; }
 more_sets() { [ "$(wc -l < sets)" -ge "$1" ]; }
 program_is_killed() { start; until_ shows 50; kill -9 "$(program)"; ends 1 "50 89" 89; said "ended with status 137" || fail; }
-runs_out_of_memory() { use greedy; start; ends 1 "50 89" 89; said "ended with status 1" || fail; }
+runs_out_of_memory() { use greedy; start; ends 1 "50 89" 89; said "ran out of memory" && said "ended with status 1" || fail; }
 script_is_killed() { start; until_ shows 50; kill -9 $follow; until_ shows 89; until_ all_gone; [ "$(paste -sd ' ' sets)" = "50 89" ] || fail; }
 nobody_reads() {
   perl -e 'setpgrp; exec @ARGV' bash -c 'follow 2>&1 | sed "/ set /q"' > out & follow=$!
