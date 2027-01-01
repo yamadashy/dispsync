@@ -132,6 +132,7 @@ func once(_ options: Options) throws {
     }
     if options.dryRun {
         let existing = try changer.existingSave(for: plan.external)
+        try changer.checkCanRestore(plan.current, max: plan.max, on: plan.external)
         print("dry run, nothing written or saved. \(name) is at \(plan.current); would set it to \(goal)")
         if plan.current != plan.target {
             print("restore would go back to \(existing.map(describe) ?? "\(plan.current)")")

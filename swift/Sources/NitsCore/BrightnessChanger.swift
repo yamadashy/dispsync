@@ -53,6 +53,14 @@ public struct BrightnessChanger {
         return saved
     }
 
+    /// Fails for a monitor that reports more than its own maximum, because `restore` could not go back there.
+    public func checkCanRestore(_ current: UInt16, max: UInt16, on display: AdjustableDisplay) throws {
+        guard current <= max else {
+            throw Failure("\(display.name) reports a brightness of \(current), above its maximum of \(max)."
+                + " That could not be put back, so nothing was changed")
+        }
+    }
+
     /// Saves the old value unless one is already saved, then writes and confirms.
     /// `willWrite` gets the current value and the one `restore` will go back to.
     /// Returns false if the monitor already has the target value.
@@ -62,6 +70,7 @@ public struct BrightnessChanger {
     ) throws -> Bool {
         let existing = try existingSave(for: display)
         let (old, max) = try display.readBrightness()
+        try checkCanRestore(old, max: max, on: display)
         guard target <= max else { throw Failure("\(target) is above the monitor's maximum of \(max)") }
         guard old != target else { return false }
 

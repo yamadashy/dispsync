@@ -118,7 +118,24 @@ final class BrightnessChangerTests: XCTestCase {
         XCTAssertNil(try store.load())
     }
 
+    func testLeavesAMonitorAboveItsMaximumAlone() throws {
+        let display = FakeDisplay(value: 101)
+        assertFails("reports a brightness of 101, above its maximum of 100") { _ = try self.set(50, on: display) }
+        XCTAssertEqual(display.writes, [])
+        XCTAssertNil(try store.load())
+    }
+
     // MARK: Restoring
+
+    func testRestoresAMonitorThatIsAboveItsMaximumByNow() throws {
+        let display = FakeDisplay(value: 93)
+        _ = try set(50, on: display)
+        display.value = 101
+        assertFails("above its maximum") { _ = try self.set(20, on: display) }
+        try changer.restore(store.load()!, on: display)
+        XCTAssertEqual(display.writes, [50, 93])
+        XCTAssertNil(try store.load())
+    }
 
     func testRestoreWritesTheOriginalAndClears() throws {
         let display = FakeDisplay(value: 93)

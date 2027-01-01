@@ -221,6 +221,8 @@ final class PanelModel: ObservableObject {
             return tr("Stopped syncing \(name) because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.")
         case .conflict:
             return tr("Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
+        case .aboveMaximum:
+            return tr("\(name) reports a brightness above its own maximum, which couldn’t be put back. Lower it a little before you use Match Color & Brightness.")
         default:
             return nil
         }

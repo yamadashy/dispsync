@@ -26,7 +26,7 @@ private final class Desk {
             desk.time += 0.03
             guard answers, isConnected else { throw Failure("silent") }
             writes.append(new)
-            value = new
+            if new <= 100 { value = new }
         }
     }
 
@@ -236,6 +236,46 @@ final class SetupEngineTests: XCTestCase {
         XCTAssertEqual(dell.writes, [])
         XCTAssertEqual(desk.sliderWrites, [])
         XCTAssertEqual(desk.records, [])
+    }
+
+    func testAMonitorAboveItsMaximumIsLeftAlone() {
+        dell.value = 101
+        let engine = desk.engine()
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 10)
+        XCTAssertNil(engine.status.setup)
+        XCTAssertEqual(engine.status.monitors.first?.problem, .aboveMaximum)
+        engine.setSetup(nil)
+        desk.run(engine, for: 5)
+        // The panel says it also afterwards, and does not take the monitor for a silent one.
+        XCTAssertEqual(engine.status.monitors.first?.problem, .aboveMaximum)
+        XCTAssertEqual(engine.status.monitors.first!.currentNits!, 400, accuracy: 1e-9)
+        XCTAssertEqual(dell.writes, [])
+        XCTAssertEqual(desk.sliderWrites, [])
+        XCTAssertEqual(desk.records, [])
+        XCTAssertEqual(dell.value, 101)
+    }
+
+    func testTheSetupStartsOnceTheMonitorIsWithinItsMaximum() {
+        dell.value = 101
+        let engine = desk.engine()
+        engine.setSetup(demand(level: 280))
+        desk.run(engine, for: 3)
+        dell.value = 93
+        desk.run(engine, for: 20)
+        XCTAssertEqual(engine.status.setup?.isSettled, true)
+        XCTAssertNil(engine.status.monitors.first?.problem)
+        engine.setSetup(nil)
+        desk.run(engine, for: 20)
+        assertAllIsBack()
+    }
+
+    func testAMonitorThatGoesAboveItsMaximumMeanwhileIsPutBack() {
+        let engine = atDark(sync: false)
+        dell.value = 101
+        engine.setSetup(nil)
+        desk.run(engine, for: 20)
+        assertAllIsBack()
     }
 
     // MARK: Putting everything back
