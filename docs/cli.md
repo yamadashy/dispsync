@@ -23,7 +23,7 @@ The tool does not use the app's **Brightness** adjustment.
 
 ## The saved value
 
-Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/dispsync/saved-brightness.json`. If the value cannot be saved, nothing is written.
+Before its first write, `once` saves the monitor's old brightness in `~/Library/Application Support/dispsync/saved-brightness.json`. If the value cannot be saved, nothing is written. Nothing is written either if the monitor reports more than its own maximum, such as 101 of 100, because `restore` could not go back there.
 
 The app neither reads nor writes this file. A value that an earlier version of the app saved there stays, and `restore` goes back to it. While the app is syncing, it undoes what `once` and `restore` write, so turn its sync off first.
 

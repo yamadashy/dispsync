@@ -41,6 +41,9 @@ public struct SyncStatus: Equatable {
         case notTaken
         /// Something else kept changing the monitor, so it is left alone.
         case conflict
+        /// It reports a brightness above its own maximum, which could not be put back. A guided setup
+        /// leaves it alone. Syncing does not, since that puts nothing back.
+        case aboveMaximum
     }
 
     public var syncOn = false
@@ -416,6 +419,8 @@ public final class SyncEngine {
                 before.value = old.value ?? before.value
                 before.written = old.written
             }
+            // That could not be put back. Keep looking, since it may change.
+            if let value = before.value, value > link.max { return checkIfDue(index) }
             before.slider = unrestored.compactMap(\.slider).first ?? slider
             unrestored.removeAll { $0.settingsKey == before.settingsKey }
             setup?.before = before
@@ -838,6 +843,7 @@ public final class SyncEngine {
             result.maxNitsUnknown = monitor.maxNits == nil
             result.problem = problems[monitor.id]
             guard let link = monitor.link else { return result }
+            if result.problem == nil, !status.syncOn, link.value > link.max { result.problem = .aboveMaximum }
             func percent(_ value: UInt16) -> Int { Int((Double(value) / Double(link.max) * 100).rounded()) }
             // What its slider asks for counts at once, though the write may still wait its turn.
             let value = wanted[monitor.id] ?? link.value
@@ -846,7 +852,7 @@ public final class SyncEngine {
             result.targetPercent = target(monitor).map(percent)
             if monitor.mode == .nits, let maxNits = monitor.maxNits {
                 result.currentNits = Mapping(ratedMaxNits: maxNits, calibration: monitor.settings.nits)?
-                    .nits(forPercent: Double(value) / Double(link.max) * 100)
+                    .nits(forPercent: min(Double(value) / Double(link.max), 1) * 100)
             }
             return result
         }

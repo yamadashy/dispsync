@@ -100,6 +100,8 @@ At 70% and 20%, the whole range of **Bright** or **Dark** alone fits between the
 
 **Putting back.** Any other way out restores the built-in brightness, the monitor's brightness and its tint; the settings were never changed. That covers Cancel, Esc, sleep, unplugging, mirroring, switching users and quitting. The old values are also saved while the setup runs, so after a crash the next launch puts them back, and an unplugged monitor gets its own when it returns while the app runs. A display that shows something the setup did not write is left alone.
 
+A monitor that reports more than its own maximum, such as 101 of 100, could not be put back. The setup does not start on it, and the panel says why. Sync puts nothing back when it is turned off, so it changes such a monitor like any other.
+
 **Opening by itself.** The setup opens once for each new monitor that answers over DDC/CI. To find one, the app reads the monitors for about 10 seconds after launch and after a change of displays. It waits while an app is in full screen or the screen is recorded or shared, as far as macOS tells. It does not open for a monitor with saved settings, nor, after an update, for the monitors first found then.
 
 ## When it reads and writes

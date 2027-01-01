@@ -25,7 +25,7 @@ func renderPanel(into folder: URL) throws {
         monitor.problem = problem
         if monitor.mode == .nits {
             monitor.currentNits = percent.flatMap {
-                Mapping(ratedMaxNits: 400, calibration: calibration)?.nits(forPercent: Double($0))
+                Mapping(ratedMaxNits: 400, calibration: calibration)?.nits(forPercent: min(Double($0), 100))
             }
         }
         return monitor
@@ -56,6 +56,7 @@ func renderPanel(into folder: URL) throws {
         ("no-answer", status([monitor(nil, problem: .noAnswer)])),
         ("not-taken", status([synced(.notTaken)])),
         ("conflict", status([monitor(52, problem: .conflict)], on: false)),
+        ("above-maximum", status([monitor(101, problem: .aboveMaximum)], on: false)),
         ("percent", status([monitor(75, mode: .percent)])),
         ("auto-percent", status([lg])),
         ("two-displays", status([synced(), lg])),

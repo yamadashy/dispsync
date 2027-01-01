@@ -82,6 +82,7 @@
 "This display can’t be controlled over DDC/CI, so it isn’t synced." = "このディスプレイは DDC/CI で操作できないため、同期できません。";
 "%@ isn’t answering over DDC/CI. Turn DDC/CI on in its menu; some TVs and adapters don’t support it. Retrying automatically." = "%@ が DDC/CI に応答しません。モニターのメニューで DDC/CI をオンにしてください（非対応のテレビやアダプタもあります）。自動で再試行します。";
 "%@ isn’t accepting the brightness change. A display mode such as HDR, or another app, may be the cause. Retrying automatically." = "%@ が明るさの変更を受け付けません。HDR などの表示モードか、ほかのアプリの影響かもしれません。自動で再試行します。";
+"%@ reports a brightness above its own maximum, which couldn’t be put back. Lower it a little before you use Match Color & Brightness." = "%@ が自身の最大値を超える明るさを報告しています。この値には戻せないため、「色味と明るさを合わせる」を使う前に、明るさを少し下げてください。";
 "Sync was turned off because another app is also changing the brightness of %@. Turn off brightness sync in BetterDisplay, then turn this on again." = "ほかのアプリも %@ の明るさを変えているため、同期を止めました。BetterDisplay の輝度の同期をオフにしてから、もう一度オンにしてください。";
 "%@ brightness" = "%@ の明るさ";
 "This monitor isn’t answering." = "このモニターが応答していません。";
