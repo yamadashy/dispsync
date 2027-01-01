@@ -91,7 +91,9 @@ def ddc():
         data = None
         if reply == "-":
             data = bytes([0x82, 0x01, 0x10])
-        elif answer(reply) not in ("invalid", "unsupported") and int(value) <= int(answer(reply).split()[1]):
+        elif answer(reply) not in ("invalid", "unsupported") and max(
+            int(value), int(answer(reply).split()[0])
+        ) <= int(answer(reply).split()[1]):
             data = bytes([0x84, 0x03, 0x10]) + int(value).to_bytes(2, "big")
         check(place, request, "none" if data is None else (data + bytes([checksum(0x6E ^ 0x51, data)])).hex())
 

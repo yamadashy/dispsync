@@ -73,7 +73,7 @@ let set_to :
     result () string / bus.change_brightness, async, process, alloc, fail oom :=
   | wanted value -> match bus.read wanted with
     | err what -> err what
-    | ok a     -> match ddc.order_after (string.view a.said) value with
+    | ok a     -> match ddc.order_back (string.view a.said) value with
       | none       -> err "it goes up to ${a.found.max}"
       | some order -> bus.changed a.monitor.port a.found.current order
 

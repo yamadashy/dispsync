@@ -97,7 +97,8 @@ trial "Ctrl-C between the writes" 130 "$back" "84 89" 89 INT
 trial "a termination between the writes" 143 "$back" "84 89" 89 TERM
 trial "a closed terminal between the writes" 129 "$back" "84 89" 89 HUP
 trial "Ctrl-C, and again while it sets the old value" 130 "$back" "84 89" 89 "INT INT"
-trial "no way back" 1 "FAIL * Set it by hand: *lyren/bin/monitor set 89 'DELL U2723QX'" "84 89 89 89 89" 84 "ok fail fail fail fail"
+trial "no way back" 1 "FAIL * Set it by hand: *lyren/bin/monitor put-back 89 'DELL U2723QX'" "84 89 89 89 89" 84 "ok fail fail fail fail"
+trial "a monitor above its maximum" 1 "DELL U2723QX reports a brightness of 101, above its maximum of 100.*Nothing was changed." "" 101 ok 101
 trial "a running app" 1 "Dispsync is running*" "" 89 ok 89 0
 trial "an app that starts during the build" 1 "Dispsync is running*" "" 89 ok 89 "1 0"
 trial "a pgrep that fails" 1 "pgrep failed*" "" 89 ok 89 3

@@ -24,4 +24,4 @@ What a reply to "how bright are you" means: `NOW MAXIMUM`, `unsupported` or `inv
 
 ## ddc-requests.tsv
 
-The request that sets the brightness to `value` after this `reply`: `84 03 10 VALUE VALUE CHECKSUM`, or `none` if the reply is not good or its maximum is lower. The checksum is the XOR of `6e`, `51` and the bytes before it. The first row is the request that reads the brightness.
+The request that sets the brightness to `value` after this `reply`: `84 03 10 VALUE VALUE CHECKSUM`, or `none` if the reply is not good, its maximum is lower, or the monitor is above that maximum itself. It could not be put back there, so it is not changed. To put an older value back is still allowed then, which is not in this table. The checksum is the XOR of `6e`, `51` and the bytes before it. The first row is the request that reads the brightness.

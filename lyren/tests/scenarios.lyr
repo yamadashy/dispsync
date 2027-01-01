@@ -127,6 +127,7 @@ let ended : ref (vec policy.facts) -> str :=
   | s -> match policy.problem_of s with
     | policy.no_answer -> ", no answer"
     | policy.not_taken -> ", not taken"
+    | policy.above     -> ", above its maximum"
     | _                -> ""
 
 let number : str -> u64 :=

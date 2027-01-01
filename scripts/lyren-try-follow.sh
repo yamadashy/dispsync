@@ -56,7 +56,7 @@ finish() {
         echo "$name is at $now, and not at $old. Setting $old again."
         [ $status != 0 ] || status=1
       fi
-      monitor set "$old" "$name"
+      monitor put-back "$old" "$name"
       sleep 0.5
     done
     [ $status != 0 ] || status=1
@@ -75,7 +75,7 @@ trap 'exit 143' TERM
 look dell || exit 1
 old=$now
 log=$(mktemp "${TMPDIR:-/tmp}/lyren-try-follow.XXXXXX")
-by_hand="cd '$PWD' && PATH=\"\$PWD/lyren/bin:\$PATH\" lyren/bin/monitor set $old '$name'"
+by_hand="cd '$PWD' && PATH=\"\$PWD/lyren/bin:\$PATH\" lyren/bin/monitor put-back $old '$name'"
 echo "$name: brightness $old of $max. Following the built-in display for $seconds s."
 echo "By hand, if this gets killed: $by_hand"
 

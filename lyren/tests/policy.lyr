@@ -69,7 +69,7 @@ let event_of : str -> policy.event :=
 let action_said : policy.action -> string / alloc, fail oom :=
   | policy.rest ms -> "${ms}"
   | policy.ask     -> "ask"
-  | policy.send (from, to, max, _)       -> "${from}>${to}/${max}"
+  | policy.send (from, to, max, _) -> "${from}>${to}/${max}"
   | policy.restore v               -> "restore:${v}"
   | policy.finish policy.untouched -> "untouched"
   | policy.finish policy.restored  -> "restored"
@@ -106,6 +106,7 @@ let main :=
     checking ()
     history ()
     failing ()
+    too_bright ()
     conflicts ()
     ending ()
     edges ()
@@ -233,6 +234,27 @@ let failing : () -> () / ended, log, alloc, fail oom, state :=
       ) "ask 93>50/100 100 100 ask 93>50/100"
   )
 
+let too_bright : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "leaves a monitor above its maximum alone, and asks it again like a silent one"
+      expect (
+        live
+          "0:at 50, 0:heard 101, 1999:at 50, 1:at 50, 0:heard 101, 2000:at 50, 2000:at 50, 0:heard 93"
+      ) "ask 100 100 ask 250 250 ask 93>50/100"
+      expect (live "0:at 50, 0:heard 101, 0:stop") "ask 100 untouched"
+      expect (dry  "0:at 50, 0:heard 101")         "ask 100"
+      expect (live "0:at 50, 0:heard 100")         "ask 100>50/100";
+    with it "sends nothing more if that comes later, and still puts the first brightness back"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 400:at 50, 0:heard 101, 1000:at 60, 1000:at 60, 0:heard 101, 0:stop, 0:back"
+      ) "ask 93>50/100 100 ask 100 100 ask 100 restore:93 restored"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 400:at 50, 0:heard 101, 1000:at 60, 1000:at 60, 0:heard 50, 0:sent 60, 0:stop"
+      ) "ask 93>50/100 100 ask 100 100 ask 50>60/100 100 restore:93"
+  )
+
 let conflicts : () -> () / ended, log, alloc, fail oom, state :=
   | () -> (
     with it "looks twice before it corrects a change by something else"
@@ -288,7 +310,9 @@ let ending : () -> () / ended, log, alloc, fail oom, state :=
         live
           "0:at 50, 0:heard 93, 0:sent 50, 0:off, 1000:at 60, 0:heard 50, 0:sent 60, 0:stop"
       ) "ask 93>50/100 100 1000 ask 50>60/100 100 restore:93"
-      expect (dry "0:at 50, 0:heard 93, 0:said 50, 0:stop") "ask 93>50/100 100 untouched";
+      expect (
+        dry "0:at 50, 0:heard 93, 0:said 50, 0:stop"
+      ) "ask 93>50/100 100 untouched";
     with it "tries three times"
       expect (
         live "0:at 50, 0:heard 93, 0:sent 50, 0:stop, 0:away, 0:away, 0:away"

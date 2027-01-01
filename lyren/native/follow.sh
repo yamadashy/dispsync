@@ -35,11 +35,11 @@ if [ -f "$old" ]; then
   # A helper that outlived the program may still be sending.
   sleep 0.5
   for i in 1 2 3; do
-    if monitor set "$first" "$name"; then /bin/rm -f "$old"; break; fi
+    if monitor put-back "$first" "$name"; then /bin/rm -f "$old"; break; fi
     sleep 0.5
   done
   if [ -f "$old" ]; then
-    echo "FAIL $name may not be at its first brightness. Set it by hand: monitor set $first '$name'" >&2
+    echo "FAIL $name may not be at its first brightness. Set it by hand: monitor put-back $first '$name'" >&2
     /bin/rm -f "$old"
   fi
 # The signal came before the program listened, so nothing was changed.

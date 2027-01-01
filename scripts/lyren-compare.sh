@@ -89,7 +89,7 @@ compare_sync() {
   for nits in $(seq 1 420); do printf '= %s\n3 nits %s\n10 wavers 1\n3610 end -\n' $nits $nits; done > "$dir/hours"
   "$dir/scenarios" "$dir/hours" | awk '/^=/ { n = 0 } / sets / && ++n > 2 { print "it goes back and forth:", $0; bad = 1 }
     / ends / { ends++ } END { exit bad || ends != 420 }' || { echo "FAIL the readings of an hour"; return 1; }
-  echo "ok: $(grep -c '^=' "$dir/sync.swift") stories, $(grep -c '^<' "$dir/sync.diff") lines differ in time or by 1 (known)." \
+  echo "ok: $(grep -c '^=' "$dir/sync.swift") stories, $(grep -c '^<' "$dir/sync.diff") lines differ (known)." \
     "$(grep -c ' sets ' "$dir/sync.exact") values sent without the margin, $(grep -c ' sets ' "$dir/sync.lyren") with it"
 }
 

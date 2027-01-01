@@ -14,3 +14,12 @@
 < 30079 ends at 129
 > 20077 sets 130
 > 30079 ends at 130
+< 71 sets 50
+< 21036 sets 50
+< 60101 ends at 50
+> 30355 sets 50
+> 60099 ends at 50
+< 10965 sets 50
+< 70030 ends at 60, gave way
+> 40928 sets 50
+> 70172 ends at 50

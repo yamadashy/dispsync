@@ -26,8 +26,9 @@ import Foundation
         while let row = readLine() {
             let field = row.split(separator: " ")
             let value = UInt16(field[1])!
-            // The Swift encoder knows no maximum. Its callers stay within it.
-            guard case .value(_, let max) = DDCPacket.parseReply(bytes(field[0]), code: DDCPacket.luminance), max > 0, value <= max
+            // The Swift encoder knows no maximum. Its callers stay within it, and change nothing if the monitor does not.
+            guard case .value(let current, let max) = DDCPacket.parseReply(bytes(field[0]), code: DDCPacket.luminance),
+                  max > 0, current <= max, value <= max
             else { print("none"); continue }
             print(hex(DDCPacket.write(DDCPacket.luminance, value: value)), String(format: "%04x", max))
         }
@@ -46,9 +47,12 @@ import Foundation
     }
 
     static func requestRows() {
-        func print(_ max: Int, _ value: Int) { Swift.print(hex(reply(75, max)), value) }
+        func print(_ max: Int, _ value: Int) { Swift.print(hex(reply(min(75, max), max)), value) }
         for value in 0...65535 { print(65535, value) }
         for max in [0, 1, 99, 100, 101, 255, 256, 65534] { for value in [0, max - 1, max, max + 1] where value >= 0 { print(max, value) } }
+        for (current, max) in [(1, 0), (2, 1), (101, 100), (256, 255), (256, 100), (65535, 65534)] {
+            for value in [0, max, current] { Swift.print(hex(reply(current, max)), value) }
+        }
     }
 
     static func reply(_ current: Int, _ max: Int, length: UInt8 = 0x88) -> [UInt8] {

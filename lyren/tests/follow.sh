@@ -159,7 +159,7 @@ half_a_send() { put "half" faults; start; until_ said "answers again"; interrupt
 ignored_send() { use awake; put ignore faults; start; until_ said "does not take"; until_ shows 50; interrupt; ends 0 "50 50 89" 89; }
 failed_restore() { printf 'ok\nfail\nfail\n' > faults; start; until_ shows 50; interrupt; ends 0 "50 89 89 89" 89; }
 restore_by_script() { printf 'ok\nfail\nfail\nfail\n' > faults; start; until_ shows 50; interrupt; ends 1 "50 89 89 89 89" 89; }
-no_way_back() { start; until_ shows 50; /bin/rm answers; interrupt; ends 1 50 50; said "Set it by hand: monitor set 89 'DELL U2723QX'" || fail; }
+no_way_back() { start; until_ shows 50; /bin/rm answers; interrupt; ends 1 50 50; said "Set it by hand: monitor put-back 89 'DELL U2723QX'" || fail; }
 silent_monitor() { /bin/rm answers; start; until_ said "no usable answer"; interrupt; ends 0 "" 89; }
 silent_for_a_while() { start; until_ shows 50; /bin/rm answers; put 100 nits; until_ said "was not sent\|no usable answer"; : > answers; until_ shows 25; interrupt; ends 0 "50 25 89" 89; }
 unplugged() { start; until_ shows 50; : > monitors; put 100 nits; until_ said "no external monitor"; put "dispext1 DELL U2723QX" monitors; until_ shows 25; grep -q '^dispext1 8403' asked || fail; interrupt; ends 0 "50 25 89" 89; }
@@ -171,6 +171,13 @@ adjustments() { start -28.88 11.59; until_ shows 41; interrupt; ends 0 "41 89" 8
 adjustments_and_name() { start -28.88 11.59 dell; until_ shows 41; interrupt; ends 0 "41 89" 89; }
 maximum() { put 255 max; start; until_ shows 128; put 500 nits; until_ shows 255; interrupt; ends 0 "128 255 89" 89; }
 conflict() { use awake; start; until_ shows 50; put 20 held; ends 1 "50 50" 20; said "something else keeps changing DELL U2723QX" || fail; }
+above_at_first() { put 101 now; start; until_ said "a brightness of 101, above its maximum of 100"; looked 8; interrupt; ends 0 "" 101; said "Nothing was changed" && only_read || fail; }
+above_in_a_dry_run() { put 101 now; start --dry-run; until_ said "above its maximum of 100"; looked 8; interrupt; ends 0 "" 101; ! said would || fail; }
+above_and_then_not() { put 101 now; start; until_ said "above its maximum"; put 89 now; until_ shows 50; said "89 of 100 at the start" || fail; interrupt; ends 0 "50 89" 89; }
+# It was changed before, so the first brightness still comes back, by the program or the script.
+above_later() { start; until_ shows 50; put 101 now; until_ said "above its maximum"; put 100 nits; looked 8; shows 101 || fail "it was changed"; interrupt; ends 0 "50 89" 89; }
+above_later_by_script() { start; until_ shows 50; put 101 now; until_ said "above its maximum"; kill -9 "$(program)"; ends 1 "50 89" 89; }
+above_for_a_while() { start; until_ shows 50; put 101 now; until_ said "above its maximum"; put 60 now; until_ said "within its maximum again"; until_ shows 50; interrupt; ends 0 "50 50 89" 89; }
 unsaved() { : > locked; start; until_ all_gone; chmod 700 tmp; ends 1 "" 89; said "could not be saved" || fail; }
 no_helper() { /bin/rm -f bin/dispsync-headroom; start; until_ said "dispsync-headroom"; interrupt; ends 0 "" 89; }
 app_starts_later() { use wary; start; until_ shows 50; put 0 pgrep; ends 1 50 50; said "left to it" || fail; }
@@ -197,7 +204,8 @@ all="follows_and_puts_back stops_on_TERM program_gets_INT program_gets_TERM stop
   program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
   dry_run wavering no_change failed_send half_a_send ignored_send failed_restore restore_by_script
   no_way_back silent_monitor silent_for_a_while unplugged another_monitor two_monitors the_second lid
-  adjustments adjustments_and_name maximum conflict unsaved no_helper wrong_words
+  adjustments adjustments_and_name maximum above_at_first above_in_a_dry_run above_and_then_not above_later
+  above_later_by_script above_for_a_while conflict unsaved no_helper wrong_words
   app_starts_later"
 runs=0
 for name in ${*:-$all}; do (run "$name") & runs=$((runs + 1)); done
