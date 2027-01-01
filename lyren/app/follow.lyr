@@ -72,12 +72,35 @@ let row : effect := (
   clock,
   log,
   io,
-  fs.write,
   state,
   alloc,
   fail oom,
   diverge
 )
+
+// The file OLD with these lines, and whether it could be written.
+let write_old : string -> string -> bool / write_old
+
+let remove_old : string -> () / remove_old
+
+// All that a dry run must not do. A function without this in its type only looks.
+let changes : effect := (bus.change_brightness, write_old, remove_old)
+
+let on_disk : (() -> a / (write_old, remove_old, e)) -> a / (fs.write, e) :=
+  | (write_old old lines k) -> match fs.write_text old lines with
+    | ok _  -> k true
+    | err _ -> k false
+  | (remove_old old k) -> match fs.remove_file old with
+    | _ -> k ()
+  | x -> x
+
+// The same program, but nothing is sent and no file is written.
+let in_a_dry_run :
+  (() -> a / (bus.change_brightness, write_old, remove_old, e)) -> a / e :=
+  | (bus.change_brightness _ _ k) -> k bus.only_said
+  | (write_old _ _ k) -> k true
+  | (remove_old _ k)  -> k ()
+  | x -> x
 
 // Milliseconds of a clock that also runs while the Mac sleeps.
 let time_now : () -> u64 / clock :=
@@ -235,7 +258,7 @@ let stepped :
 // Does what the policy says until it is finished.
 let go :
   mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> policy.action ->
-    exit / row :=
+    exit / changes, row :=
   | signals d s next -> match next with
     | policy.finish how -> finished d how
     | policy.rest   ms  -> match still_alone d with
@@ -250,18 +273,14 @@ let go :
       let next := stepped d s what;
       go signals d s next
     )
-    | policy.send (from, to, _, _) -> (
+    | policy.send (from, to, max, _) -> (
       match save d (policy.start_of s) with
         | err what -> failed what
         | ok _     -> (
-          let what := sent d from to;
+          let what := sent d from to max;
           let next := stepped d s what;
           go signals d s next
         )
-    )
-    | policy.would_send (from, to, max, _) -> (
-      say d "would set ${name_of d} from ${from} to ${to} of ${max}. Nothing was sent.";
-      go signals d s (policy.rest 100)
     )
     | policy.restore first -> (
       let what := put_back d first;
@@ -308,7 +327,7 @@ let is_gone : ref string -> bool / async, process, alloc, fail oom :=
 
 // Nothing else may write to the monitor meanwhile. So it looks for the app before it does
 // anything, and then now and then. A dry run only reads, so it may run beside the app.
-let still_alone : mut (vec desk) -> result () string / row :=
+let still_alone : mut (vec desk) -> result () string / remove_old, row :=
   | d when 0 < vec.len d -> match (d[0].live, d[0].looks) with
     | (false, _) -> ok ()
     | (_, 0)     -> (
@@ -322,7 +341,7 @@ let still_alone : mut (vec desk) -> result () string / row :=
   | _                    -> ok ()
 
 // The command-line tool has the same name.
-let alone : ref (vec desk) -> result () string / row :=
+let alone : ref (vec desk) -> result () string / remove_old, row :=
   | d -> match bus.output_of "pgrep" (
     tool "pgrep"
       |> with_argument "-x"
@@ -335,7 +354,7 @@ let alone : ref (vec desk) -> result () string / row :=
       | _ -> err "pgrep failed, so it is not known whether Dispsync runs"
 
 // If the app was started since, it takes over, and nothing is put back.
-let app_runs : ref (vec desk) -> string / fs.write, alloc, fail oom :=
+let app_runs : ref (vec desk) -> string / remove_old, alloc, fail oom :=
   | d when is_saved d = true -> (
     forget d;
     "Dispsync is running now, so the monitor is left to it"
@@ -387,15 +406,15 @@ let reply_of : ref (vec desk) -> string / alloc, fail oom :=
 // Before the first change, so that follow.sh can put the brightness back even if this
 // program crashes.
 let save :
-  mut (vec desk) -> option u16 -> result () string / fs.write, state, alloc, fail oom :=
+  mut (vec desk) -> option u16 -> result () string / write_old, state, alloc, fail oom :=
   | d _ when is_saved d = true -> ok ()
   | d (some first) -> (
     let old  := old_of d;
     let name := name_of d;
-    match fs.write_text old "${first}\n${name}\n" with
-      | err _ ->
+    match write_old old "${first}\n${name}\n" with
+      | false ->
         err "the brightness at the start could not be saved, so nothing was changed"
-      | ok _  -> (
+      | true  -> (
         set_saved d;
         ok ()
       )
@@ -412,26 +431,31 @@ let set_saved : mut (vec desk) -> () / state :=
   )
   | _                    -> ()
 
-// CHANGES the brightness. The order is made from the monitor's own last reply, so it cannot
-// go beyond its maximum.
-let sent : mut (vec desk) -> u16 -> u16 -> policy.event / row :=
-  | d from to -> (
+// CHANGES the brightness, or says so in a dry run. The order is made from the monitor's own
+// last reply, so it cannot go beyond its maximum.
+let sent : mut (vec desk) -> u16 -> u16 -> u16 -> policy.event / changes, row :=
+  | d from to max -> (
     let reply := reply_of d;
     match ddc.order_after (string.view reply) to with
       | none -> policy.not_sent
-      | some order -> match bus.send (port_of d) order with
-        | ok _     -> (
+      | some order -> match bus.change_brightness (port_of d) order with
+        | bus.sent -> (
           say d "set ${name_of d} from ${from} to ${to}";
           policy.sent to
         )
-        | err what -> (
+        | bus.only_said -> (
+          say d "would set ${name_of d} from ${from} to ${to} of ${max}. Nothing was sent.";
+          policy.only_said to
+        )
+        | bus.no_memory     -> fail (oom ())
+        | bus.not_sent what -> (
           say d "${name_of d}: ${to} was not sent, or only in part: ${what}";
           policy.not_sent
         )
   )
 
 // CHANGES the brightness to what it was at first, and reads it back.
-let put_back : mut (vec desk) -> u16 -> policy.event / row :=
+let put_back : mut (vec desk) -> u16 -> policy.event / changes, row :=
   | d first -> (
     let wanted := wanted_of d;
     match set_to (string.view wanted) first with
@@ -447,7 +471,9 @@ let put_back : mut (vec desk) -> u16 -> policy.event / row :=
       )
   )
 
-let set_to : str -> u16 -> result () string / async, process, alloc, fail oom :=
+let set_to :
+  str -> u16 ->
+    result () string / bus.change_brightness, async, process, alloc, fail oom :=
   | wanted value -> match bus.read wanted with
     | err what -> err what
     | ok a     -> match ddc.order_after (string.view a.said) value with
@@ -455,12 +481,10 @@ let set_to : str -> u16 -> result () string / async, process, alloc, fail oom :=
       | some order -> bus.changed a.monitor.port a.found.current value order
 
 // There is nothing left to put back.
-let forget : ref (vec desk) -> () / fs.write, alloc, fail oom :=
-  | d -> (
-    let _ := fs.remove_file (old_of d);
-  )
+let forget : ref (vec desk) -> () / remove_old, alloc, fail oom :=
+  | d -> remove_old (old_of d)
 
-let finished : ref (vec desk) -> policy.ending -> exit / row :=
+let finished : ref (vec desk) -> policy.ending -> exit / remove_old, row :=
   | _ policy.restored     -> success
   | d policy.untouched    -> (
     say d "stopped. Nothing was changed.";
@@ -487,7 +511,7 @@ let refused : string -> exit / io, alloc, fail oom :=
     failure 2
   )
 
-let main : () -> exit / row :=
+let main : () -> exit / fs.write, row :=
   | () -> match (argument 0, argument 1) with
     | (some old, some parent) -> options old parent 2 true false
     | _                       -> refused "it has to be started by follow.sh"
@@ -496,7 +520,7 @@ let main : () -> exit / row :=
 let plain : () -> line :=
   | () -> line_of 0 0
 
-let options : string -> string -> u32 -> bool -> bool -> exit / row :=
+let options : string -> string -> u32 -> bool -> bool -> exit / fs.write, row :=
   | old parent at live verbose -> match argument at with
     | none -> begin old parent live verbose (plain ()) ""
     | some word -> match string.view word with
@@ -509,7 +533,7 @@ let options : string -> string -> u32 -> bool -> bool -> exit / row :=
 
 let words :
   string -> string -> bool -> bool -> string -> option string -> option string ->
-    option string -> exit / row :=
+    option string -> exit / fs.write, row :=
   | old parent live verbose name none _ _ ->
     begin old parent live verbose (plain ()) name
   | old parent live verbose bright (some dark) name none -> (
@@ -521,7 +545,17 @@ let words :
   )
   | _ _ _ _ _ _ _ _ -> refused "too many arguments"
 
-let begin : string -> string -> bool -> bool -> line -> string -> exit / row :=
+let begin :
+  string -> string -> bool -> bool -> line -> string -> exit / fs.write, row :=
+  | old parent live verbose l wanted -> match live with
+    | true  -> with bus.really
+      with on_disk
+        follow old parent live verbose l wanted
+    | false -> with in_a_dry_run
+      follow old parent live verbose l wanted
+
+let follow :
+  string -> string -> bool -> bool -> line -> string -> exit / changes, row :=
   | old parent live verbose l wanted -> (
     let now := time_now ();
     let d   := mut (vec.empty ());

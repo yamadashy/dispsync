@@ -14,7 +14,7 @@ let env.deps.app.policy
 let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
 
 // Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
-// for N percent), off, gone (no monitor), heard N, silent, sent N, failed, stop, back, away.
+// for N percent), off, gone (no monitor), heard N, silent, sent N, said N, failed, stop, back, away.
 // Answers with what to do after each: a number is a rest.
 let told : bool -> str -> string / alloc, fail oom, state :=
   | live story -> (
@@ -63,13 +63,13 @@ let event_of : str -> policy.event :=
     | some ("at",    p) -> policy.looked (at (value p), true)
     | some ("heard", v) -> policy.heard (some (shown := value v, max := 100))
     | some ("sent",  v) -> policy.sent (value v)
+    | some ("said",  v) -> policy.only_said (value v)
     | _                 -> policy.not_put_back
 
 let action_said : policy.action -> string / alloc, fail oom :=
   | policy.rest ms -> "${ms}"
   | policy.ask     -> "ask"
   | policy.send (from, to, max, _)       -> "${from}>${to}/${max}"
-  | policy.would_send (from, to, max, _) -> "would:${from}>${to}/${max}"
   | policy.restore v               -> "restore:${v}"
   | policy.finish policy.untouched -> "untouched"
   | policy.finish policy.restored  -> "restored"
@@ -139,8 +139,8 @@ let following : () -> () / ended, log, alloc, fail oom, state :=
       expect (live "0:at 50, 0:heard 50, 5000:at 50") "ask 100 250";
     with it "only says what it would send in a dry run, once for each value"
       expect (
-        dry "0:at 50, 0:heard 93, 100:at 50, 100:at 60, 100:at 60"
-      ) "ask would:93>50/100 100 would:93>60/100 100"
+        dry "0:at 50, 0:heard 93, 0:said 50, 100:at 50, 100:at 60, 0:said 60, 100:at 60"
+      ) "ask 93>50/100 100 100 93>60/100 100 100"
   )
 
 let checking : () -> () / ended, log, alloc, fail oom, state :=
@@ -212,8 +212,8 @@ let history : () -> () / ended, log, alloc, fail oom, state :=
       ) "ask 100 250 50>60/100 50>60/100";
     with it "says a value again in a dry run after the monitor was right"
       expect (
-        dry "0:at 50, 0:heard 93, 100:at 93, 100:at 50, 100:at 50"
-      ) "ask would:93>50/100 100 would:93>50/100 100"
+        dry "0:at 50, 0:heard 93, 0:said 50, 100:at 93, 100:at 50, 0:said 50, 100:at 50"
+      ) "ask 93>50/100 100 100 93>50/100 100 100"
   )
 
 let failing : () -> () / ended, log, alloc, fail oom, state :=
@@ -288,7 +288,7 @@ let ending : () -> () / ended, log, alloc, fail oom, state :=
         live
           "0:at 50, 0:heard 93, 0:sent 50, 0:off, 1000:at 60, 0:heard 50, 0:sent 60, 0:stop"
       ) "ask 93>50/100 100 1000 ask 50>60/100 100 restore:93"
-      expect (dry "0:at 50, 0:heard 93, 0:stop") "ask would:93>50/100 untouched";
+      expect (dry "0:at 50, 0:heard 93, 0:said 50, 0:stop") "ask 93>50/100 100 untouched";
     with it "tries three times"
       expect (
         live "0:at 50, 0:heard 93, 0:sent 50, 0:stop, 0:away, 0:away, 0:away"

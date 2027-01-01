@@ -8,7 +8,7 @@
 //   monitor requests ROWS          for the tests: REPLY VALUE in each line
 //   monitor replies ROWS           for the tests: a reply in hexadecimal digits in each line
 let env.core.(
-  effect.(fail, log),
+  effect.(fail, log, state),
   failure.(oom),
   mem.(alloc, ref),
   num.(u16, u32),
@@ -75,7 +75,8 @@ let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
 
 // Sends also if the monitor is at that value already. It may still be on its way to another
 // one, and then a value that is put back has to win.
-let set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
+let set :
+  str -> str -> exit / bus.change_brightness, async, process, alloc, io, log, fail oom :=
   | said wanted -> match planned said wanted with
     | err status -> status
     | ok p ->
@@ -105,10 +106,12 @@ let reply_row : () -> str -> () / alloc, log, fail oom :=
 
 let chosen :
   str -> option string -> option string ->
-    exit / async, process, alloc, io, log, fail oom :=
+    exit / async, process, alloc, io, log, state, fail oom :=
   | first second third -> match (first, second, third) with
-    | ("set", some value, none)       -> set (string.view value) ""
-    | ("set", some value, some name)  -> set (string.view value) (string.view name)
+    | ("set", some value, none)      -> with bus.really
+      set (string.view value) ""
+    | ("set", some value, some name) -> with bus.really
+      set (string.view value) (string.view name)
     | ("would-set", some value, none) -> would_set (string.view value) ""
     | ("would-set", some value, some name) ->
       would_set (string.view value) (string.view name)
@@ -127,7 +130,7 @@ let chosen :
     | (name,        none, _) -> show name
     | _                      -> refused "too many arguments"
 
-let main : () -> exit / async, process, alloc, io, log, fail oom :=
+let main : () -> exit / async, process, alloc, io, log, state, fail oom :=
   | () -> match (argument 0, argument 1, argument 2, argument 3) with
     | (none, _, _, _) -> show ""
     | (some first, second, third, none) -> chosen (string.view first) second third

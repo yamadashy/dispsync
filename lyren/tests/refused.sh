@@ -44,6 +44,12 @@ change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| 
 change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
 change made_up monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
 change forged monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.order (data := "840310ffff", most := "ffff")) with/' "This type keeps its representation private to its module"
+# What only reads cannot change the monitor, and a dry run can neither do that nor write a file.
+change looks    follow follow.lyr N30 's/^      keep_answer d reply;$/      let _ := set_to "" 50; keep_answer d reply;/' "Calling set_to has the effect"
+change would    monitor monitor.lyr N30 '/^let would_set /,/^$/s/^      success$/      let _ := bus.change_brightness "" p.order; success/' "Calling bus.change_brightness has the effect"
+change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order with/bus.carried (port_of d) order with/' "Nothing here has the name carried"
+change dry_file follow follow.lyr N30 's/^  | (write_old _ _ k) -> k true$/  | (write_old old lines k) -> (let _ := fs.write_text old lines; k true)/' "The body has an effect that its type does not name"
+change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with on_disk/' "Calling on_disk has the effect change_brightness"
 # follow sends nothing that is already there, too large or too soon.
 change same     follow policy.lyr N31 's/when ¬(from = to) ∧ (to ≤ max)/when (to ≤ max)/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
