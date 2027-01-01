@@ -1,7 +1,7 @@
 #!/bin/bash
 # Starts dispsync-follow, and puts the monitor's first brightness back if that did not, for
-# example since it crashed. The program takes INT and TERM itself. Lyren has no other signals,
-# so this sends it TERM for HUP and QUIT as well.
+# example since it crashed. The program takes INT and TERM itself, and this
+# sends it TERM for HUP and QUIT as well.
 # Usage: follow [--dry-run] [--verbose] [BRIGHT DARK] [NAME]
 set -u
 for needed in dispsync-follow monitor; do

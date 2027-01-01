@@ -76,11 +76,12 @@ let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
 // Sends also if the monitor is at that value already. It may still be on its way to another
 // one, and then a value that is put back has to win.
 let set :
-  str -> str -> exit / bus.change_brightness, async, process, alloc, io, log, fail oom :=
+  str -> str ->
+    exit / bus.change_brightness, async, process, alloc, io, log, fail oom :=
   | said wanted -> match planned said wanted with
     | err status -> status
     | ok p ->
-      match bus.changed p.answer.monitor.port p.answer.found.current p.n p.order with
+      match bus.changed p.answer.monitor.port p.answer.found.current p.order with
         | err what -> failed "${p.answer.monitor.name}: ${what}"
         | ok _     -> (
           log
@@ -108,9 +109,9 @@ let chosen :
   str -> option string -> option string ->
     exit / async, process, alloc, io, log, state, fail oom :=
   | first second third -> match (first, second, third) with
-    | ("set", some value, none)      -> with bus.really
+    | ("set", some value, none) -> with bus.really
       set (string.view value) ""
-    | ("set", some value, some name) -> with bus.really
+    | ("set", some value, some name)  -> with bus.really
       set (string.view value) (string.view name)
     | ("would-set", some value, none) -> would_set (string.view value) ""
     | ("would-set", some value, some name) ->

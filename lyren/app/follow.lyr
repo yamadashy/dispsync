@@ -73,8 +73,12 @@ let row : effect := (async, process, clock, log, io, state, alloc, fail oom, div
 // The same without a failure.
 let calm : effect := (async, process, clock, log, io, state, alloc, diverge)
 
-// All that a dry run must not do. A function without this in its type only looks.
+// All that a dry run must not do. What has none of them in its type only looks. Each part
+// below names only those that it needs.
 let changes : effect := (bus.change_brightness, owed.write_old, owed.remove_old)
+
+// After the first change, so the file with the first brightness is not written again.
+let later : effect := (bus.change_brightness, owed.remove_old)
 
 // The same program, but nothing is sent and no file is written.
 let in_a_dry_run :
@@ -261,7 +265,7 @@ let go :
     | policy.send (from, to, max, _) -> match kept d (policy.start_of s) with
       | none ->
         failed "the brightness at the start could not be saved, so nothing was changed"
-      | some first -> match first_sent first d from to max with
+      | some first -> match sent first d from to max with
         | policy.only_said to -> (
           let next := stepped d s (policy.only_said to);
           go signals d s next
@@ -271,17 +275,9 @@ let go :
     | policy.restore _ -> success
 
 let kept :
-  ref (vec desk) -> option u16 -> option owed.first / changes, alloc, fail oom :=
-  | d (some value) -> owed.keep (old_of d) (name_of d) value
+  ref (vec desk) -> option u16 -> option owed.first / owed.write_old, alloc, fail oom :=
+  | d (some value) -> owed.keep (old_of d) (wanted_of d) value
   | _ none         -> none
-
-// Without memory it may have been sent, so that counts as a change too.
-let first_sent :
-  ref owed.first -> mut (vec desk) -> u16 -> u16 -> u16 ->
-    policy.event / changes, calm :=
-  | first d from to max -> match with attempt (sent first d from to max) with
-    | ok what -> what
-    | err _   -> policy.not_sent
 
 let turn := (
   | went policy.event
@@ -292,24 +288,24 @@ let turn := (
 // cannot be a way out either.
 let owing :
   mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> owed.first ->
-    policy.event -> owed.settled / changes, calm :=
+    policy.event -> owed.settled / later, calm :=
   | signals d s first what -> match turned signals d s first what with
     | ok (went what) -> owing signals d s first what
     | ok (over end)  -> end
     | err _ -> (
       let _ := write_error (bytes "follow: it ran out of memory\n");
-      owed.leave_to_script ()
+      owed.leave_to_script first
     )
 
 let turned :
   mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
-    policy.event -> result turn oom / changes, calm :=
+    policy.event -> result turn oom / later, calm :=
   | signals d s first what -> with attempt
     take_turn signals d s first what
 
 let take_turn :
   mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
-    policy.event -> turn / changes, row :=
+    policy.event -> turn / later, row :=
   | signals d s first what -> match stepped d s what with
     | policy.rest ms -> match still_alone d with
       | nobody -> went (rested signals d ms)
@@ -320,16 +316,19 @@ let take_turn :
       )
       | unknown what -> (
         warn "follow: ${what}";
-        over (owed.leave_to_script ())
+        over (owed.leave_to_script first)
       )
     | policy.ask     -> went (asked d (policy.problem_of s))
     | policy.send (from, to, max, _) -> went (sent first d from to max)
     | policy.restore _               -> put_back d first
-    | policy.finish policy.gave_way -> (
+    | policy.finish policy.gave_way     -> (
       say d "something else keeps changing ${name_of d}, so it is left as it is now";
       over (owed.leave_to_other first)
     )
-    | policy.finish _ -> over (owed.leave_to_script ())
+    | policy.finish policy.not_restored -> over (owed.leave_to_script first)
+    // These do not come after a change.
+    | policy.finish policy.restored     -> over (owed.leave_to_script first)
+    | policy.finish policy.untouched    -> over (owed.leave_to_script first)
 
 let rested : mut signal.listener -> mut (vec desk) -> u32 -> policy.event / row :=
   | signals d ms -> match is_stopped signals ms with
@@ -448,8 +447,8 @@ let reply_of : ref (vec desk) -> string / alloc, fail oom :=
 // last reply, so it cannot go beyond its maximum. It asks for the first brightness, since that
 // has to be kept before.
 let sent :
-  ref owed.first -> mut (vec desk) -> u16 -> u16 -> u16 ->
-    policy.event / changes, row :=
+  ref owed.first -> ref (vec desk) -> u16 -> u16 -> u16 ->
+    policy.event / bus.change_brightness, log, clock, alloc, fail oom :=
   | _ d from to max -> (
     let reply := reply_of d;
     match ddc.order_after (string.view reply) to with
@@ -472,7 +471,7 @@ let sent :
         )
   )
 
-let put_back : mut (vec desk) -> ref owed.first -> turn / changes, row :=
+let put_back : mut (vec desk) -> ref owed.first -> turn / later, row :=
   | d first -> (
     let value  := owed.value_of first;
     let wanted := wanted_of d;
