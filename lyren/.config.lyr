@@ -25,6 +25,10 @@ let programs := [
     name   := "monitor",
     action := build (target := "//app:monitor", profile := dev),
   ),
+  task (
+    name   := "follow",
+    action := build (target := "//app:follow", profile := dev),
+  ),
 ]
 
 // lyr test runs these.

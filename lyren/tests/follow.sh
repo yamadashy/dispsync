@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests follow as a whole, with stand-ins for ioreg, pgrep and the helpers in C, so the real
+# Tests follow as a whole, with stand-ins for ioreg, pgrep and the two helpers, so the real
 # ones are not on its PATH. Their monitor is a file with the brightness. Each run has its own
 # folder, and they run side by side. scripts/lyren-build.sh has to run first.
 # Usage: tests/follow.sh PATH_TO_LYR [NAME...]   with names only these runs, with their output
@@ -38,7 +38,7 @@ max=$(cat max)
 if [ "$2" = 820110ac ]; then
   # Something else sets its own value again and again.
   [ ! -f held ] || { cp held now.new; mv now.new now; }
-  [ ! -f locked ] || chmod 500 tmp/*
+  [ ! -f locked ] || chmod 500 tmp
   now=$(cat now)
   printf '6e8802001000%04x%04x%02x00\n' $max $now $((0x50 ^ 0x6E ^ 0x88 ^ 2 ^ 0x10 ^ (max >> 8) ^ (max & 255) ^ now))
   exit
@@ -65,13 +65,13 @@ variant() {
   [ "$(diff "app/$2" "$dir/$1/app/$2" | grep -c '^>')" = "$4" ] || { echo "FAIL $1 does not change the limits"; exit 1; }
   (cd "$dir/$1" && "$lyr" build --dialect full app/follow.lyr --out program) > "$dir/$1/log" 2>&1 || { cat "$dir/$1/log"; exit 1; }
 }
-# It hands over to the next process after a few looks.
-variant short follow.lyr 's/^let enough : u32 := 1000$/let enough : u32 := 6/; s/^let too_many : u32 := 4000$/let too_many : u32 := 12/' 2
+# It looks for the app again after a few looks.
+variant wary follow.lyr 's/^let looks_between : u32 := 1000$/let looks_between : u32 := 5/' 1
 # It never takes a break for sleep. 5 seconds without a look are possible on a busy Mac, and the
 # monitor is then read again as if nothing had been sent. policy.lyr has the tests of sleep.
 variant awake policy.lyr 's/^let asleep : u32 := 5000$/let asleep : u32 := 1000000/' 1
 # It runs out of memory at the first look after a change.
-variant greedy follow.lyr 's/^        count d;$/        (match is_saved d with | true -> eat "greedy" | false -> ());/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
+variant greedy follow.lyr 's/^      | false -> look d$/      | false -> ((match is_saved d with | true -> eat "greedy" | false -> ()); look d)/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
 &/' 2
 use() { /bin/cp -f "$dir/$1/program" bin/dispsync-follow; }
 
@@ -82,8 +82,10 @@ start() {
   follow=$!
   until_ has_group
 }
+# The program has a group of its own. Its first argument is a file in this folder.
+program() { /usr/bin/pgrep -P $follow -x dispsync-follow; }
 has_group() { kill -0 -- -$follow 2> /dev/null || gone $follow; }
-fail() { echo "FAIL $name: $*"; echo "  sets: $(paste -sd ' ' sets), now $(cat now)"; sed 's/^/  /' out; kill -9 -- -$follow 2> /dev/null; exit 1; }
+fail() { echo "FAIL $name: $*"; echo "  sets: $(paste -sd ' ' sets), now $(cat now)"; sed 's/^/  /' out; kill -9 -- -$follow 2> /dev/null; /usr/bin/pkill -9 -f "$PWD/"; exit 1; }
 # until COMMAND...: waits until it is true. All runs wait for what has to happen, and none for a
 # time. Two minutes only end a run that would never do so.
 until_() { local end=$((SECONDS + 120)); while ! "$@"; do [ $SECONDS -lt $end ] || fail "waited for: $*"; sleep 0.05; done; }
@@ -93,7 +95,7 @@ interrupt() { kill -${1:-INT} -- -$follow 2> /dev/null || true; }
 said() { grep -q -- "$1" out; }
 shows() { [ "$(cat now)" = "$1" ]; }
 gone() { ! kill -0 "$1" 2> /dev/null; }
-all_gone() { ! /usr/bin/pgrep -g $follow . > /dev/null; }
+all_gone() { ! /usr/bin/pgrep -g $follow . > /dev/null && ! /usr/bin/pgrep -f "$PWD/" > /dev/null; }
 # Lyren itself makes a tmp.XXXXXX for a moment, which stays if it gets a kill -9 just then.
 no_files() { [ -z "$(ls -d tmp/follow.* 2> /dev/null)" ]; }
 # ends STATUS SETS NOW: how it has to end, and what has to be sent by then.
@@ -112,6 +114,8 @@ only_read() { ! grep -qvE '^dispext[0-9]+ 820110ac$' asked; }
 
 follows_and_puts_back() { start; until_ shows 50; put 100 nits; until_ shows 25; interrupt; ends 0 "50 25 89" 89; said "DELL U2723QX is back at 89" || fail; }
 stops_on_TERM() { start; until_ shows 50; kill -TERM $follow; ends 0 "50 89" 89; }
+program_gets_INT() { start; until_ shows 50; kill -INT "$(program)"; ends 0 "50 89" 89; }
+program_gets_TERM() { start; until_ shows 50; kill -TERM "$(program)"; ends 0 "50 89" 89; }
 stops_on_HUP() { start; until_ shows 50; interrupt HUP; ends 0 "50 89" 89; }
 stops_on_QUIT() { start; until_ shows 50; interrupt QUIT; ends 0 "50 89" 89; }
 stops_on_many() { start; until_ shows 50; for s in INT INT TERM HUP INT; do interrupt $s; done; ends 0 "50 89" 89; }
@@ -123,17 +127,14 @@ stops_early() {
   local status=0; { wait $follow; } 2> /dev/null || status=$?
   [ $status = 0 ] || [ ! -s looks ] || fail "status $status"
 }
-exists() { [ -n "$(ls $1 2> /dev/null)" ]; }
-stops_with_its_folder() { start; until_ exists "tmp/*/run"; stops_early; }
-stops_with_the_program() { start; until_ exists "tmp/*/began"; interrupt; until_ all_gone; shows 89 || fail; { wait $follow; } || fail "status $?"; no_files || fail "it leaves files behind"; }
+stops_with_the_program() { start; until_ program > /dev/null; stops_early; }
 stops_after_the_first_look() { start; until_ more_looks 1; stops_early; }
-stops_after_the_first_answer() { start; until_ exists asked; until_ test -s asked; stops_early; }
+stops_after_the_first_answer() { start; until_ test -s asked; stops_early; }
 stops_during_a_send() { : > slow; start; until_ test -s sets; for s in INT TERM HUP; do interrupt $s; done; ends 0 "50 89" 89; }
 stops_during_a_restore() { : > slow; start; until_ shows 50; interrupt; until_ more_sets 2; interrupt; interrupt HUP; ends 0 "50 89" 89; }
-stops_during_the_last_restore() { : > slow; start; until_ shows 50; /usr/bin/pkill -9 -g $follow -x dispsync-follow; until_ more_sets 2; interrupt; interrupt HUP; ends 1 "50 89" 89; }
+stops_during_the_last_restore() { : > slow; start; until_ shows 50; kill -9 "$(program)"; until_ more_sets 2; interrupt; interrupt HUP; ends 1 "50 89" 89; }
 more_sets() { [ "$(wc -l < sets)" -ge "$1" ]; }
-process_around_it_is_killed() { start; until_ shows 50; kill -9 "$(/usr/bin/pgrep -P $follow)"; until_ all_gone; shows 89 || fail; [ "$(sort -u sets | paste -sd " " -)" = "50 89" ] || fail; }
-program_is_killed() { start; until_ shows 50; /usr/bin/pkill -9 -g $follow -x dispsync-follow; ends 1 "50 89" 89; said "ended with status 137" || fail; }
+program_is_killed() { start; until_ shows 50; kill -9 "$(program)"; ends 1 "50 89" 89; said "ended with status 137" || fail; }
 runs_out_of_memory() { use greedy; start; ends 1 "50 89" 89; said "ended with status 1" || fail; }
 script_is_killed() { start; until_ shows 50; kill -9 $follow; until_ shows 89; until_ all_gone; [ "$(paste -sd ' ' sets)" = "50 89" ] || fail; }
 nobody_reads() {
@@ -170,19 +171,9 @@ adjustments() { start -28.88 11.59; until_ shows 41; interrupt; ends 0 "41 89" 8
 adjustments_and_name() { start -28.88 11.59 dell; until_ shows 41; interrupt; ends 0 "41 89" 89; }
 maximum() { put 255 max; start; until_ shows 128; put 500 nits; until_ shows 255; interrupt; ends 0 "128 255 89" 89; }
 conflict() { use awake; start; until_ shows 50; put 20 held; ends 1 "50 50" 20; said "something else keeps changing DELL U2723QX" || fail; }
-unsaved() { : > locked; start; until_ all_gone; chmod 700 tmp/*; /bin/rm -rf tmp/*; ends 1 "" 89; said "could not be saved" || fail; }
+unsaved() { : > locked; start; until_ all_gone; chmod 700 tmp; ends 1 "" 89; said "could not be saved" || fail; }
 no_helper() { /bin/rm -f bin/dispsync-headroom; start; until_ said "dispsync-headroom"; interrupt; ends 0 "" 89; }
-other_process() { until_ new_process ""; until_ new_process "$(program)"; }
-program() { /usr/bin/pgrep -g $follow -x dispsync-follow || true; }
-new_process() { local p; p=$(program); [ -n "$p" ] && [ "$p" != "$1" ]; }
-hands_over() {
-  use short; start; until_ shows 50; other_process; other_process; put 100 nits; until_ shows 25; other_process; looked 4
-  interrupt; ends 0 "50 25 89" 89; [ "$(grep -c "at the start" out)" = 1 ] || fail "it says twice how it starts"
-}
-hands_over_unchanged() { use short; put 50 now; start; looked 20; interrupt; ends 0 "" 50; }
-hands_over_while_it_fails() { use short; start; until_ shows 50; /bin/rm answers; put 100 nits; looked 30; : > answers; until_ shows 25; interrupt; ends 0 "50 25 89" 89; }
-hands_over_often_stopped() { use short; start; until_ shows 50; other_process; for _ in 1 2 3; do interrupt; done; ends 0 "50 89" 89; }
-app_starts_later() { use short; start; until_ shows 50; put 0 pgrep; ends 1 50 50; said "left to it" || fail; }
+app_starts_later() { use wary; start; until_ shows 50; put 0 pgrep; ends 1 50 50; said "left to it" || fail; }
 wrong_words() {
   start 1 x; ends 2 "" 89; said "DARK has no digit" || fail
   start 1 2 3 4; ends 2 "" 89; said "too many arguments" || fail
@@ -200,14 +191,14 @@ run() {
   $name
   : > passed
 }
-all="follows_and_puts_back stops_on_TERM stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
-  stops_with_its_folder stops_with_the_program stops_after_the_first_look stops_after_the_first_answer
-  stops_during_a_send stops_during_a_restore stops_during_the_last_restore process_around_it_is_killed
+all="follows_and_puts_back stops_on_TERM program_gets_INT program_gets_TERM stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
+  stops_with_the_program stops_after_the_first_look stops_after_the_first_answer
+  stops_during_a_send stops_during_a_restore stops_during_the_last_restore
   program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
   dry_run wavering no_change failed_send half_a_send ignored_send failed_restore restore_by_script
   no_way_back silent_monitor silent_for_a_while unplugged another_monitor two_monitors the_second lid
   adjustments adjustments_and_name maximum conflict unsaved no_helper wrong_words
-  hands_over hands_over_unchanged hands_over_while_it_fails hands_over_often_stopped app_starts_later"
+  app_starts_later"
 runs=0
 for name in ${*:-$all}; do (run "$name") & runs=$((runs + 1)); done
 wait

@@ -56,7 +56,7 @@ Quit the Dispsync app before all that change something, since it writes to the m
 ## What is not Lyren
 
 - [ddc.c](native/ddc.c) carries the bytes to the monitor and back. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others. Lyren can link IOKit now, but the calls take raw pointers, which it does not check. So this stays a small gate of its own, which the tests run with a pretended IOKit.
-- [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, for example because it ran out of memory, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
+- [follow.sh](native/follow.sh) is the command `follow`. The program (`dispsync-follow`) ends on SIGINT and SIGTERM itself, and puts the brightness back. Lyren has no other signals, so the script passes SIGHUP (a closed terminal) and SIGQUIT on as SIGTERM. If the program ended without putting the brightness back, for example because it ran out of memory, the script does it. If the script is killed, the program puts it back.
 - `ioreg`, a tool of macOS, reads the backlight level and lists the monitors.
 
 ## What is proved
@@ -89,7 +89,7 @@ The prover has 23,040 steps for a whole program, and `never_falls.lyr` and `foll
 - A maximum other than 100 can give a value that differs by 1, since it rounds to a whole percentage first.
 - It gets no messages from macOS. It takes more than 5 seconds without a look for sleep.
 - When something else keeps changing the brightness, it ends, and does not put the first brightness back.
-- It looks for the app only when it starts, and every few minutes when the script starts it again.
+- It looks for the app only when it starts, and then after every 1,000 looks at the displays.
 
 `lyren-compare.sh` also runs [scenarios.txt](tests/scenarios.txt) through both. [scenarios_known.txt](tests/scenarios_known.txt) has the lines that differ.
 

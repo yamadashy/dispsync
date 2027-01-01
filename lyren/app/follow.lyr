@@ -1,17 +1,13 @@
 // Keeps an external monitor in step with the built-in display, and gives it its first
 // brightness back at the end. policy.lyr decides, and this asks the displays and does it.
 //
-// It is started by follow.sh, since Lyren cannot handle signals:
+// It is started by follow.sh, which puts the brightness back if this crashes:
 //
-//   dispsync-follow DIR PID [--dry-run] [--verbose] [BRIGHT DARK] [NAME]
+//   dispsync-follow OLD PID [--dry-run] [--verbose] [BRIGHT DARK] [NAME]
 //
-// PID is the script. It is told to stop when DIR/run is gone, or when the script is. Before
-// the first change it writes DIR/old, with the monitor's first brightness and its name, and
-// removes it when there is nothing left to put back.
-//
-// A program in Lyren is stopped after a number of steps that is set when it is built, here
-// after about an hour. So this ends with the status 3 before that, and the script starts it
-// again. It then goes on from DIR/old. DIR/began has the time of the first start.
+// It ends on SIGINT and SIGTERM, and when PID, the script, is gone. Before the first change
+// it writes the file OLD, with the monitor's first brightness and its name, and removes it
+// when there is nothing left to put back.
 let env.core.(
   arith.(div, mod),
   array.(vec),
@@ -22,7 +18,7 @@ let env.core.(
   num.(i64, u16, u32, u64),
   option.(none, option, some),
   result.(err, ok, result),
-  task.(async),
+  task.(async, future, race),
   text.(str, string),
 )
 let env.package.(
@@ -37,22 +33,23 @@ let env.package.policy
 let env.std.(
   fs,
   host.(argument, exit, failure, now, program, success, tool, warn, with_argument),
-  parse, process, text, time, vec,
+  process, process.signal, text, time, vec,
 )
 
 // What it was asked to do and what it found out. This and the state of the policy are handed
 // on as a vec with one item, since that takes one word of the 57 that a function has.
 let desk := (
-  dir     : string,
+  old     : string,
   parent  : string,
   line    : line,
+  live    : bool,
   verbose : bool,
   began   : u64,
   // A part of the monitor's name, and all of it once it has answered. Another monitor is
   // not followed then.
   wanted : string,
   known  : bool,
-  // DIR/old is there.
+  // The file OLD is there.
   saved : bool,
   // The monitor in the last look.
   name : string,
@@ -63,14 +60,11 @@ let desk := (
   trouble : string,
   // The light of the built-in display as it was last said.
   white : string,
+  // So many looks until it looks for the app again.
   looks : u32,
 )
 
-// How many looks one process does if nothing special is going on, and at most. One look
-// takes about 400 million steps, and lyren-build.sh allows 5120 billion.
-let enough : u32 := 1000
-
-let too_many : u32 := 4000
+let looks_between : u32 := 1000
 
 let row : effect := (
   async,
@@ -78,7 +72,6 @@ let row : effect := (
   clock,
   log,
   io,
-  fs.read,
   fs.write,
   state,
   alloc,
@@ -123,8 +116,8 @@ let port_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].port}"
   | _                    -> ""
 
-let dir_of : ref (vec desk) -> string / alloc, fail oom :=
-  | d when 0 < vec.len d -> "${d[0].dir}"
+let old_of : ref (vec desk) -> string / alloc, fail oom :=
+  | d when 0 < vec.len d -> "${d[0].old}"
   | _                    -> ""
 
 // The displays.
@@ -240,19 +233,22 @@ let stepped :
   )
 
 // Does what the policy says until it is finished.
-let go : mut (vec desk) -> mut (vec policy.facts) -> policy.action -> exit / row :=
-  | d s (policy.rest _) when hands_over d (policy.calm s) = true -> failure 3
-  | d s next -> match next with
+let go :
+  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> policy.action ->
+    exit / row :=
+  | signals d s next -> match next with
     | policy.finish how -> finished d how
-    | policy.rest   ms  -> (
-      let what := rested d ms;
-      let next := stepped d s what;
-      go d s next
-    )
+    | policy.rest   ms  -> match still_alone d with
+      | err what -> failed what
+      | ok _     -> (
+        let what := rested signals d ms;
+        let next := stepped d s what;
+        go signals d s next
+      )
     | policy.ask -> (
       let what := asked d (policy.problem_of s);
       let next := stepped d s what;
-      go d s next
+      go signals d s next
     )
     | policy.send (from, to, _, _) -> (
       match save d (policy.start_of s) with
@@ -260,56 +256,43 @@ let go : mut (vec desk) -> mut (vec policy.facts) -> policy.action -> exit / row
         | ok _     -> (
           let what := sent d from to;
           let next := stepped d s what;
-          go d s next
+          go signals d s next
         )
     )
     | policy.would_send (from, to, max, _) -> (
       say d "would set ${name_of d} from ${from} to ${to} of ${max}. Nothing was sent.";
-      go d s (policy.rest 100)
+      go signals d s (policy.rest 100)
     )
     | policy.restore first -> (
       let what := put_back d first;
       let next := stepped d s what;
-      go d s next
+      go signals d s next
     )
 
-let hands_over : ref (vec desk) -> bool -> bool :=
-  | d calm when 0 < vec.len d -> (
-    match d[0].looks with
-      | n when too_many ≤ n -> true
-      | n when enough   ≤ n -> calm
-      | _                   -> false
-  )
-  | _ _ -> true
-
-let count : mut (vec desk) -> () / state :=
-  | d when 0 < vec.len d -> count_look d[0]
-  | _                    -> ()
-
-let count_look : mut desk -> () / state :=
-  | d when d.looks < 100000 -> (
-    d.looks := d.looks + 1;
-  )
-  | _                       -> ()
-
-let rested : mut (vec desk) -> u32 -> policy.event / row :=
-  | d ms -> (
-    process.sleep (time.duration (nanoseconds := i64 ms * 1000000,));
-    match must_stop d with
+let rested : mut signal.listener -> mut (vec desk) -> u32 -> policy.event / row :=
+  | signals d ms -> match is_stopped signals ms with
+    | true  -> policy.stopped
+    | false -> match is_gone (parent_of d) with
       | true  -> policy.stopped
-      | false -> (
-        count d;
-        look d
-      )
+      | false -> look d
+
+// Rests, but not after SIGINT or SIGTERM. One that came before counts too.
+let is_stopped : mut signal.listener -> u32 -> bool / async, process :=
+  | signals ms -> (
+    let stop := future (
+      let _ := signal.next signals;
+      true
+    );
+    let rest := future (
+      process.sleep (time.duration (nanoseconds := i64 ms * 1000000,));
+      false
+    );
+    (race (stop, rest)).await
   )
 
-let must_stop : ref (vec desk) -> bool / async, process, fs.read, alloc, fail oom :=
-  | d when 0 < vec.len d -> (
-    match fs.exists "${d[0].dir}/run" with
-      | false -> true
-      | true  -> is_gone d[0].parent
-  )
-  | _                    -> true
+let parent_of : ref (vec desk) -> string / alloc, fail oom :=
+  | d when 0 < vec.len d -> "${d[0].parent}"
+  | _                    -> ""
 
 // The signal 0 only asks whether there is such a process.
 let is_gone : ref string -> bool / async, process, alloc, fail oom :=
@@ -323,6 +306,43 @@ let is_gone : ref string -> bool / async, process, alloc, fail oom :=
       | 0 -> false
       | _ -> true
 
+// Nothing else may write to the monitor meanwhile. So it looks for the app before it does
+// anything, and then now and then. A dry run only reads, so it may run beside the app.
+let still_alone : mut (vec desk) -> result () string / row :=
+  | d when 0 < vec.len d -> match (d[0].live, d[0].looks) with
+    | (false, _) -> ok ()
+    | (_, 0)     -> (
+      d[0].looks := looks_between;
+      alone d
+    )
+    | (_, n)     -> (
+      d[0].looks := n - 1;
+      ok ()
+    )
+  | _                    -> ok ()
+
+// The command-line tool has the same name.
+let alone : ref (vec desk) -> result () string / row :=
+  | d -> match bus.output_of "pgrep" (
+    tool "pgrep"
+      |> with_argument "-x"
+      |> with_argument "dispsync"
+  ) with
+    | err what -> err "${what}, so it is not known whether Dispsync runs"
+    | ok ended -> match ended.status with
+      | 1 -> ok ()
+      | 0 -> err (app_runs d)
+      | _ -> err "pgrep failed, so it is not known whether Dispsync runs"
+
+// If the app was started since, it takes over, and nothing is put back.
+let app_runs : ref (vec desk) -> string / fs.write, alloc, fail oom :=
+  | d when is_saved d = true -> (
+    forget d;
+    "Dispsync is running now, so the monitor is left to it"
+  )
+  | _ ->
+    "Dispsync is running, and it would write to the monitor too. Quit it first, or use --dry-run"
+
 let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
   | d before -> match bus.ask (port_of d) ddc.tries with
     | ok (reply, found) -> (
@@ -332,8 +352,7 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
         | true  -> ()
         | false -> (
           know d;
-          tell_start
-            d "${name_of d}: brightness ${found.current} of ${found.max} at the start"
+          say d "${name_of d}: brightness ${found.current} of ${found.max} at the start"
         );
       policy.heard (some (shown := found.current, max := found.max))
     )
@@ -343,11 +362,6 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
         | _                -> say d "${name_of d}: ${what}";
       policy.heard none
     )
-
-// Not again by the next process.
-let tell_start : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
-  | d _ when is_saved d = true -> ()
-  | d what -> say d what
 
 let is_known : ref (vec desk) -> bool :=
   | d when 0 < vec.len d -> d[0].known
@@ -376,9 +390,9 @@ let save :
   mut (vec desk) -> option u16 -> result () string / fs.write, state, alloc, fail oom :=
   | d _ when is_saved d = true -> ok ()
   | d (some first) -> (
-    let dir  := dir_of d;
+    let old  := old_of d;
     let name := name_of d;
-    match fs.write_text "${dir}/old" "${first}\n${name}\n" with
+    match fs.write_text old "${first}\n${name}\n" with
       | err _ ->
         err "the brightness at the start could not be saved, so nothing was changed"
       | ok _  -> (
@@ -443,7 +457,7 @@ let set_to : str -> u16 -> result () string / async, process, alloc, fail oom :=
 // There is nothing left to put back.
 let forget : ref (vec desk) -> () / fs.write, alloc, fail oom :=
   | d -> (
-    let _ := fs.remove_file "${dir_of d}/old";
+    let _ := fs.remove_file (old_of d);
   )
 
 let finished : ref (vec desk) -> policy.ending -> exit / row :=
@@ -475,7 +489,7 @@ let refused : string -> exit / io, alloc, fail oom :=
 
 let main : () -> exit / row :=
   | () -> match (argument 0, argument 1) with
-    | (some dir, some parent) -> options dir parent 2 true false
+    | (some old, some parent) -> options old parent 2 true false
     | _                       -> refused "it has to be started by follow.sh"
 
 // Without the adjustments of the app.
@@ -483,110 +497,45 @@ let plain : () -> line :=
   | () -> line_of 0 0
 
 let options : string -> string -> u32 -> bool -> bool -> exit / row :=
-  | dir parent at live verbose -> match argument at with
-    | none -> begin dir parent live verbose (plain ()) ""
+  | old parent at live verbose -> match argument at with
+    | none -> begin old parent live verbose (plain ()) ""
     | some word -> match string.view word with
-      | "--dry-run" -> options dir parent (at + 1) false verbose
-      | "--verbose" -> options dir parent (at + 1) live  true
+      | "--dry-run" -> options old parent (at + 1) false verbose
+      | "--verbose" -> options old parent (at + 1) live  true
       | _ ->
-        words dir parent live verbose word (argument (at + 1)) (argument (at + 2)) (
+        words old parent live verbose word (argument (at + 1)) (argument (at + 2)) (
           argument (at + 3)
         )
 
 let words :
   string -> string -> bool -> bool -> string -> option string -> option string ->
     option string -> exit / row :=
-  | dir parent live verbose name none _ _ ->
-    begin dir parent live verbose (plain ()) name
-  | dir parent live verbose bright (some dark) name none -> (
+  | old parent live verbose name none _ _ ->
+    begin old parent live verbose (plain ()) name
+  | old parent live verbose bright (some dark) name none -> (
     match line_in (string.view bright) (string.view dark) with
       | err what -> refused what
       | ok l     -> match name with
-        | none      -> begin dir parent live verbose l ""
-        | some name -> begin dir parent live verbose l name
+        | none      -> begin old parent live verbose l ""
+        | some name -> begin old parent live verbose l name
   )
   | _ _ _ _ _ _ _ _ -> refused "too many arguments"
 
-// Nothing else may write to the monitor meanwhile. A dry run only reads, so it may run beside
-// the app. The command-line tool has the same name.
 let begin : string -> string -> bool -> bool -> line -> string -> exit / row :=
-  | dir parent false verbose l name -> run dir parent false verbose l name none
-  | dir parent true  verbose l name -> match alone dir with
-    | err what -> failed what
-    | ok _     -> match before dir with
-      | err what -> failed what
-      | ok old   -> run dir parent true verbose l name old
-
-let alone :
-  ref string -> result () string / async, process, fs.read, fs.write, alloc, fail oom :=
-  | dir -> match bus.output_of "pgrep" (
-    tool "pgrep"
-      |> with_argument "-x"
-      |> with_argument "dispsync"
-  ) with
-    | err what -> err "${what}, so it is not known whether Dispsync runs"
-    | ok ended -> match ended.status with
-      | 1 -> ok ()
-      | 0 -> err (app_runs dir)
-      | _ -> err "pgrep failed, so it is not known whether Dispsync runs"
-
-// If the app was started since, it takes over, and nothing is put back.
-let app_runs : ref string -> string / fs.read, fs.write, alloc, fail oom :=
-  | dir -> match fs.exists "${dir}/old" with
-    | false ->
-      "Dispsync is running, and it would write to the monitor too. Quit it first, or use --dry-run"
-    | true  -> (
-      let _ := fs.remove_file "${dir}/old";
-      "Dispsync is running now, so the monitor is left to it"
-    )
-
-// What the process before this one left in DIR/old.
-let before :
-  ref string -> result (option (u16, string)) string / fs.read, alloc, fail oom :=
-  | dir -> match fs.exists "${dir}/old" with
-    | false -> ok none
-    | true  -> match fs.read_to_string "${dir}/old" with
-      | err _   -> err "the brightness at the start cannot be read"
-      | ok said -> match text.cut "\n" (string.view said) with
-        | none -> err "the brightness at the start cannot be read"
-        | some (first, name) -> match parse.natural 65535 first with
-          | ok n when n ≤ 65535 -> ok (some (u16 n, "${text.trim name}"))
-          | _                   -> err "the brightness at the start cannot be read"
-
-// When the first process started.
-let began : ref string -> u64 -> u64 / fs.read, fs.write, alloc, fail oom :=
-  | dir now -> match fs.read_to_string "${dir}/began" with
-    | err _   -> (
-      let _ := fs.write_text "${dir}/began" "${div now 1000}";
-      now
-    )
-    | ok said -> match parse.natural 4294967295 (string.view said) with
-      | ok n when n ≤ 4294967295 -> n * 1000
-      | _                        -> now
-
-let run :
-  string -> string -> bool -> bool -> line -> string -> option (u16, string) ->
-    exit / row :=
-  | dir parent live verbose l wanted none -> start dir parent live verbose l wanted none
-  | dir parent live verbose l _ (some (first, name)) ->
-    start dir parent live verbose l name (some first)
-
-let start :
-  string -> string -> bool -> bool -> line -> string -> option u16 -> exit / row :=
-  | dir parent live verbose l wanted first -> (
-    let now   := time_now ();
-    let began := began dir now;
-    let d     := mut (vec.empty ());
-    let _     := vec.push (
+  | old parent live verbose l wanted -> (
+    let now := time_now ();
+    let d   := mut (vec.empty ());
+    let _   := vec.push (
       desk (
-        dir     := dir,
+        old     := old,
         parent  := parent,
         line    := l,
+        live    := live,
         verbose := verbose,
-        began   := began,
+        began   := now,
         wanted  := wanted,
         known   := false,
-        saved   := is_there first,
+        saved   := false,
         name    := "the monitor",
         port    := "",
         reply   := "",
@@ -595,10 +544,10 @@ let start :
         looks   := 0,
       )
     ) d;
-    let s := mut (policy.fresh live now first);
-    go d s (policy.rest 0)
+    let s := mut (policy.fresh live now);
+    match signal.listen (
+      | (signals : mut signal.listener) -> go signals d s (policy.rest 0)
+    ) with
+      | ok status -> status
+      | err _ -> failed "it is started in a way that keeps SIGINT or SIGTERM from it"
   )
-
-let is_there : option u16 -> bool :=
-  | none   -> false
-  | some _ -> true

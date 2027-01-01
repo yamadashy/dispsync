@@ -16,9 +16,9 @@ let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
 // Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
 // for N percent), off, gone (no monitor), heard N, silent, sent N, failed, stop, back, away.
 // Answers with what to do after each: a number is a rest.
-let told : bool -> option u16 -> str -> string / alloc, fail oom, state :=
-  | live first story -> (
-    let s := mut (policy.fresh live 1000 first);
+let told : bool -> str -> string / alloc, fail oom, state :=
+  | live story -> (
+    let s := mut (policy.fresh live 1000);
     let (_, said) := text.split ", " (one s) (1000, "") story;
     said
   )
@@ -77,15 +77,15 @@ let action_said : policy.action -> string / alloc, fail oom :=
   | policy.finish policy.gave_way     -> "gave_way"
 
 let live : str -> string / alloc, fail oom, state :=
-  | story -> told true none story
+  | story -> told true story
 
 let dry : str -> string / alloc, fail oom, state :=
-  | story -> told false none story
+  | story -> told false story
 
 // The start, then many times the same, and what comes of the end.
 let told_long : str -> str -> u32 -> str -> string / alloc, fail oom, state :=
   | start again times end -> (
-    let s := mut (policy.fresh true 1000 none);
+    let s := mut (policy.fresh true 1000);
     let (now, _) := text.split ", " (one s) (1000, "") start;
     let now := repeat s now again times;
     let (_, said) := text.split ", " (one s) (now, "") end;
@@ -98,15 +98,6 @@ let repeat :
   | s now story n -> (
     let (now, _) := text.split ", " (one s) (now, "") story;
     repeat s now story (n - 1)
-  )
-
-let calm : str -> string / alloc, fail oom, state :=
-  | story -> (
-    let s := mut (policy.fresh true 1000 none);
-    let _ := text.split ", " (one s) (1000, "") story;
-    match policy.calm s with
-      | true  -> "calm"
-      | false -> "busy"
   )
 
 let main :=
@@ -223,7 +214,6 @@ let history : () -> () / ended, log, alloc, fail oom, state :=
       expect (
         dry "0:at 50, 0:heard 93, 100:at 93, 100:at 50, 100:at 50"
       ) "ask would:93>50/100 100 would:93>50/100 100"
-      expect (told false (some 93) "0:at 50, 0:heard 50") "ask 100"
   )
 
 let failing : () -> () / ended, log, alloc, fail oom, state :=
@@ -240,18 +230,7 @@ let failing : () -> () / ended, log, alloc, fail oom, state :=
     with it "reads the monitor again after a failed send"
       expect (
         live "0:at 50, 0:heard 93, 0:failed, 1999:at 50, 1:at 50, 0:heard 93"
-      ) "ask 93>50/100 100 100 ask 93>50/100";
-    with it "is not calm while something is going on"
-      expect (calm "0:at 50, 0:heard 50") "calm"
-      expect (calm "0:at 50, 0:heard 93, 0:sent 50") "busy"
-      expect (calm "0:at 50, 0:heard 93, 0:failed")  "busy"
-      expect (calm "0:at 50, 0:heard 50, 5000:at 50, 5000:at 50, 0:heard 20") "busy"
-      expect (
-        calm
-          "0:at 50, 0:heard 93, 0:sent 50, 1400:at 50, 0:heard 93, 2000:at 50, 0:sent 50, 400:at 50, 0:heard 50"
-      ) "calm"
-      expect (calm "0:at 50, 0:silent, 2000:at 50, 0:heard 50") "calm"
-      expect (calm "0:gone") "calm"
+      ) "ask 93>50/100 100 100 ask 93>50/100"
   )
 
 let conflicts : () -> () / ended, log, alloc, fail oom, state :=
@@ -313,10 +292,7 @@ let ending : () -> () / ended, log, alloc, fail oom, state :=
     with it "tries three times"
       expect (
         live "0:at 50, 0:heard 93, 0:sent 50, 0:stop, 0:away, 0:away, 0:away"
-      ) "ask 93>50/100 100 restore:93 restore:93 restore:93 not_restored";
-    with it "goes on for the process before it"
-      expect (told true (some 93) "0:stop") "restore:93"
-      expect (told true (some 93) "0:at 50, 0:heard 50, 0:stop") "ask 100 restore:93"
+      ) "ask 93>50/100 100 restore:93 restore:93 restore:93 not_restored"
   )
 
 let edges : () -> () / ended, log, alloc, fail oom :=

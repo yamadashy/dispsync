@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests scripts/lyren-try-follow.sh in folders with stand-ins only, for ioreg, pgrep, the
-# helpers in C and the build, so the real ones are not on its PATH. Their monitor is a file
+# Tests scripts/lyren-try-follow.sh in folders with stand-ins only, for ioreg, pgrep, the two
+# helpers and the build, so the real ones are not on its PATH. Their monitor is a file
 # with the brightness. scripts/lyren-build.sh has to run first.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -44,8 +44,10 @@ fail() { echo "FAIL $title: $*"; echo "  sets: $(paste -sd ' ' "$at/sets"), now 
 # until COMMAND...: waits until it is true. Two minutes only end a trial that would never do so.
 until_() { local end=$((SECONDS + 120)); while ! "$@"; do [ $SECONDS -lt $end ] || fail "waited for: $*"; sleep 0.05; done; }
 shows() { [ "$(cat "$at/now")" = "$1" ]; }
-all_gone() { ! /usr/bin/pgrep -g $trial . > /dev/null; }
-no_program() { ! /usr/bin/pgrep -g $trial -x dispsync-follow > /dev/null; }
+# dispsync-follow has a group of its own. Its first argument is a file in this folder.
+program() { /usr/bin/pgrep -f "^dispsync-follow $root/"; }
+all_gone() { ! /usr/bin/pgrep -g $trial . > /dev/null && ! program > /dev/null; }
+no_program() { ! program > /dev/null; }
 interrupt() { kill -${1:-INT} -- -$trial 2> /dev/null || true; }
 put() { echo "$1" > "$at/$2.put"; mv "$at/$2.put" "$at/$2"; }
 # In its own process group, as in a terminal, so that INT reaches all of it like Ctrl-C.
@@ -76,7 +78,7 @@ stopped_at_once() { start; interrupt; until_ all_gone; shows 89 || fail "not bac
 stopped_as_it_starts() { start; until_ grep -q "By hand" "$at/out"; interrupt; until_ all_gone; shows 89 || fail "not back"; [ -z "$(ls -d "$root"/tmp/follow.* 2> /dev/null)" ] || fail "follow leaves files behind"; }
 terminated() { start; until_ shows 50; kill -TERM $trial; ends 143 "50 89" 89 "$back"; }
 closed() { start; until_ shows 50; interrupt HUP; ends 129 "50 89" 89 "$back"; }
-program_dies() { start; until_ shows 50; kill -9 "$(/usr/bin/pgrep -g $trial -x dispsync-follow)"; ends 1 "50 89" 89 "$back"; }
+program_dies() { start; until_ shows 50; kill -9 "$(program)"; ends 1 "50 89" 89 "$back"; }
 script_dies() { start; until_ shows 50; kill -9 "$(/usr/bin/pgrep -g $trial -f 'bin/follow --verbose' | head -1)"; until_ shows 89; until_ no_program; /bin/rm -rf "$root"/tmp/follow.*; { wait $trial; } 2> /dev/null && fail "status 0"; [ "$(cat "$at/now")" = 89 ] || fail "not back"; }
 no_way_back() { start; until_ shows 50; : > "$at/broken"; interrupt; { wait $trial; } 2> /dev/null || true; [[ $(tail -1 "$at/out") = FAIL*"Set it by hand: "*"monitor set 89 'DELL U2723QX'" ]] || fail "no command"; [ "$(tail -1 "$at/sets")" = 89 ] || fail; }
 app_runs() { put 0 app; start; ends 1 "" 89 "Dispsync is running*"; [ ! -s "$at/asked" ] || fail "it asked"; }

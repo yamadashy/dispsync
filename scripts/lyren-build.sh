@@ -11,7 +11,6 @@ mkdir -p bin
 rm -f bin/*
 cp .work/dev/app/{nits,monitor} bin/
 cp .work/dev/app/headroom bin/dispsync-headroom
-# 1024 MiB allow four times the usual number of steps, see follow.lyr. It uses about 4.
-"$lyr" build --dialect full --memory 1024 app/follow.lyr --out bin/dispsync-follow
+cp .work/dev/app/follow bin/dispsync-follow
 cp native/follow.sh bin/follow
 cc -O2 -Wall native/ddc.c -o bin/dispsync-ddc -framework CoreFoundation -framework IOKit

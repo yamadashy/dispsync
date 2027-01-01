@@ -149,9 +149,8 @@ let {pub} facts := (
   tries : u32,
 )
 
-// If another process did the work before, it gives the first brightness, which it changed.
-let {pub} begin : bool -> u64 -> option u16 -> facts :=
-  | live now first -> (
+let {pub} begin : bool -> u64 -> facts :=
+  | live now -> (
     live       := live,
     aim        := dark,
     known      := false,
@@ -170,16 +169,16 @@ let {pub} begin : bool -> u64 -> option u16 -> facts :=
     wary_for   := 0,
     quick_for  := 0,
     last_event := now,
-    start      := first,
-    last       := first,
+    start      := none,
+    last       := none,
     tries      := 3,
   )
 
 // The state on its own, in storage that can be handed on in one word: a vec with one item.
-let {pub} fresh : bool -> u64 -> option u16 -> vec facts / alloc, fail oom, state :=
-  | live now first -> (
+let {pub} fresh : bool -> u64 -> vec facts / alloc, fail oom, state :=
+  | live now -> (
     let s := mut (vec.empty ());
-    let _ := vec.push (begin live now first) s;
+    let _ := vec.push (begin live now) s;
     s
   )
 
@@ -196,18 +195,6 @@ let {pub} problem_of : ref (vec facts) -> problem :=
 let {pub} start_of : ref (vec facts) -> option u16 :=
   | s when 0 < vec.len s -> s[0].start
   | _                    -> none
-
-// Whether nothing is lost if another process goes on from here with a new state.
-let {pub} calm : ref (vec facts) -> bool :=
-  | s when 0 < vec.len s -> is_calm s[0]
-  | _                    -> true
-
-let is_calm : ref facts -> bool :=
-  | s when (0 < s.wary_for) ∨ (s.foreign = true)    -> false
-  | s when (s.known = true) ∧ (s.confirmed = false) -> false
-  | s -> match s.problem with
-    | fine -> true
-    | _    -> false
 
 let {pub} step : mut facts -> u64 -> event -> action / state :=
   | s now what -> (

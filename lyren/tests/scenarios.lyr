@@ -79,7 +79,7 @@ let all_of : string -> bool -> exit / log, fs.read, alloc, fail oom, state, dive
   | file exact -> match fs.read_to_string file with
     | err _   -> failure 1
     | ok text -> (
-      let s      := mut (policy.fresh true 1000000 none);
+      let s      := mut (policy.fresh true 1000000);
       let w      := mut (vec.empty ());
       let on_way := mut (vec.empty ());
       text.lines (| () line -> one_line exact s w on_way line) () (string.view text);
@@ -95,7 +95,7 @@ let one_line :
     | some ("=", name)     -> (
       log "= ${name}";
       vec.truncate 0 on_way;
-      s := policy.fresh true 1000000 none;
+      s := policy.fresh true 1000000;
       begin_world exact w
     )
     | some (seconds, rest) ->
