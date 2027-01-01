@@ -43,6 +43,7 @@ change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| 
 # No value goes to a monitor that was not compared with its maximum, or with a made-up one.
 change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
 change made_up monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
+change forged monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.order (data := "840310ffff", most := "ffff")) with/' "This type keeps its representation private to its module"
 # follow sends nothing that is already there, too large or too soon.
 change same     follow policy.lyr N31 's/when ¬(from = to) ∧ (to ≤ max)/when (to ≤ max)/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'

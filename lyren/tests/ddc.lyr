@@ -68,7 +68,7 @@ let orders : () -> () / log, ended, alloc, fail oom :=
 
 let order : str -> u16 -> string / alloc, fail oom :=
   | said wanted -> match ddc.order_after said wanted with
-    | some o -> "${o.data} ${o.most}"
+    | some o -> "${ddc.data_of o} ${ddc.most_of o}"
     | none   -> "none"
 
 let typed : str -> string / alloc, fail oom :=

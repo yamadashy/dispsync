@@ -100,8 +100,8 @@ let {pub} send :
   | port order -> match output_of "dispsync-ddc" (
     tool "dispsync-ddc"
       |> with_argument port
-      |> with_argument order.data
-      |> with_argument order.most
+      |> with_argument (ddc.data_of order)
+      |> with_argument (ddc.most_of order)
   ) with
     | err what -> err what
     | ok ended -> ddc.sent ended.status
