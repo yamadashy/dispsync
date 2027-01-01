@@ -31,7 +31,7 @@ jobs:
       # Keep in step with release.yml.
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       # Keep in step with lyren/README.md. Other versions may refuse the programs.
-      LYREN_COMMIT: e44fe25484ca7f7975778cbbfa445a5d3d2f7e796c83b2956558b850fca2d1c7
+      LYREN_COMMIT: 4c0084209669498a24f3b771354b2ebb0b6150af1c0a643f075f87557af56fe7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
