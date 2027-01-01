@@ -72,11 +72,13 @@ let {pub} range := (
   max   : u16,
 )
 
-// looked says whether the monitor is connected. put_back is about the first brightness.
+// looked says whether the monitor is connected. only_said comes in place of sent in a dry
+// run. put_back is about the first brightness.
 let {pub} event := (
   | looked (aim, bool)
   | heard  (option range)
   | sent   u16
+  | only_said u16
   | not_sent
   | stopped
   | put_back
@@ -91,12 +93,11 @@ let {pub} change := refine (u16, u16, u16, u32) (
 )
 
 let {pub} action := (
-  | rest       u32
+  | rest    u32
   | ask
-  | send       change
-  | would_send change
-  | restore    u16
-  | finish     ending
+  | send    change
+  | restore u16
+  | finish  ending
 )
 
 let {pub} ending := (
@@ -113,8 +114,9 @@ let {pub} problem := (
 )
 
 let {pub} facts := (
-  // Not in a dry run.
-  live : bool,
+  // When something else keeps changing the brightness. A dry run does not, since it may run
+  // beside the app.
+  gives_way : bool,
   // The last look at the displays.
   aim : aim,
   // The monitor answers, and what follows is about it.
@@ -142,16 +144,17 @@ let {pub} facts := (
   last_event : u64,
   // The brightness that the monitor had first.
   start : option u16,
-  // The value that was sent last, if one ever was. In a dry run, the one that was named last,
-  // until the monitor is where it should be.
+  // The value that was sent last, if one ever was.
   last : option u16,
+  // In a dry run, the one that was named last, until the monitor is where it should be.
+  named : option u16,
   // How often the first brightness may still be sent.
   tries : u32,
 )
 
 let {pub} begin : bool -> u64 -> facts :=
-  | live now -> (
-    live       := live,
+  | gives_way now -> (
+    gives_way  := gives_way,
     aim        := dark,
     known      := false,
     max        := 0,
@@ -171,14 +174,15 @@ let {pub} begin : bool -> u64 -> facts :=
     last_event := now,
     start      := none,
     last       := none,
+    named      := none,
     tries      := 3,
   )
 
 // The state on its own, in storage that can be handed on in one word: a vec with one item.
 let {pub} fresh : bool -> u64 -> vec facts / alloc, fail oom, state :=
-  | live now -> (
+  | gives_way now -> (
     let s := mut (vec.empty ());
-    let _ := vec.push (begin live now) s;
+    let _ := vec.push (begin gives_way now) s;
     s
   )
 
@@ -204,6 +208,7 @@ let {pub} step : mut facts -> u64 -> event -> action / state :=
       | looked (aim, there) -> after_look s aim there
       | heard answer        -> after_answer  s answer
       | sent value          -> after_sending s value
+      | only_said value     -> after_saying  s value
       | not_sent -> (
         lose s;
         resting s
@@ -294,7 +299,7 @@ let resting : ref facts -> action :=
   | s when 0 < s.quick_for -> rest 100
   | _                      -> rest 250
 
-// Changes the monitor if it should show something else, and says so in a dry run.
+// Changes the monitor if it should show something else.
 let move : mut facts -> action / state :=
   | s -> match wanted s.aim s.max s.value with
     | to when to = s.value -> (
@@ -302,34 +307,33 @@ let move : mut facts -> action / state :=
       resting s
     )
     | _ when (0 < s.retry_in) ∧ (has_problem s.problem = true) -> resting s
-    | to when named s to = true -> resting s
+    | to when is_named s to = true -> resting s
     | to -> changing s s.value to s.max s.sent_ago
 
 // The only place that makes a change.
 let changing : mut facts -> u16 -> u16 -> u16 -> u32 -> action / state :=
   | s from to max ago when ¬(from = to) ∧ (to ≤ max) ∧ (150 ≤ ago) -> (
     s.last := some to;
-    match s.live with
-      | true  -> send (from, to, max, ago)
-      | false -> would_send (from, to, max, ago)
+    send (from, to, max, ago)
   )
   | s _ _ _ _ -> resting s
 
-let named : ref facts -> u16 -> bool :=
-  | s to -> match (s.live, s.last) with
-    | (false, some old) when old = to -> true
-    | _                               -> false
+let is_named : ref facts -> u16 -> bool :=
+  | s to -> match s.named with
+    | some old when old = to -> true
+    | _                      -> false
 
 let has_problem : problem -> bool :=
   | fine -> false
   | _    -> true
 
 let at_rest : mut facts -> () / state :=
-  | s when s.live = false     -> (
-    s.last := none;
+  | s -> (
+    s.named := none;
+    match s.confirmed with
+      | true  -> taken s
+      | false -> ()
   )
-  | s when s.confirmed = true -> taken s
-  | _                         -> ()
 
 // The monitor shows what it should, so it took what was sent.
 let taken : mut facts -> () / state :=
@@ -358,7 +362,7 @@ let after_answer : mut facts -> option range -> action / state :=
   | s (some r) -> (
     s.max := r.max;
     s.asked_ago := 0;
-    match (s.known, s.live) with
+    match (s.known, s.gives_way) with
       | (true, true) -> check s r.shown
       | (true, _)    -> (
         observe s r.shown;
@@ -436,6 +440,14 @@ let after_sending : mut facts -> u16 -> action / state :=
     resting s
   )
 
+// Nothing was sent after all.
+let after_saying : mut facts -> u16 -> action / state :=
+  | s value -> (
+    s.named := some value;
+    s.last := none;
+    rest 100
+  )
+
 let among : u64 -> u16 -> bool :=
   | four one -> match u64 one with
     | n
@@ -504,7 +516,7 @@ let as_sent : mut facts -> () / state :=
 
 // At the end the monitor gets its first brightness again, if anything was ever sent.
 let go_back : ref facts -> action :=
-  | s -> match (s.live, s.last, s.start, s.tries) with
-    | (true, some _, some _,     0) -> finish not_restored
-    | (true, some _, some first, _) -> restore first
-    | _                             -> finish untouched
+  | s -> match (s.last, s.start, s.tries) with
+    | (some _, some _,     0) -> finish not_restored
+    | (some _, some first, _) -> restore first
+    | _                       -> finish untouched

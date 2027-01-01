@@ -1,7 +1,7 @@
 // Talks to an external monitor over DDC/CI. ddc.lyr has the bytes and the rules, and
 // dispsync-ddc (ddc.c) carries the bytes and refuses all other requests.
 let env.core.(
-  effect.(fail),
+  effect.(attempt, fail, state),
   failure.(oom),
   mem.(alloc, ref),
   num.(u16, u32),
@@ -94,17 +94,38 @@ let {pub} read : str -> result answer string / async, process, alloc, fail oom :
       | err what         -> err "${m.name}: ${what}"
       | ok (said, found) -> ok (monitor := m, said := said, found := found)
 
-// CHANGES the brightness of the monitor on a port.
-let {pub} send :
-  ref string -> ddc.order -> result () string / async, process, alloc, fail oom :=
+let {pub} outcome := (
+  | sent
+  // A dry run.
+  | only_said
+  | not_sent  string
+  | no_memory
+)
+
+// CHANGES the brightness of the monitor on a port, if it is asked within really. Whatever
+// calls this has change_brightness in its type, also through other functions. So the build
+// refuses a change in a function that has only async and process, as all that read.
+let {pub} change_brightness : string -> ddc.order -> outcome / change_brightness
+
+// Sends what the body asks for. The only other answer is that of a dry run, in follow.lyr.
+let {pub} really :
+  (() -> a / (change_brightness, state, e)) -> a / (async, process, alloc, state, e) :=
+  | (change_brightness port order k) -> match with attempt (carried port order) with
+    | ok came -> k came
+    | err _   -> k no_memory
+  | x -> x
+
+let carried : string -> ddc.order -> outcome / async, process, alloc, fail oom :=
   | port order -> match output_of "dispsync-ddc" (
     tool "dispsync-ddc"
       |> with_argument port
       |> with_argument (ddc.data_of order)
       |> with_argument (ddc.most_of order)
   ) with
-    | err what -> err what
-    | ok ended -> ddc.sent ended.status
+    | err what -> not_sent what
+    | ok ended -> match ddc.sent ended.status with
+      | ok _     -> sent
+      | err what -> not_sent what
 
 // Reads until the wanted value shows up. Otherwise the last value that came counts.
 let read_back :
@@ -123,11 +144,14 @@ let read_back :
 // Sends the order to the monitor on a port, and checks that it went from old to n.
 let {pub} changed :
   ref string -> u16 -> u16 -> ddc.order ->
-    result () string / async, process, alloc, fail oom :=
+    result () string / change_brightness, async, process, alloc, fail oom :=
   | port old n order -> (
-    match send port order with
-      | err what -> err "${n} was not sent, or only in part: ${what}. It was at ${old}"
-      | ok _     -> match read_back port n ddc.looks none with
+    match change_brightness "${port}" order with
+      | only_said     -> err "${n} was not sent, since this is a dry run"
+      | no_memory     -> fail (oom ())
+      | not_sent what ->
+        err "${n} was not sent, or only in part: ${what}. It was at ${old}"
+      | sent          -> match read_back port n ddc.looks none with
         | err what -> err "${n} was sent, but not read back: ${what}. It was at ${old}"
         | ok last  -> ddc.verdict old n last
   )
