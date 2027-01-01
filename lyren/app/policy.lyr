@@ -75,9 +75,9 @@ let {pub} range := (
 // looked says whether the monitor is connected. only_said comes in place of sent in a dry
 // run. put_back is about the first brightness.
 let {pub} event := (
-  | looked (aim, bool)
-  | heard  (option range)
-  | sent   u16
+  | looked    (aim, bool)
+  | heard     (option range)
+  | sent      u16
   | only_said u16
   | not_sent
   | stopped
@@ -349,10 +349,30 @@ let {pub} wanted : aim -> u16 -> u16 -> u16 :=
   | a max now when (scaled a.low max ≤ now) ∧ (now ≤ scaled a.high max) -> now
   | a max _ -> scaled a.best max
 
-// A percentage of the maximum, to the nearest.
+// A percentage, a maximum, and what the first is of the second, to the nearest. The build
+// refuses whatever makes one with another number.
+let share := refine (u32, u32, u32) (
+  | (p, max, n) ->
+    (p ≤ 100)
+      ∧ (max ≤ 65535)
+      ∧ (n ≤ max)
+      ∧ (100 * n ≤ p * max + 50)
+      ∧ (p * max + 50 < 100 * (n + 1))
+)
+
+let share_of :=
+  | (p : u32) (max : u32) {h @ 0 : (p ≤ 100) ∧ (max ≤ 65535)} : share -> (
+    p,
+    max,
+    div (p * max + 50) 100
+  )
+
 let scaled : u16 -> u16 -> u16 :=
-  | p max when p < 100 -> u16 (div (u32 p * u32 max + 50) 100)
-  | _ max              -> max
+  | p max when p ≤ 100 -> (
+    let (_, _, n) := share_of (u32 p) (u32 max);
+    u16 n
+  )
+  | _ max -> max
 
 let after_answer : mut facts -> option range -> action / state :=
   | s none     -> (

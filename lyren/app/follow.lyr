@@ -324,7 +324,7 @@ let take_turn :
       )
     | policy.ask     -> went (asked d (policy.problem_of s))
     | policy.send (from, to, max, _) -> went (sent first d from to max)
-    | policy.restore value           -> put_back d first value
+    | policy.restore _               -> put_back d first
     | policy.finish policy.gave_way -> (
       say d "something else keeps changing ${name_of d}, so it is left as it is now";
       over (owed.leave_to_other first)
@@ -472,8 +472,9 @@ let sent :
         )
   )
 
-let put_back : mut (vec desk) -> ref owed.first -> u16 -> turn / changes, row :=
-  | d first value -> (
+let put_back : mut (vec desk) -> ref owed.first -> turn / changes, row :=
+  | d first -> (
+    let value  := owed.value_of first;
     let wanted := wanted_of d;
     match owed.put_back first with
       | ok end   -> (
