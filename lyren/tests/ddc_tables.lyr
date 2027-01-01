@@ -47,5 +47,5 @@ let bytes : str -> str -> string / alloc, fail oom :=
   | said wanted -> match ddc.value_of wanted with
     | err what -> what
     | ok n     -> match ddc.order_after said n with
-      | some order -> "${order.data}"
+      | some order -> ddc.data_of order
       | none       -> "none"

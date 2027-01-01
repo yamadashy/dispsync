@@ -69,7 +69,7 @@ let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
     | ok p -> (
       let a := p.answer;
       log
-        "${a.monitor.name} is at ${a.found.current} of ${a.found.max}. ${p.n} would be ${p.order.data}. Nothing was sent.";
+        "${a.monitor.name} is at ${a.found.current} of ${a.found.max}. ${p.n} would be ${ddc.data_of p.order}. Nothing was sent.";
       success
     )
 
@@ -93,7 +93,7 @@ let request_row : () -> str -> () / alloc, log, fail oom :=
     | some (reply, value) -> match ddc.value_of value with
       | err _ -> log "bad row"
       | ok n  -> match ddc.order_after reply n with
-        | some order -> log "${order.data} ${order.most}"
+        | some order -> log "${ddc.data_of order} ${ddc.most_of order}"
         | none       -> log "none"
 
 let reply_row : () -> str -> () / alloc, log, fail oom :=

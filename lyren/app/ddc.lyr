@@ -13,6 +13,7 @@ let env.core.(
   option.(none, option, some),
   result.(err, ok, result),
   text.(str, string),
+  universe.(type),
 )
 let env.std.(encoding.hex, num.u16, parse, slice, text, text.ascii)
 
@@ -24,11 +25,18 @@ let {pub} read_request : () -> array u8 4 :=
   )
 
 // What the helper gets to change the brightness: the bytes of the request, and the maximum
-// that it compares the value with once more. Both in hexadecimal digits.
-let {pub} order := (
+// that it compares the value with once more. Both in hexadecimal digits. Other files can hand
+// an order on, but only this one can make one or look into it.
+let {pub} order : type := (
   data : string,
   most : string,
 )
+
+let {pub} data_of : ref order -> string / alloc, fail oom :=
+  | o -> "${o.data}"
+
+let {pub} most_of : ref order -> string / alloc, fail oom :=
+  | o -> "${o.most}"
 
 // "Set VCP Feature" for the brightness, which changes the monitor. Whoever calls this has to
 // prove that the monitor goes that far.
