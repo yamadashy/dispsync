@@ -59,6 +59,9 @@ change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/w
 change same     follow policy.lyr N31 's/when ¬(from = to) ∧ (to ≤ max)/when (to ≤ max)/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
 change too_soon follow policy.lyr N31 's/(150 ≤ ago) -> ($/(100 ≤ ago) -> (/'
+# The value for the monitor is the percentage of its maximum, to the nearest.
+change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (p * max + 49) 100/'
+change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
 for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
 [ -z "${bad:-}" ] || exit 1
 echo "${#changes[@]} changes refused"

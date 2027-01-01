@@ -44,6 +44,9 @@ let {pub} keep : string -> string -> u16 -> option first / write_old, alloc, fai
     | true  -> some (old := old, name := name, value := value)
     | false -> none
 
+let {pub} value_of : ref first -> u16 :=
+  | f -> f.value
+
 let {pub} settled : type := (
   | is_back
   | is_left
