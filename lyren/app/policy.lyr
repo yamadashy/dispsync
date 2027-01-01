@@ -87,9 +87,9 @@ let {pub} event := (
 
 // A change of the monitor: from the value that it should show now to another one, with its
 // maximum and how long ago the last one was sent. The build refuses whatever makes a change
-// that is none, that goes beyond the maximum, or that comes too soon.
+// that is none, that starts or ends above the maximum, or that comes too soon.
 let {pub} change := refine (u16, u16, u16, u32) (
-  | (from, to, max, ago) -> ¬(from = to) ∧ (to ≤ max) ∧ (150 ≤ ago)
+  | (from, to, max, ago) -> ¬(from = to) ∧ (from ≤ max) ∧ (to ≤ max) ∧ (150 ≤ ago)
 )
 
 let {pub} action := (
@@ -111,6 +111,8 @@ let {pub} problem := (
   | fine
   | no_answer
   | not_taken
+  // It reports more than its own maximum, which could not be put back.
+  | above
 )
 
 let {pub} facts := (
@@ -312,7 +314,7 @@ let move : mut facts -> action / state :=
 
 // The only place that makes a change.
 let changing : mut facts -> u16 -> u16 -> u16 -> u32 -> action / state :=
-  | s from to max ago when ¬(from = to) ∧ (to ≤ max) ∧ (150 ≤ ago) -> (
+  | s from to max ago when ¬(from = to) ∧ (from ≤ max) ∧ (to ≤ max) ∧ (150 ≤ ago) -> (
     s.last := some to;
     send (from, to, max, ago)
   )
@@ -375,8 +377,14 @@ let scaled : u16 -> u16 -> u16 :=
   | _ max -> max
 
 let after_answer : mut facts -> option range -> action / state :=
-  | s none     -> (
+  | s none -> (
     lose s;
+    resting s
+  )
+  // As long as it says so, it is left alone and asked again like a silent one.
+  | s (some r) when r.max < r.shown -> (
+    lose s;
+    s.problem := above;
     resting s
   )
   | s (some r) -> (
@@ -407,6 +415,9 @@ let meet : mut facts -> u16 -> () / state :=
       | _    -> ();
     match s.problem with
       | no_answer -> (
+        s.problem := fine;
+      )
+      | above     -> (
         s.problem := fine;
       )
       | _         -> ()

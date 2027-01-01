@@ -35,8 +35,9 @@ look() {
 
 # Sets the brightness, and reads it once more with a new process.
 change() {
-  local said
-  said=$(monitor set "$1" "$name" 2>&1) || { echo "$said"; return 1; }
+  local said how=set
+  [ "$1" != "$old" ] || how=put-back
+  said=$(monitor $how "$1" "$name" 2>&1) || { echo "$said"; return 1; }
   echo "$said"
   look "$name" || return 1
   echo "$name: brightness $now of $max"
@@ -69,8 +70,9 @@ trap 'exit 143' TERM
 
 look dell || exit 1
 old=$now
+[ "$old" -le "$max" ] || { echo "$name reports a brightness of $old, above its maximum of $max. That could not be put back. Nothing was changed." >&2; exit 1; }
 if [ "$old" -ge 5 ]; then new=$((old - 5)); else new=$((old + 5)); fi
-by_hand="cd '$PWD' && PATH=\"\$PWD/lyren/bin:\$PATH\" lyren/bin/monitor set $old '$name'"
+by_hand="cd '$PWD' && PATH=\"\$PWD/lyren/bin:\$PATH\" lyren/bin/monitor put-back $old '$name'"
 echo "$name: brightness $old of $max. Trying $new, and then $old again."
 echo "By hand, if this gets killed: $by_hand"
 

@@ -58,6 +58,13 @@ let orders : () -> () / log, ended, alloc, fail oom :=
     with it "makes none above the maximum"
       expect (order good     101) "none"
       expect (order most_255 256) "none";
+    with it "makes none for a monitor above its maximum, but to put an old value back"
+      expect (order above 50)  "none"
+      expect (order above 101) "none"
+      expect (back  above 50)  "84031000329a 0064"
+      expect (back  above 101) "none"
+      expect (back  good  50)  "84031000329a 0064"
+      expect (back "6e88020010000064004b8a00" 50) "none";
     with it "makes none after anything but a good reply"
       expect (order "6e88020010000064004b8a00" 50) "none"
       expect (order "6e88020110000064004b8a00" 50) "none"
@@ -66,8 +73,16 @@ let orders : () -> () / log, ended, alloc, fail oom :=
       expect (order "" 0) "none"
   )
 
+let above : str := "6e880200100000640065a500"
+
 let order : str -> u16 -> string / alloc, fail oom :=
-  | said wanted -> match ddc.order_after said wanted with
+  | said wanted -> order_said (ddc.order_after said wanted)
+
+let back : str -> u16 -> string / alloc, fail oom :=
+  | said wanted -> order_said (ddc.order_back said wanted)
+
+let order_said : option ddc.order -> string / alloc, fail oom :=
+  | made -> match made with
     | some o -> "${ddc.data_of o} ${ddc.most_of o}"
     | none   -> "none"
 

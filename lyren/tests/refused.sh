@@ -42,8 +42,8 @@ change level    nits readings.lyr N31 's/| ok n when n ≤ 4294967295 -> ok n/| 
 change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| ok n -> ok n/'
 # No value goes to a monitor that was not compared with its maximum, or with a made-up one.
 change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
-change made_up monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
-change forged monitor monitor.lyr N30 's/ddc.order_after (string.view a.said) n with/some (ddc.order (data := "840310ffff", most := "ffff")) with/' "This type keeps its representation private to its module"
+change made_up monitor monitor.lyr N30 's/order_for way (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
+change forged monitor monitor.lyr N30 's/order_for way (string.view a.said) n with/some (ddc.order (data := "840310ffff", most := "ffff")) with/' "This type keeps its representation private to its module"
 # What only reads cannot change the monitor, and a dry run can neither do that nor write a file.
 change looks    follow follow.lyr N30 's/^      keep_answer d reply;$/      (match ddc.order_after (string.view reply) 50 with | some o -> (let _ := bus.change_brightness (port_of d) o; ()) | none -> ()); keep_answer d reply;/' "Calling bus.change_brightness has the effect"
 change would    monitor monitor.lyr N30 '/^let would_set /,/^$/s/^      success$/      let _ := bus.change_brightness "" p.order; success/' "Calling bus.change_brightness has the effect"
@@ -59,8 +59,9 @@ change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.
 change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | another/' "Some values match nothing here, such as finish another"
 # What is read back is compared with what was sent.
 change other_value follow owed.lyr N30 's/a.found.current order$/a.found.current a.found.current order/' "Expected order, found u16"
-# follow sends nothing that is already there, too large or too soon.
-change same     follow policy.lyr N31 's/when ¬(from = to) ∧ (to ≤ max)/when (to ≤ max)/'
+# follow sends nothing that is already there, too large or too soon, and nothing to a monitor above its maximum.
+change same     follow policy.lyr N31 's/when ¬(from = to) ∧ /when /'
+change above    follow policy.lyr N31 's/when ¬(from = to) ∧ (from ≤ max) ∧/when ¬(from = to) ∧/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
 change too_soon follow policy.lyr N31 's/(150 ≤ ago) -> ($/(100 ≤ ago) -> (/'
 # The value for the monitor is the percentage of its maximum, to the nearest.

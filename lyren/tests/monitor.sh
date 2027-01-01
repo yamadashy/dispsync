@@ -13,6 +13,7 @@ good=6e88020010000064004b8b00
 bad=6e88020010000064004b8c00       # the checksum
 null=6e80be000000000000000000
 unsupported=6e88020110000064004b8a00
+above=6e880200100000640065a500     # 101 of 100
 
 cat > "$dir/ioreg" <<STUB
 #!/bin/bash
@@ -75,7 +76,7 @@ try "a helper that refuses" 1 "monitor: DELL U2723QX: the helper refused the req
 
 try "a dry run" 0 "DELL U2723QX is at 75 of 100. 50 would be 84031000329a. Nothing was sent." 1 "0 $good" would-set 50
 try "a dry run above the maximum" 1 "monitor: DELL U2723QX goes up to 100, so 101 is not possible" 1 "0 $good" would-set 101
-usage=$'\nusage: monitor [NAME]\n       monitor set VALUE [NAME]\n       monitor would-set VALUE [NAME]'
+usage=$'\nusage: monitor [NAME]\n       monitor set VALUE [NAME]\n       monitor put-back VALUE [NAME]\n       monitor would-set VALUE [NAME]'
 try "a dry run without a number" 2 "monitor: VALUE has no digit at offset 0$usage" 0 "0 $good" would-set x
 try "a dry run without a value" 2 "monitor: would-set needs a VALUE$usage" 0 "0 $good" would-set
 
@@ -100,6 +101,17 @@ sets="dispext0 8403100064cc 0064"
 try "a set to the maximum" 0 "DELL U2723QX: brightness set from 75 to 100 of 100" 3 "0 $good,0,0 6e880200100000640064a400" set 100
 sets=
 try "a set above the maximum" 1 "monitor: DELL U2723QX goes up to 100, so 101 is not possible" 1 "0 $good" set 101
+too_bright="monitor: DELL U2723QX reports a brightness of 101, above its maximum of 100. That could not be put back, so nothing was changed"
+try "a monitor above its maximum" 0 "DELL U2723QX: brightness 101 of 100" 1 "0 $above"
+try "a set of a monitor above its maximum" 1 "$too_bright" 1 "0 $above" set 50
+try "the same with a value above the maximum" 1 "$too_bright" 1 "0 $above" set 101 dell
+try "the same as a dry run" 1 "$too_bright" 1 "0 $above" would-set 50
+try "a monitor above its maximum is not put back there" 1 "monitor: DELL U2723QX goes up to 100, so 101 is not possible" 1 "0 $above" put-back 101
+sets="dispext0 84031000329a 0064"
+try "a monitor above its maximum is put back" 0 "DELL U2723QX: brightness set from 101 to 50 of 100" 3 "0 $above,0,0 $at50" put-back 50
+try "the same with a name" 0 "DELL U2723QX: brightness set from 101 to 50 of 100" 3 "0 $above,0,0 $at50" put-back 50 dell
+sets=
+try "a put-back without a value" 2 "monitor: put-back needs a VALUE$usage" 0 "0 $good" put-back
 try "a set after a bad reply" 1 "$gave_up a wrong checksum" 4 "0 $bad" set 50
 try "a set of 65536" 2 "monitor: VALUE is too large$usage" 0 "0 $good" set 65536
 try "a set of -1" 2 "monitor: VALUE has no digit at offset 0$usage" 0 "0 $good" set -1

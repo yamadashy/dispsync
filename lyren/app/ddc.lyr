@@ -65,9 +65,17 @@ let set_order :=
     )
   )
 
-// The order for a wanted value, or none if the monitor does not go that far. It asks for the
-// reply of the monitor and not for a number, so no other module can make a maximum up.
+// The order for a wanted value, or none if the monitor does not go that far. There is none
+// either if it reports more than its own maximum, since it could not be put back there. It
+// asks for the reply of the monitor and not for a number, so no other module can make a
+// maximum up.
 let {pub} order_after : str -> u16 -> option order / alloc, fail oom :=
+  | said wanted -> match parse_hex (text.trim said) with
+    | value found when found.current ≤ found.max -> order_up_to found.max wanted
+    | _                                          -> none
+
+// The same to put back what the monitor had before, whatever it reports now.
+let {pub} order_back : str -> u16 -> option order / alloc, fail oom :=
   | said wanted -> match parse_hex (text.trim said) with
     | value found -> order_up_to found.max wanted
     | _           -> none

@@ -44,6 +44,7 @@ monitor                              # DELL U2723QX: brightness 89 of 100
 monitor dell                         # a part of the name, if there are several
 monitor would-set 50                 # prints the bytes that would set 50, sends nothing
 monitor set 50                       # CHANGES the brightness, and reads it back
+monitor put-back 50                  # the same for an old brightness, also if the monitor is above its maximum now
 scripts/lyren-try-set.sh PATH_TO_LYR # CHANGES the real Dell by 5 and puts it back
 follow --dry-run                     # follows, and only says what it would send
 follow dell                          # CHANGES the brightness until Ctrl-C
@@ -51,7 +52,11 @@ follow 28.88 11.59 dell              # the same with the app's Bright and Dark
 scripts/lyren-try-follow.sh PATH_TO_LYR   # CHANGES the real Dell for 30 seconds and puts it back
 ```
 
-Quit the Dispsync app before all that change something, since it writes to the monitor too. `follow` does not start while the app runs, except as a dry run. `set` does not save the old value, it only prints it. With `--verbose`, `follow` also says what it reads.
+Quit the Dispsync app before all that change something, since it writes to the monitor too. `follow` does not start while the app runs, except as a dry run. `set` does not save the old value, it only prints it.
+
+A monitor that reports more than its own maximum, such as 101 of 100, could not be put back there. So `monitor set` refuses to change it, and `follow` leaves it alone, says why, and asks it again after 2 to 30 seconds. If that happens after the first change, `follow` sends nothing more until the monitor is within its maximum, and still puts the first brightness back at the end.
+
+With `--verbose`, `follow` also says what it reads.
 
 ## What is not Lyren
 
@@ -61,12 +66,12 @@ Quit the Dispsync app before all that change something, since it writes to the m
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 32 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 33 changes.
 
 - The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
 - It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
 - A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [bus.lyr](app/bus.lyr)).
-- `follow` sends no value that the monitor should have already, none above the maximum, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
+- `follow` sends no value that the monitor should have already, none above the maximum, none while that value is above it, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
 - The value for the monitor is the percentage of its maximum, to the nearest ([policy.lyr](app/policy.lyr)). That these two are the right ones is only tested.
 - What only reads does not change the monitor by mistake. A change is an effect of its own, `change_brightness`, which stands in the type of each function that makes one, also through others ([bus.lyr](app/bus.lyr)). `monitor`, `monitor would-set` and the looks of `follow` do not have it.
 - `follow --dry-run` is the same program with other answers to three requests: to change the brightness, and to write and to remove the file with the first one. So a new change in `follow` is not sent in a dry run either, without asking whether it is one ([follow.lyr](app/follow.lyr)).
@@ -96,6 +101,7 @@ The prover has 23,040 steps for a whole program. `follow` also passes with 15,00
 - A maximum other than 100 can give a value that differs by 1, since it rounds to a whole percentage first.
 - It gets no messages from macOS. It takes more than 5 seconds without a look for sleep.
 - When something else keeps changing the brightness, it ends, and does not put the first brightness back.
+- It leaves a monitor that reports more than its maximum alone. The app syncs it, since syncing puts nothing back at the end. Where Swift does put something back, in the guided setup and in `dispsync once`, it leaves such a monitor alone too.
 - It looks for the app only when it starts, and then after every 1,000 looks at the displays.
 
 `lyren-compare.sh` also runs [scenarios.txt](tests/scenarios.txt) through both. [scenarios_known.txt](tests/scenarios_known.txt) has the lines that differ.

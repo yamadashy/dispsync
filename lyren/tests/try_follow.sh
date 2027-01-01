@@ -80,7 +80,7 @@ terminated() { start; until_ shows 50; kill -TERM $trial; ends 143 "50 89" 89 "$
 closed() { start; until_ shows 50; interrupt HUP; ends 129 "50 89" 89 "$back"; }
 program_dies() { start; until_ shows 50; kill -9 "$(program)"; ends 1 "50 89" 89 "$back"; }
 script_dies() { start; until_ shows 50; kill -9 "$(/usr/bin/pgrep -g $trial -f 'bin/follow --verbose' | head -1)"; until_ shows 89; until_ no_program; /bin/rm -rf "$root"/tmp/follow.*; { wait $trial; } 2> /dev/null && fail "status 0"; [ "$(cat "$at/now")" = 89 ] || fail "not back"; }
-no_way_back() { start; until_ shows 50; : > "$at/broken"; interrupt; { wait $trial; } 2> /dev/null || true; [[ $(tail -1 "$at/out") = FAIL*"Set it by hand: "*"monitor set 89 'DELL U2723QX'" ]] || fail "no command"; [ "$(tail -1 "$at/sets")" = 89 ] || fail; }
+no_way_back() { start; until_ shows 50; : > "$at/broken"; interrupt; { wait $trial; } 2> /dev/null || true; [[ $(tail -1 "$at/out") = FAIL*"Set it by hand: "*"monitor put-back 89 'DELL U2723QX'" ]] || fail "no command"; [ "$(tail -1 "$at/sets")" = 89 ] || fail; }
 app_runs() { put 0 app; start; ends 1 "" 89 "Dispsync is running*"; [ ! -s "$at/asked" ] || fail "it asked"; }
 pgrep_fails() { put 3 app; start; ends 1 "" 89 "pgrep failed*"; [ ! -s "$at/asked" ] || fail "it asked"; }
 another_monitor() { put "LG HDR 4K" product; start; ends 1 "" 89 'monitor: no external monitor matches "dell"*'; }

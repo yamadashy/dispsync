@@ -4,6 +4,8 @@
 //
 //   monitor [NAME]                 NAME is a part of the monitor's name, if there are several
 //   monitor set VALUE [NAME]       CHANGES the brightness, and reads it back
+//   monitor put-back VALUE [NAME]  the same for an old brightness, also if the monitor
+//                                  reports more than its maximum now, which set refuses
 //   monitor would-set VALUE [NAME]
 //   monitor requests ROWS          for the tests: REPLY VALUE in each line
 //   monitor replies ROWS           for the tests: a reply in hexadecimal digits in each line
@@ -30,7 +32,7 @@ let failed : string -> exit / io, alloc, fail oom :=
 let refused : string -> exit / io, alloc, fail oom :=
   | what -> (
     warn
-      "monitor: ${what}\nusage: monitor [NAME]\n       monitor set VALUE [NAME]\n       monitor would-set VALUE [NAME]";
+      "monitor: ${what}\nusage: monitor [NAME]\n       monitor set VALUE [NAME]\n       monitor put-back VALUE [NAME]\n       monitor would-set VALUE [NAME]";
     failure 2
   )
 
@@ -48,23 +50,35 @@ let plan := (
   order  : ddc.order,
 )
 
+// Whether a value is a new one or an old one.
+let way := (
+  | new
+  | back
+)
+
+let order_for : way -> str -> u16 -> option ddc.order / alloc, fail oom :=
+  | new said n  -> ddc.order_after said n
+  | back said n -> ddc.order_back  said n
+
+let why_not : way -> ref bus.answer -> u16 -> string / alloc, fail oom :=
+  | new a _ when a.found.max < a.found.current ->
+    "${a.monitor.name} reports a brightness of ${a.found.current}, above its maximum of ${a.found.max}. That could not be put back, so nothing was changed"
+  | _ a n -> "${a.monitor.name} goes up to ${a.found.max}, so ${n} is not possible"
+
 // Reads the monitor, and makes the order for a value up to the maximum that it just gave.
 // Otherwise it says why not, and gives the exit status.
-let planned : str -> str -> result plan exit / async, process, alloc, io, fail oom :=
-  | said wanted -> match ddc.value_of said with
+let planned :
+  way -> str -> str -> result plan exit / async, process, alloc, io, fail oom :=
+  | way said wanted -> match ddc.value_of said with
     | err what -> err (refused "VALUE ${what}")
     | ok n     -> match bus.read wanted with
       | err what -> err (failed what)
-      | ok a     -> match ddc.order_after (string.view a.said) n with
+      | ok a     -> match order_for way (string.view a.said) n with
         | some order -> ok (answer := a, n := n, order := order)
-        | none ->
-          err (
-            failed
-              "${a.monitor.name} goes up to ${a.found.max}, so ${n} is not possible"
-          )
+        | none       -> err (failed (why_not way a n))
 
 let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
-  | said wanted -> match planned said wanted with
+  | said wanted -> match planned new said wanted with
     | err status -> status
     | ok p -> (
       let a := p.answer;
@@ -76,9 +90,9 @@ let would_set : str -> str -> exit / async, process, alloc, io, log, fail oom :=
 // Sends also if the monitor is at that value already. It may still be on its way to another
 // one, and then a value that is put back has to win.
 let set :
-  str -> str ->
+  way -> str -> str ->
     exit / bus.change_brightness, async, process, alloc, io, log, fail oom :=
-  | said wanted -> match planned said wanted with
+  | way said wanted -> match planned way said wanted with
     | err status -> status
     | ok p ->
       match bus.changed p.answer.monitor.port p.answer.found.current p.order with
@@ -110,10 +124,14 @@ let chosen :
     exit / async, process, alloc, io, log, state, fail oom :=
   | first second third -> match (first, second, third) with
     | ("set", some value, none) -> with bus.really
-      set (string.view value) ""
-    | ("set", some value, some name)  -> with bus.really
-      set (string.view value) (string.view name)
-    | ("would-set", some value, none) -> would_set (string.view value) ""
+      set new (string.view value) ""
+    | ("set", some value, some name) -> with bus.really
+      set new (string.view value) (string.view name)
+    | ("put-back", some value, none) -> with bus.really
+      set back (string.view value) ""
+    | ("put-back", some value, some name) -> with bus.really
+      set back (string.view value) (string.view name)
+    | ("would-set", some value, none)     -> would_set (string.view value) ""
     | ("would-set", some value, some name) ->
       would_set (string.view value) (string.view name)
     | ("requests", some rows, none) -> (
@@ -127,6 +145,7 @@ let chosen :
       success
     )
     | ("set",       none, _) -> refused "set needs a VALUE"
+    | ("put-back",  none, _) -> refused "put-back needs a VALUE"
     | ("would-set", none, _) -> refused "would-set needs a VALUE"
     | (name,        none, _) -> show name
     | _                      -> refused "too many arguments"

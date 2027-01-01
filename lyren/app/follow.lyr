@@ -236,6 +236,7 @@ let stepped :
           d
           "${name_of d} does not take what is sent. It is tried again, less and less often"
       | (policy.no_answer, policy.fine) -> say d "${name_of d} answers again"
+      | (policy.above, policy.fine) -> say d "${name_of d} is within its maximum again"
       | (policy.not_taken, policy.fine) -> say d "${name_of d} takes what is sent again"
       | _                               -> ();
     next
@@ -407,12 +408,9 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
     | ok (reply, found) -> (
       detail d "${name_of d} is at ${found.current} of ${found.max}";
       keep_answer d reply;
-      match is_known d with
-        | true  -> ()
-        | false -> (
-          know d;
-          say d "${name_of d}: brightness ${found.current} of ${found.max} at the start"
-        );
+      match found.current ≤ found.max with
+        | true  -> met d found
+        | false -> above d before found;
       policy.heard (some (shown := found.current, max := found.max))
     )
     | err what -> (
@@ -421,6 +419,24 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
         | _                -> say d "${name_of d}: ${what}";
       policy.heard none
     )
+
+// Says what it was at first, once.
+let met : mut (vec desk) -> ddc.range -> () / log, clock, state, alloc, fail oom :=
+  | d found -> match is_known d with
+    | true  -> ()
+    | false -> (
+      know d;
+      say d "${name_of d}: brightness ${found.current} of ${found.max} at the start"
+    )
+
+// Says why the monitor is left alone, once.
+let above :
+  ref (vec desk) -> policy.problem -> ddc.range -> () / log, clock, alloc, fail oom :=
+  | _ policy.above _ -> ()
+  | d _ found ->
+    say
+      d
+      "${name_of d} reports a brightness of ${found.current}, above its maximum of ${found.max}. That could not be put back, so it is left as it is until it reports another one"
 
 let is_known : ref (vec desk) -> bool :=
   | d when 0 < vec.len d -> d[0].known

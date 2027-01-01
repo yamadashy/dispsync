@@ -143,3 +143,11 @@
 10 nits 137
 20 nits 202
 30 end -
+= a monitor above its maximum
+0 shows 101
+20 shows 93
+60 end -
+= a monitor that goes above its maximum
+3 shows 101
+30 shows 60
+70 end -

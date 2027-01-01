@@ -55,8 +55,9 @@ final class FixtureTests: XCTestCase {
                 XCTAssertEqual(DDCPacket.read(DDCPacket.luminance), bytes(row[2]), "\(row)")
                 continue
             }
-            // The encoder knows no maximum. Its callers stay within the one of the reply.
-            guard let max = range(row[0])?.max, value <= max else {
+            // The encoder knows no maximum. Its callers stay within the one of the reply, and change
+            // nothing if the monitor itself does not.
+            guard let (current, max) = range(row[0]), current <= max, value <= max else {
                 XCTAssertEqual(row[2], "none", "\(row)")
                 continue
             }
