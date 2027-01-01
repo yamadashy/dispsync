@@ -51,10 +51,14 @@ change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order
 change dry_file follow follow.lyr N30 's/^  | (owed.write_old _ _ k) *-> k true$/  | (owed.write_old old lines k) -> (let _ := fs.write_text old lines; k true)/' "The body has an effect that its type does not name"
 change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with owed.on_disk/' "Calling owed.on_disk has the effect change_brightness"
 # After the first change there is no way out of follow that forgets the first brightness.
-change forgets  follow follow.lyr N30 's/^    | policy.finish _ -> over (owed.leave_to_script ())$/    | policy.finish _ -> over (failure 1)/' "Expected settled"
-change made_end follow follow.lyr N30 's/^    | policy.finish _ -> over (owed.leave_to_script ())$/    | policy.finish _ -> over owed.is_back/' "Nothing here has the name is_back"
+change forgets  follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over (failure 1)/' "Expected settled"
+change made_end follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over owed.is_back/' "Nothing here has the name is_back"
 change no_room  follow follow.lyr N30 's/match turned signals d s first what with$/match (ok (take_turn signals d s first what) : result turn oom) with/' "Calling take_turn can raise oom"
 change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/went (sent (owed.first (old := "", name := "", value := 50)) d 0 0 0)/' "This type keeps its representation private to its module"
+change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.write_old "" ""; put_back d first)/' "Calling owed.write_old has the effect write_old"
+change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | another/' "Some values match nothing here, such as finish another"
+# What is read back is compared with what was sent.
+change other_value follow owed.lyr N30 's/a.found.current order$/a.found.current a.found.current order/' "Expected order, found u16"
 # follow sends nothing that is already there, too large or too soon.
 change same     follow policy.lyr N31 's/when ¬(from = to) ∧ (to ≤ max)/when (to ≤ max)/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
@@ -64,4 +68,6 @@ change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (
 change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
 for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
 [ -z "${bad:-}" ] || exit 1
+# Only bus.lyr starts the helper. No type says this, see README.md.
+[ "$(grep -l '"dispsync-ddc"' app/*.lyr)" = app/bus.lyr ] || { echo "FAIL another file starts dispsync-ddc"; exit 1; }
 echo "${#changes[@]} changes refused"

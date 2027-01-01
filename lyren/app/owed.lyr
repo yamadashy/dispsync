@@ -75,7 +75,7 @@ let set_to :
     | err what -> err what
     | ok a     -> match ddc.order_after (string.view a.said) value with
       | none       -> err "it goes up to ${a.found.max}"
-      | some order -> bus.changed a.monitor.port a.found.current value order
+      | some order -> bus.changed a.monitor.port a.found.current order
 
 // Something else has the monitor now, so its first brightness must not come back.
 let {pub} leave_to_other : ref first -> settled / remove_old, alloc, fail oom :=
@@ -85,5 +85,5 @@ let {pub} leave_to_other : ref first -> settled / remove_old, alloc, fail oom :=
   )
 
 // The file stays, so follow.sh puts the brightness back, or says that it could not.
-let {pub} leave_to_script : () -> settled :=
-  | () -> is_left
+let {pub} leave_to_script : ref first -> settled :=
+  | _ -> is_left

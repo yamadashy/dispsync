@@ -98,7 +98,7 @@ let {pub} outcome := (
   | sent
   // A dry run.
   | only_said
-  | not_sent  string
+  | not_sent string
   | no_memory
 )
 
@@ -141,17 +141,19 @@ let read_back :
         | other -> read_back port wanted (left - 1) other
   )
 
-// Sends the order to the monitor on a port, and checks that it went from old to n.
+// Sends the order to the monitor on a port, and checks that it went from old to the value in
+// the order.
 let {pub} changed :
-  ref string -> u16 -> u16 -> ddc.order ->
+  ref string -> u16 -> ddc.order ->
     result () string / change_brightness, async, process, alloc, fail oom :=
-  | port old n order -> (
+  | port old order -> (
+    let n := ddc.wanted_of order;
     match change_brightness "${port}" order with
       | only_said     -> err "${n} was not sent, since this is a dry run"
       | no_memory     -> fail (oom ())
       | not_sent what ->
         err "${n} was not sent, or only in part: ${what}. It was at ${old}"
-      | sent          -> match read_back port n ddc.looks none with
+      | sent -> match read_back port n ddc.looks none with
         | err what -> err "${n} was sent, but not read back: ${what}. It was at ${old}"
         | ok last  -> ddc.verdict old n last
   )

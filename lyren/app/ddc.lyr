@@ -28,9 +28,14 @@ let {pub} read_request : () -> array u8 4 :=
 // that it compares the value with once more. Both in hexadecimal digits. Other files can hand
 // an order on, but only this one can make one or look into it.
 let {pub} order : type := (
-  data : string,
-  most : string,
+  data   : string,
+  most   : string,
+  wanted : u16,
 )
+
+// The value that it sets, to compare it with what the monitor says afterwards.
+let {pub} wanted_of : ref order -> u16 :=
+  | o -> o.wanted
 
 let {pub} data_of : ref order -> string / alloc, fail oom :=
   | o -> "${o.data}"
@@ -53,7 +58,11 @@ let set_order :=
       said[4],
       sent_sum said[0..5]
     ];
-    (data := hex.encode hex.lower data[0..6], most := hex.encode hex.lower most[0..2])
+    (
+      data   := hex.encode hex.lower data[0..6],
+      most   := hex.encode hex.lower most[0..2],
+      wanted := wanted
+    )
   )
 
 // The order for a wanted value, or none if the monitor does not go that far. It asks for the
