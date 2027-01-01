@@ -12,14 +12,14 @@ let env.core.(
   arith.(div, mod),
   array.(vec),
   bool.(bool, false, true),
-  effect.(diverge, effect, fail, log, state),
+  effect.(attempt, diverge, effect, fail, log, state),
   failure.(oom),
   mem.(alloc, mut, ref),
   num.(i64, u16, u32, u64),
   option.(none, option, some),
   result.(err, ok, result),
   task.(async, future, race),
-  text.(str, string),
+  text.(bytes, str, string),
 )
 let env.package.(
   adjustments.(line_in),
@@ -29,10 +29,14 @@ let env.package.(
 )
 let env.package.bus
 let env.package.ddc
+let env.package.owed
 let env.package.policy
 let env.std.(
   fs,
-  host.(argument, exit, failure, now, program, success, tool, warn, with_argument),
+  host.(
+    argument, exit, failure, now, program, success, tool, warn, with_argument,
+    write_error
+  ),
   process, process.signal, text, time, vec,
 )
 
@@ -49,8 +53,6 @@ let desk := (
   // not followed then.
   wanted : string,
   known  : bool,
-  // The file OLD is there.
-  saved : bool,
   // The monitor in the last look.
   name : string,
   port : string,
@@ -66,40 +68,20 @@ let desk := (
 
 let looks_between : u32 := 1000
 
-let row : effect := (
-  async,
-  process,
-  clock,
-  log,
-  io,
-  state,
-  alloc,
-  fail oom,
-  diverge
-)
+let row : effect := (async, process, clock, log, io, state, alloc, fail oom, diverge)
 
-// The file OLD with these lines, and whether it could be written.
-let write_old : string -> string -> bool / write_old
-
-let remove_old : string -> () / remove_old
+// The same without a failure.
+let calm : effect := (async, process, clock, log, io, state, alloc, diverge)
 
 // All that a dry run must not do. A function without this in its type only looks.
-let changes : effect := (bus.change_brightness, write_old, remove_old)
-
-let on_disk : (() -> a / (write_old, remove_old, e)) -> a / (fs.write, e) :=
-  | (write_old old lines k) -> match fs.write_text old lines with
-    | ok _  -> k true
-    | err _ -> k false
-  | (remove_old old k) -> match fs.remove_file old with
-    | _ -> k ()
-  | x -> x
+let changes : effect := (bus.change_brightness, owed.write_old, owed.remove_old)
 
 // The same program, but nothing is sent and no file is written.
 let in_a_dry_run :
-  (() -> a / (bus.change_brightness, write_old, remove_old, e)) -> a / e :=
+  (() -> a / (bus.change_brightness, owed.write_old, owed.remove_old, e)) -> a / e :=
   | (bus.change_brightness _ _ k) -> k bus.only_said
-  | (write_old _ _ k) -> k true
-  | (remove_old _ k)  -> k ()
+  | (owed.write_old _ _ k)        -> k true
+  | (owed.remove_old _ k)         -> k ()
   | x -> x
 
 // Milliseconds of a clock that also runs while the Mac sleeps.
@@ -255,38 +237,99 @@ let stepped :
     next
   )
 
-// Does what the policy says until it is finished.
+// Does what the policy says, as long as nothing was changed.
 let go :
   mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> policy.action ->
     exit / changes, row :=
   | signals d s next -> match next with
     | policy.finish how -> finished d how
     | policy.rest   ms  -> match still_alone d with
-      | err what -> failed what
-      | ok _     -> (
+      | nobody -> (
         let what := rested signals d ms;
         let next := stepped d s what;
         go signals d s next
       )
+      | app    ->
+        failed
+          "Dispsync is running, and it would write to the monitor too. Quit it first, or use --dry-run"
+      | unknown what -> failed what
     | policy.ask -> (
       let what := asked d (policy.problem_of s);
       let next := stepped d s what;
       go signals d s next
     )
-    | policy.send (from, to, max, _) -> (
-      match save d (policy.start_of s) with
-        | err what -> failed what
-        | ok _     -> (
-          let what := sent d from to max;
-          let next := stepped d s what;
+    | policy.send (from, to, max, _) -> match kept d (policy.start_of s) with
+      | none ->
+        failed "the brightness at the start could not be saved, so nothing was changed"
+      | some first -> match first_sent first d from to max with
+        | policy.only_said to -> (
+          let next := stepped d s (policy.only_said to);
           go signals d s next
         )
+        | what -> owed.status_of (owing signals d s first what)
+    // The policy asks for this only after a change.
+    | policy.restore _ -> success
+
+let kept :
+  ref (vec desk) -> option u16 -> option owed.first / changes, alloc, fail oom :=
+  | d (some value) -> owed.keep (old_of d) (name_of d) value
+  | _ none         -> none
+
+// Without memory it may have been sent, so that counts as a change too.
+let first_sent :
+  ref owed.first -> mut (vec desk) -> u16 -> u16 -> u16 ->
+    policy.event / changes, calm :=
+  | first d from to max -> match with attempt (sent first d from to max) with
+    | ok what -> what
+    | err _   -> policy.not_sent
+
+let turn := (
+  | went policy.event
+  | over owed.settled
+)
+
+// The same after the first change. Its type has no fail, so that running out of memory
+// cannot be a way out either.
+let owing :
+  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> owed.first ->
+    policy.event -> owed.settled / changes, calm :=
+  | signals d s first what -> match turned signals d s first what with
+    | ok (went what) -> owing signals d s first what
+    | ok (over end)  -> end
+    | err _ -> (
+      let _ := write_error (bytes "follow: it ran out of memory\n");
+      owed.leave_to_script ()
     )
-    | policy.restore first -> (
-      let what := put_back d first;
-      let next := stepped d s what;
-      go signals d s next
+
+let turned :
+  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
+    policy.event -> result turn oom / changes, calm :=
+  | signals d s first what -> with attempt
+    take_turn signals d s first what
+
+let take_turn :
+  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
+    policy.event -> turn / changes, row :=
+  | signals d s first what -> match stepped d s what with
+    | policy.rest ms -> match still_alone d with
+      | nobody -> went (rested signals d ms)
+      | app    -> (
+        let end := owed.leave_to_other first;
+        warn "follow: Dispsync is running now, so the monitor is left to it";
+        over end
+      )
+      | unknown what -> (
+        warn "follow: ${what}";
+        over (owed.leave_to_script ())
+      )
+    | policy.ask     -> went (asked d (policy.problem_of s))
+    | policy.send (from, to, max, _) -> went (sent first d from to max)
+    | policy.restore value           -> put_back d first value
+    | policy.finish policy.gave_way -> (
+      say d "something else keeps changing ${name_of d}, so it is left as it is now";
+      over (owed.leave_to_other first)
     )
+    | policy.finish _ -> over (owed.leave_to_script ())
 
 let rested : mut signal.listener -> mut (vec desk) -> u32 -> policy.event / row :=
   | signals d ms -> match is_stopped signals ms with
@@ -325,42 +368,40 @@ let is_gone : ref string -> bool / async, process, alloc, fail oom :=
       | 0 -> false
       | _ -> true
 
+let company := (
+  | nobody
+  | app
+  // Why it is not known.
+  | unknown string
+)
+
 // Nothing else may write to the monitor meanwhile. So it looks for the app before it does
 // anything, and then now and then. A dry run only reads, so it may run beside the app.
-let still_alone : mut (vec desk) -> result () string / remove_old, row :=
+let still_alone : mut (vec desk) -> company / row :=
   | d when 0 < vec.len d -> match (d[0].live, d[0].looks) with
-    | (false, _) -> ok ()
+    | (false, _) -> nobody
     | (_, 0)     -> (
       d[0].looks := looks_between;
-      alone d
+      alone ()
     )
     | (_, n)     -> (
       d[0].looks := n - 1;
-      ok ()
+      nobody
     )
-  | _                    -> ok ()
+  | _                    -> nobody
 
 // The command-line tool has the same name.
-let alone : ref (vec desk) -> result () string / remove_old, row :=
-  | d -> match bus.output_of "pgrep" (
+let alone : () -> company / async, process, alloc, fail oom :=
+  | () -> match bus.output_of "pgrep" (
     tool "pgrep"
       |> with_argument "-x"
       |> with_argument "dispsync"
   ) with
-    | err what -> err "${what}, so it is not known whether Dispsync runs"
+    | err what -> unknown "${what}, so it is not known whether Dispsync runs"
     | ok ended -> match ended.status with
-      | 1 -> ok ()
-      | 0 -> err (app_runs d)
-      | _ -> err "pgrep failed, so it is not known whether Dispsync runs"
-
-// If the app was started since, it takes over, and nothing is put back.
-let app_runs : ref (vec desk) -> string / remove_old, alloc, fail oom :=
-  | d when is_saved d = true -> (
-    forget d;
-    "Dispsync is running now, so the monitor is left to it"
-  )
-  | _ ->
-    "Dispsync is running, and it would write to the monitor too. Quit it first, or use --dry-run"
+      | 1 -> nobody
+      | 0 -> app
+      | _ -> unknown "pgrep failed, so it is not known whether Dispsync runs"
 
 let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
   | d before -> match bus.ask (port_of d) ddc.tries with
@@ -403,38 +444,13 @@ let reply_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].reply}"
   | _                    -> ""
 
-// Before the first change, so that follow.sh can put the brightness back even if this
-// program crashes.
-let save :
-  mut (vec desk) -> option u16 -> result () string / write_old, state, alloc, fail oom :=
-  | d _ when is_saved d = true -> ok ()
-  | d (some first) -> (
-    let old  := old_of d;
-    let name := name_of d;
-    match write_old old "${first}\n${name}\n" with
-      | false ->
-        err "the brightness at the start could not be saved, so nothing was changed"
-      | true  -> (
-        set_saved d;
-        ok ()
-      )
-  )
-  | _ none -> err "the brightness at the start is not known, so nothing was changed"
-
-let is_saved : ref (vec desk) -> bool :=
-  | d when 0 < vec.len d -> d[0].saved
-  | _                    -> false
-
-let set_saved : mut (vec desk) -> () / state :=
-  | d when 0 < vec.len d -> (
-    d[0].saved := true;
-  )
-  | _                    -> ()
-
 // CHANGES the brightness, or says so in a dry run. The order is made from the monitor's own
-// last reply, so it cannot go beyond its maximum.
-let sent : mut (vec desk) -> u16 -> u16 -> u16 -> policy.event / changes, row :=
-  | d from to max -> (
+// last reply, so it cannot go beyond its maximum. It asks for the first brightness, since that
+// has to be kept before.
+let sent :
+  ref owed.first -> mut (vec desk) -> u16 -> u16 -> u16 ->
+    policy.event / changes, row :=
+  | _ d from to max -> (
     let reply := reply_of d;
     match ddc.order_after (string.view reply) to with
       | none -> policy.not_sent
@@ -443,8 +459,10 @@ let sent : mut (vec desk) -> u16 -> u16 -> u16 -> policy.event / changes, row :=
           say d "set ${name_of d} from ${from} to ${to}";
           policy.sent to
         )
-        | bus.only_said -> (
-          say d "would set ${name_of d} from ${from} to ${to} of ${max}. Nothing was sent.";
+        | bus.only_said     -> (
+          say
+            d
+            "would set ${name_of d} from ${from} to ${to} of ${max}. Nothing was sent.";
           policy.only_said to
         )
         | bus.no_memory     -> fail (oom ())
@@ -454,47 +472,30 @@ let sent : mut (vec desk) -> u16 -> u16 -> u16 -> policy.event / changes, row :=
         )
   )
 
-// CHANGES the brightness to what it was at first, and reads it back.
-let put_back : mut (vec desk) -> u16 -> policy.event / changes, row :=
-  | d first -> (
+let put_back : mut (vec desk) -> ref owed.first -> u16 -> turn / changes, row :=
+  | d first value -> (
     let wanted := wanted_of d;
-    match set_to (string.view wanted) first with
-      | ok _     -> (
-        say d "${wanted} is back at ${first}";
-        forget d;
-        policy.put_back
+    match owed.put_back first with
+      | ok end   -> (
+        say d "${wanted} is back at ${value}";
+        over end
       )
       | err what -> (
-        say d "${wanted} is not back at ${first} yet: ${what}";
+        say d "${wanted} is not back at ${value} yet: ${what}";
         process.sleep (time.duration (nanoseconds := 500000000,));
-        policy.not_put_back
+        went policy.not_put_back
       )
   )
 
-let set_to :
-  str -> u16 ->
-    result () string / bus.change_brightness, async, process, alloc, fail oom :=
-  | wanted value -> match bus.read wanted with
-    | err what -> err what
-    | ok a     -> match ddc.order_after (string.view a.said) value with
-      | none       -> err "it goes up to ${a.found.max}"
-      | some order -> bus.changed a.monitor.port a.found.current value order
-
-// There is nothing left to put back.
-let forget : ref (vec desk) -> () / remove_old, alloc, fail oom :=
-  | d -> remove_old (old_of d)
-
-let finished : ref (vec desk) -> policy.ending -> exit / remove_old, row :=
-  | _ policy.restored     -> success
-  | d policy.untouched    -> (
+// Nothing was changed.
+let finished : ref (vec desk) -> policy.ending -> exit / row :=
+  | d policy.gave_way -> (
+    say d "something else keeps changing ${name_of d}, so it is left as it is now";
+    failure 1
+  )
+  | d _ -> (
     say d "stopped. Nothing was changed.";
     success
-  )
-  | _ policy.not_restored -> failure 1
-  | d policy.gave_way     -> (
-    say d "something else keeps changing ${name_of d}, so it is left as it is now";
-    forget d;
-    failure 1
   )
 
 let failed : string -> exit / io, alloc, fail oom :=
@@ -549,7 +550,7 @@ let begin :
   string -> string -> bool -> bool -> line -> string -> exit / fs.write, row :=
   | old parent live verbose l wanted -> match live with
     | true  -> with bus.really
-      with on_disk
+      with owed.on_disk
         follow old parent live verbose l wanted
     | false -> with in_a_dry_run
       follow old parent live verbose l wanted
@@ -569,7 +570,6 @@ let follow :
         began   := now,
         wanted  := wanted,
         known   := false,
-        saved   := false,
         name    := "the monitor",
         port    := "",
         reply   := "",

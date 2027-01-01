@@ -1,0 +1,86 @@
+// What follow owes once it has changed the monitor: its first brightness. Before the first
+// change it is kept in the file OLD, for follow.sh. Whatever runs after that has to end with
+// a settled, and only the functions at the end of this file make one. So the build refuses
+// a way out that forgets the brightness.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u16),
+  option.(none, option, some),
+  result.(err, ok, result),
+  task.(async),
+  text.(str, string),
+  universe.(type),
+)
+let env.package.bus
+let env.package.ddc
+let env.std.(fs, host.(exit, failure, success))
+
+// The file OLD with these lines, and whether it could be written.
+let {pub} write_old : string -> string -> bool / write_old
+
+let {pub} remove_old : string -> () / remove_old
+
+let {pub} on_disk : (() -> a / (write_old, remove_old, e)) -> a / (fs.write, e) :=
+  | (write_old old lines k) -> match fs.write_text old lines with
+    | ok _  -> k true
+    | err _ -> k false
+  | (remove_old old k) -> match fs.remove_file old with
+    | _ -> k ()
+  | x -> x
+
+// The first brightness of the monitor with this name. It is in the file OLD.
+let {pub} first : type := (
+  old   : string,
+  name  : string,
+  value : u16,
+)
+
+// The way to one. So nothing is sent before it is kept.
+let {pub} keep : string -> string -> u16 -> option first / write_old, alloc, fail oom :=
+  | old name value -> match write_old "${old}" "${value}\n${name}\n" with
+    | true  -> some (old := old, name := name, value := value)
+    | false -> none
+
+let {pub} settled : type := (
+  | is_back
+  | is_left
+)
+
+let {pub} status_of : settled -> exit :=
+  | is_back -> success
+  | is_left -> failure 1
+
+// CHANGES the brightness to what it was at first, and reads it back.
+let {pub} put_back :
+  ref first ->
+    result settled string
+      / bus.change_brightness, remove_old, async, process, alloc, fail oom :=
+  | f -> match set_to (string.view f.name) f.value with
+    | err what -> err what
+    | ok _     -> (
+      remove_old "${f.old}";
+      ok is_back
+    )
+
+let set_to :
+  str -> u16 ->
+    result () string / bus.change_brightness, async, process, alloc, fail oom :=
+  | wanted value -> match bus.read wanted with
+    | err what -> err what
+    | ok a     -> match ddc.order_after (string.view a.said) value with
+      | none       -> err "it goes up to ${a.found.max}"
+      | some order -> bus.changed a.monitor.port a.found.current value order
+
+// Something else has the monitor now, so its first brightness must not come back.
+let {pub} leave_to_other : ref first -> settled / remove_old, alloc, fail oom :=
+  | f -> (
+    remove_old "${f.old}";
+    is_left
+  )
+
+// The file stays, so follow.sh puts the brightness back, or says that it could not.
+let {pub} leave_to_script : () -> settled :=
+  | () -> is_left
