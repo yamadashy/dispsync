@@ -9,7 +9,7 @@ Parts of Dispsync in the Lyren language, as commands. The app does not use them.
 | Folder | What is in it |
 | --- | --- |
 | [app/](app) | The programs, in Lyren |
-| [native/](native) | Two helpers in C and two scripts, for what Lyren cannot do yet |
+| [native/](native) | A helper in C and two scripts, for what is not Lyren |
 | [tests/](tests) | The tests. Some read the tables in [fixtures/](../fixtures), as the Swift tests do |
 
 ## Build
@@ -55,8 +55,7 @@ Quit the Dispsync app before all that change something, since it writes to the m
 
 ## What is not Lyren
 
-- [headroom.c](native/headroom.c) reads the HDR headroom with the function the Swift version uses, and prints it as a whole number. Lyren cannot take a float from a C function.
-- [ddc.c](native/ddc.c) carries the bytes to the monitor and back, because Lyren cannot pass bytes to a C function or link IOKit. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others.
+- [ddc.c](native/ddc.c) carries the bytes to the monitor and back. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others. Lyren can link IOKit now, but the calls take raw pointers, which it does not check. So this stays a small gate of its own, which the tests run with a pretended IOKit.
 - [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, for example because it ran out of memory, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
 - [nits.sh](native/nits.sh) is the command `nits`. It starts the program (`dispsync-nits`) again about every six hours, for the same reason. The present reading is then printed once more.
 - `ioreg`, a tool of macOS, reads the backlight level and lists the monitors.
@@ -70,7 +69,7 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 - A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [bus.lyr](app/bus.lyr)).
 - `follow` sends no value that the monitor should have already, none above the maximum, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
 
-Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the C helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can build the request from a number of its own.
+Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can build the request from a number of its own.
 
 The prover has 23,040 steps for a whole program, and `never_falls.lyr` and `follow` also pass with 19,318. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
 

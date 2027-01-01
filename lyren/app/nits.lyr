@@ -27,8 +27,6 @@ let output_of : ref string -> command -> result string string / async, process, 
       | 0      -> ok ended.text
       | status -> err "${name} ended with status ${status}"
 
-// Lyren cannot call the function that knows the headroom, since it gives a float and is in a
-// framework. headroom.c calls it and prints a whole number.
 let read_headroom : () -> result headroom string / async, process, alloc, fail oom :=
   | () -> match output_of "dispsync-headroom" (tool "dispsync-headroom") with
     | err what -> err what

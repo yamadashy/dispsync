@@ -1,6 +1,6 @@
 // The part of monitor.lyr that is not Lyren: it carries one request to an external monitor
-// and prints the reply. Lyren cannot do this, since the calls take pointers and are in a
-// framework.
+// and prints the reply. The calls take raw pointers, which Lyren would not check either, and
+// so this stays a gate of its own in front of the monitor.
 //
 //   dispsync-ddc PORT 820110ac              asks for the brightness
 //   dispsync-ddc PORT 84031000329a 0064     sets it, here to 50 of a maximum of 100

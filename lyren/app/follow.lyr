@@ -132,7 +132,6 @@ let dir_of : ref (vec desk) -> string / alloc, fail oom :=
 let read_level : ref string -> result level string / alloc, fail oom :=
   | said -> level_of (string.view said)
 
-// As in nits.lyr: C reads the headroom, since Lyren cannot take a float from C.
 let read_headroom : () -> result headroom string / async, process, alloc, fail oom :=
   | () -> match bus.output_of "dispsync-headroom" (tool "dispsync-headroom") with
     | err what -> err what

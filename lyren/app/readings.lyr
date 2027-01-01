@@ -34,7 +34,7 @@ let level_in : str -> result level string / alloc, fail oom :=
         | ok _     -> err "the brightness level is too large"
         | err what -> err "the brightness level ${parse.message what}"
 
-// What headroom.c prints. Below 1 counts as 1, as in Swift.
+// What headroom.lyr prints. Below 1 counts as 1, as in Swift.
 let {pub} headroom_in : str -> result headroom string / alloc, fail oom :=
   | said -> match parse.natural 2147483648 (text.trim said) with
     | ok n when n < one         -> ok one

@@ -10,11 +10,11 @@ mkdir -p bin
 # A new file each time, since macOS ends a program whose file is overwritten.
 rm -f bin/*
 cp .work/dev/app/monitor bin/
+cp .work/dev/app/headroom bin/dispsync-headroom
 # 1024 MiB allow four times the usual number of steps, see follow.lyr and nits.lyr. They use
 # about 4.
 "$lyr" build --dialect full --memory 1024 app/nits.lyr --out bin/dispsync-nits
 cp native/nits.sh bin/nits
 "$lyr" build --dialect full --memory 1024 app/follow.lyr --out bin/dispsync-follow
 cp native/follow.sh bin/follow
-cc -O2 -Wall native/headroom.c -o bin/dispsync-headroom -framework CoreGraphics -framework CoreDisplay
 cc -O2 -Wall native/ddc.c -o bin/dispsync-ddc -framework CoreFoundation -framework IOKit

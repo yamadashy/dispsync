@@ -5,6 +5,7 @@ let env.std.build.(binary, package)
 let {pub} app := package (
   targets := [
     binary (name := "nits"),
+    binary (name := "headroom"),
     binary (name := "monitor"),
     binary (name := "follow"),
   ],

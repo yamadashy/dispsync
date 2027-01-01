@@ -14,6 +14,10 @@ let proof := task (
 let programs := [
   proof,
   task (
+    name   := "headroom",
+    action := build (target := "//app:headroom", profile := dev),
+  ),
+  task (
     name   := "monitor",
     action := build (target := "//app:monitor", profile := dev),
   ),
@@ -41,7 +45,7 @@ let steps     := [
   ..programs
 ]
 
-// Only what is Lyren. ../scripts/lyren-build.sh and lyren-test.sh do the C helpers too.
+// Only what is Lyren. ../scripts/lyren-build.sh and lyren-test.sh do the rest too.
 let {pub} root := workspace (
   members  := [member (name := "app", path := "app", tasks := tests)],
   profiles := [dev],

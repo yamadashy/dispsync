@@ -139,4 +139,4 @@ Run these on `dist/Dispsync.app/Contents/MacOS/dispsync`:
 
 ## Lyren experiment
 
-[lyren/app/nits.lyr](../lyren/app/nits.lyr) is a display-only version in the Lyren language. It prints the built-in nits, corrected for HDR, and the matching value for a 400-nit monitor. A small C program reads the HDR headroom for it. See [lyren/README.md](../lyren/README.md).
+[lyren/app/nits.lyr](../lyren/app/nits.lyr) is a display-only version in the Lyren language. It prints the built-in nits, corrected for HDR, and the matching value for a 400-nit monitor. A small program beside it reads the HDR headroom. See [lyren/README.md](../lyren/README.md).
