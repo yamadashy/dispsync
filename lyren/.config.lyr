@@ -14,6 +14,10 @@ let proof := task (
 let programs := [
   proof,
   task (
+    name   := "nits",
+    action := build (target := "//app:nits", profile := dev),
+  ),
+  task (
     name   := "headroom",
     action := build (target := "//app:headroom", profile := dev),
   ),

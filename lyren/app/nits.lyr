@@ -51,21 +51,17 @@ let read : () -> result reading string / async, process, alloc, fail oom :=
       | err what -> err what
       | ok h     -> ok (level := l, headroom := h)
 
-// Lyren stops a program after a fixed number of steps. With the memory in lyren-build.sh
-// that is after about 80,000 readings. So this ends before, after about six hours, and
-// nits.sh starts it again. The new one says the present reading once more.
-let enough : u32 := 40000
-
-let watch : line -> result reading string -> u32 -> () / async, process, log, alloc, fail oom :=
-  | _ _ 0 -> ()
-  | l last left -> (
+let watch :
+  line -> result reading string ->
+    exit / async, process, log, diverge, alloc, fail oom :=
+  | l last -> (
     process.sleep (time.duration (nanoseconds := 500000000,));
     let next := read ();
     match same last next with
-      | true  -> watch l last (left - 1)
+      | true  -> watch l last
       | false -> (
         tell l next;
-        watch l next (left - 1)
+        watch l next
       )
   )
 
@@ -89,12 +85,11 @@ let once : line -> exit / async, process, log, alloc, fail oom :=
       | err _ -> failure 1
   )
 
-let follow : line -> exit / async, process, log, alloc, fail oom :=
+let follow : line -> exit / async, process, log, diverge, alloc, fail oom :=
   | l -> (
     let first := read ();
     tell l first;
-    watch l first enough;
-    failure 3
+    watch l first
   )
 
 let refused : string -> exit / log, alloc, fail oom :=

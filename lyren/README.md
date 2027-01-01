@@ -9,7 +9,7 @@ Parts of Dispsync in the Lyren language, as commands. The app does not use them.
 | Folder | What is in it |
 | --- | --- |
 | [app/](app) | The programs, in Lyren |
-| [native/](native) | A helper in C and two scripts, for what is not Lyren |
+| [native/](native) | A helper in C and a script, for what is not Lyren |
 | [tests/](tests) | The tests. Some read the tables in [fixtures/](../fixtures), as the Swift tests do |
 
 ## Build
@@ -57,7 +57,6 @@ Quit the Dispsync app before all that change something, since it writes to the m
 
 - [ddc.c](native/ddc.c) carries the bytes to the monitor and back. It takes only the two requests for the brightness, builds the bytes again from the value, and refuses all others. Lyren can link IOKit now, but the calls take raw pointers, which it does not check. So this stays a small gate of its own, which the tests run with a pretended IOKit.
 - [follow.sh](native/follow.sh) is the command `follow`. It takes the signals, since Lyren cannot, and tells the program (`dispsync-follow`) to stop. If that ended without putting the brightness back, for example because it ran out of memory, this does it. If the script is killed, the program puts it back. A program in Lyren may also only do a fixed number of steps, so the script starts it again every few minutes, and it goes on where it was.
-- [nits.sh](native/nits.sh) is the command `nits`. It starts the program (`dispsync-nits`) again about every six hours, for the same reason. The present reading is then printed once more.
 - `ioreg`, a tool of macOS, reads the backlight level and lists the monitors.
 
 ## What is proved

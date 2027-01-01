@@ -16,8 +16,7 @@ names=(units refused follow nits monitor try_set try_follow)
 "$lyr" test > "$logs/units" 2>&1 < /dev/null & jobs=($!)
 tests/refused.sh "$lyr" > "$logs/refused" 2>&1 & jobs+=($!)
 tests/follow.sh "$lyr" > "$logs/follow" 2>&1 & jobs+=($!)
-tests/nits.sh "$lyr" > "$logs/nits" 2>&1 & jobs+=($!)
-for name in monitor try_set try_follow; do tests/$name.sh > "$logs/$name" 2>&1 & jobs+=($!); done
+for name in nits monitor try_set try_follow; do tests/$name.sh > "$logs/$name" 2>&1 & jobs+=($!); done
 failed=0
 for i in "${!names[@]}"; do
   if wait "${jobs[$i]}"; then
