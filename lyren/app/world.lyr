@@ -6,14 +6,32 @@ let env.core.(
   num.(u16, u32, u64),
   option.(option),
   text.(string),
+  universe.(type),
 )
 
 // Milliseconds of a clock that also runs while the Mac sleeps.
 let {pub} now : () -> u64 / now
 
-// The light of the built-in display, or nothing if it is off or gone: its level and its
-// headroom, as in percent.lyr. The answer to a request holds only numbers and texts.
-let {pub} light : () -> option (u64, u64) / light
+// The built-in display. First its light, or nothing if it gives none: its level and its
+// headroom, as in percent.lyr. Then its brightness slider in parts of 2^24, or nothing if the
+// display is off or gone. Without light the slider tells a display at 0 from one that is off.
+// Reading it costs more than all the rest, so with light it is only read if asked for. The
+// answer to a request holds only numbers and texts.
+let {pub} light : bool -> (option (u64, u64), option u32) / light
+
+// A part of 10,000. Only share_of makes one, and it asks for the proof that there are no more.
+// A request cannot have a refined type in it, as the changes in policy.lyr have.
+let {pub} share : type := (parts : u32,)
+
+let {pub} share_of :=
+  | (n : u32) {within @ 0 : n ≤ 10000} : share -> (parts := n,)
+
+let {pub} parts_of : share -> u32 :=
+  | s -> s.parts
+
+// CHANGES the brightness of the built-in display, as its slider does. This is apart from the
+// other requests, so that the build refuses whatever moves it without the owner.
+let {pub} slide : share -> bool / slide
 
 // Looks which monitors there are that DDC/CI may reach, the known models first. Gives how
 // many, and whether there is any screen besides the built-in one. The requests below name a

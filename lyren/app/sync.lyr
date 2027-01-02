@@ -21,6 +21,7 @@ let env.core.(
 )
 let env.package.i2c
 let env.package.kit
+let env.package.slider
 let env.package.syncing
 let env.package.world
 let env.std.(
@@ -69,6 +70,7 @@ let start : bool -> exit / async, clock, io, state, alloc, fail oom, diverge :=
 let requests : effect := (
   world.now,
   world.light,
+  world.slide,
   world.find,
   world.about,
   world.ask,
@@ -77,11 +79,16 @@ let requests : effect := (
 )
 
 let really : hold -> (() -> a / (requests, state, e)) -> a / hosted, e :=
-  | h (world.now   () k)   -> k h (div (now ()) 1000000)
-  | h (world.light () k)   -> (
+  | h (world.now () k) -> k h (div (now ()) 1000000)
+  | h (world.light with_slider k) -> (
     let h     := mut h;
-    let found := sure (with attempt (light_in h));
+    let found := sure (with attempt (light_in h with_slider));
     k h found
+  )
+  | h (world.slide to k)   -> (
+    end_alone ();
+    let went := slide_to h to;
+    k h went
   )
   | h (world.find keeps k) -> (
     let h     := mut h;
@@ -184,28 +191,47 @@ let said_out : ref string -> bool / io, alloc, fail oom :=
 let rest : u32 -> () / async :=
   | ms -> sleep (duration (nanoseconds := i64 ms * 1000000,))
 
-// The built-in display is looked up once, and again as soon as it gives no light.
+// The built-in display is looked up once, and again as soon as it is off or gone.
 let light_in :
-  mut hold -> option (u64, u64) / unsafe, state, alloc, fail oom, diverge :=
-  | h -> match h.built_in with
+  mut hold -> bool ->
+    (option (u64, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
+  | h with_slider -> match h.built_in with
     | none -> (
       h.built_in := kit.find_built_in ();
       match h.built_in with
-        | none -> none
-        | _    -> read_in h
+        | none -> (none, none)
+        | _    -> read_in h with_slider
     )
-    | _    -> read_in h
+    | _    -> read_in h with_slider
 
-let read_in : mut hold -> option (u64, u64) / unsafe, state, alloc, fail oom, diverge :=
-  | h -> match h.built_in with
-    | none   -> none
-    | some d -> match kit.light_of d with
-      | some r -> some (r.level, r.headroom)
-      | none   -> (
-        kit.let_go_built_in d;
-        h.built_in := none;
-        none
-      )
+let read_in :
+  mut hold -> bool ->
+    (option (u64, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
+  | h with_slider -> match h.built_in with
+    | none   -> (none, none)
+    | some d -> match (kit.light_of d, with_slider) with
+      | (some r, false) -> (some (r.level, r.headroom), none)
+      | (some r, true)  -> (some (r.level, r.headroom), kit.slider_of d)
+      | (none, _) -> match dark_slider d with
+        // It is on, and dark because its slider is at 0.
+        | some 0 -> (none, some 0)
+        | slider -> (
+          kit.let_go_built_in d;
+          h.built_in := none;
+          (none, slider)
+        )
+
+let dark_slider : ref kit.built_in -> option u32 / unsafe, state, fail oom :=
+  | d -> match kit.is_on d with
+    | true  -> kit.slider_of d
+    | false -> none
+
+// syncing.lyr asks for this only with a display that was there a moment ago.
+let slide_to : ref hold -> world.share -> bool / unsafe :=
+  | h to when h.may_write = true -> match h.built_in with
+    | some d -> slider.set d to
+    | none   -> false
+  | _ _ -> false
 
 let find_all : mut hold -> bool -> u32 / unsafe, state, alloc, fail oom, diverge :=
   | h keeps -> (
@@ -309,7 +335,8 @@ let change_link :
   | _ _ _ -> world.left
 
 let changed :
-  mut (option i2c.connection) -> u16 -> world.outcome / unsafe, state, alloc, fail oom :=
+  mut (option i2c.connection) -> u16 ->
+    world.outcome / unsafe, state, alloc, fail oom :=
   | c to -> match is_set c to with
     | true  -> world.sent
     | false -> (
