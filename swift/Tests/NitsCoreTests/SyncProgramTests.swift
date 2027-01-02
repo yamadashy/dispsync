@@ -45,6 +45,7 @@ final class SyncProgramTests: XCTestCase {
             guard let self else { return nil }
             lock.lock()  // This is not on the main thread.
             defer { lock.unlock() }
+            timesAsked += 1
             guard builtInIsOn else { return nil }
             let watcher = Watcher(onEvent)
             made.append(Weak(watcher))
@@ -66,6 +67,7 @@ final class SyncProgramTests: XCTestCase {
     }
     private let lock = NSLock()
     private var builtInIsOn = true
+    private var timesAsked = 0
     private var made: [Weak] = []
     /// All that were made so far.
     private var watchers: [Weak] { lock.withLock { made } }
@@ -190,7 +192,7 @@ final class SyncProgramTests: XCTestCase {
               echo "$line" >> "$LOG"
               case $line in
                 'sync on') say 1 false conflict; exit 1;;
-                'panel on') say 1 false;;
+                'left a') say 1 false conflict;;
               esac
             done
             """)
@@ -198,9 +200,44 @@ final class SyncProgramTests: XCTestCase {
         wait("the conflict") { self.statuses.last?.monitors.first?.problem == .conflict }
         XCTAssertEqual(statuses.last?.syncOn, false)
         wait("the next start") { self.logged.filter { $0 == "start" }.count == 2 }
-        engine.setPanelOpen(true)
-        wait("its status") { self.statuses.last?.monitors.first?.problem == nil }
-        XCTAssertEqual(logged, ["start", "sync on", "start", "panel on"])
+        wait("its status") { self.statuses.count == 2 }
+        XCTAssertEqual(logged, ["start", "sync on", "start", "left a"])
+        XCTAssertEqual(statuses.last?.monitors.first?.problem, .conflict)
+    }
+
+    /// Sync goes on with the others then, and the next program does not know why one was left alone.
+    func testAMonitorLeftAloneBesideOthersStaysSoAfterARestart() throws {
+        try start(
+            """
+            while read -r line; do
+              echo "$line" >> "$LOG"
+              case $line in
+                'sync on') [ "$(grep -c start "$LOG")" = 1 ] && { say 1 true conflict; exit 1; };;
+                'left a') say 2 true conflict;;
+              esac
+            done
+            """)
+        engine.setSync(true)
+        wait("both statuses") { self.statuses.count == 2 }
+        XCTAssertEqual(logged, ["start", "sync on", "start", "sync on", "left a"])
+        XCTAssertEqual(statuses.last?.syncOn, true)
+    }
+
+    func testTurningSyncOnTakesUpAMonitorLeftAlone() throws {
+        try start(
+            """
+            if [ "$(grep -c start "$LOG")" = 1 ]; then
+              read -r line; say 1 true conflict; read -r line; exit 1
+            fi
+            while read -r line; do echo "$line" >> "$LOG"; done
+            """)
+        engine.setSync(true)
+        wait("the conflict") { self.statuses.last?.monitors.first?.problem == .conflict }
+        engine.setSync(true)
+        wait("the next start") { self.logged.count >= 3 }
+        engine.didWake()
+        wait("the last line") { self.logged.last == "wake" }
+        XCTAssertEqual(logged, ["start", "start", "sync on", "wake"])
     }
 
     /// What it said last counts, however soon it ends after that.
@@ -213,10 +250,8 @@ final class SyncProgramTests: XCTestCase {
             \(many); say 201 false conflict; exit 1
             """)
         engine.setSync(true)
-        wait("the next start") { self.logged.count == 2 }
-        engine.setPanelOpen(true)
-        wait("its line") { self.logged.count >= 3 }
-        XCTAssertEqual(logged.prefix(3), ["start", "start", "panel on"])  // It may have been started again by now.
+        wait("the line of the next start") { self.logged.count >= 3 }
+        XCTAssertEqual(logged.prefix(3), ["start", "start", "left a"])  // It may have been started again by now.
         XCTAssertTrue(statuses.contains { $0.monitors.first?.problem == .conflict && !$0.syncOn })
     }
 
@@ -287,6 +322,34 @@ final class SyncProgramTests: XCTestCase {
         wait("one that listens") { self.watchers.count == 1 && self.watchers[0].watcher != nil }
     }
 
+    /// The program says nothing more as long as nothing changes.
+    func testAsksMacOSAgainWithoutAnotherStatus() throws {
+        builtInIsOn = false
+        try start("read -r line; read -r line; say 2 true; read -r line")
+        engine.setFollowsSensor(false)
+        engine.setSync(true)
+        wait("a status") { !self.statuses.isEmpty }
+        XCTAssertEqual(watchers.count, 0)
+        lock.withLock { builtInIsOn = true }
+        wait("one that listens") { self.watchers.count == 1 && self.watchers[0].watcher != nil }
+        XCTAssertEqual(statuses.count, 1)
+    }
+
+    /// Without sync and with the panel closed, its last status may be from before the lid was closed.
+    func testDoesNotKeepAskingMacOSWhileNobodyNeedsIt() throws {
+        builtInIsOn = false
+        try start("read -r line; read -r line; say 2 false; read -r line; read -r line")
+        engine.setPanelOpen(true)
+        engine.setFollowsSensor(false)
+        wait("a status") { !self.statuses.isEmpty }
+        engine.setPanelOpen(false)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        let asked = lock.withLock { timesAsked }
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(lock.withLock { timesAsked }, asked)
+        engine.setPanelOpen(true)
+    }
+
     /// Once macOS has kept quiet about changes, the sensor is followed for as long as the app runs.
     func testRemembersThatMacOSReportsNothing() throws {
         try start(
@@ -320,14 +383,14 @@ final class SyncProgramTests: XCTestCase {
         try start(
             """
             read -r line
-            echo 'status {"lines":1,"syncOn":true,"canTellUserChanges":true,"problem":"builtInOff","monitors":[{"id":"a","settingsKey":"k","name":"LG"},{"id":"b","settingsKey":"k","name":"LG","problem":"notYet"}]}'
+            echo 'status {"lines":1,"syncOn":true,"canTellUserChanges":true,"problem":"builtInOff","monitors":[{"id":"a","settingsKey":"k","name":"LG"},{"id":"b","settingsKey":"k","name":"LG","problem":"noAnswer"}]}'
             read -r line
             """)
         engine.setSync(true)
         wait("a status") { !self.statuses.isEmpty }
         XCTAssertEqual(statuses[0].problem, .builtInOff)
         XCTAssertEqual(statuses[0].monitors.map(\.name), ["LG", "LG (2)"])
-        XCTAssertEqual(statuses[0].monitors.map(\.problem), [nil, .notYet])
+        XCTAssertEqual(statuses[0].monitors.map(\.problem), [nil, .noAnswer])
         XCTAssertEqual(statuses[0].monitors.map(\.mode), [.percent, .percent])
         XCTAssertNil(statuses[0].monitors[0].currentPercent)
     }
