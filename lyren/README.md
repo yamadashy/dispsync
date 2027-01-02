@@ -61,7 +61,7 @@ With `--verbose`, `follow` also says what it reads.
 
 ## The engine of the app
 
-`sync` (`dispsync-sync` in the app) reads the built-in display, talks to the monitor and keeps all state by itself. It is one process that calls macOS directly and starts no commands. The app only tells it what the owner does, and shows its status ([SyncProgram.swift](../swift/Sources/NitsCore/SyncProgram.swift)).
+`sync` (`dispsync-sync` in the app) reads the built-in display, talks to the monitors and keeps all state by itself. It is one process that calls macOS directly and starts no commands. The app only tells it what the owner does, and shows its status ([SyncProgram.swift](../swift/Sources/NitsCore/SyncProgram.swift)).
 
 To try it, build the app as above, install it, and then:
 
@@ -72,7 +72,7 @@ defaults delete io.github.yamadashy.dispsync usesLyren            # back to Swif
 
 With `--no-write`, which changes nothing, the app has settings of its own. There, add `-usesLyren YES` behind it.
 
-One engine runs for as long as the app does, never both. What the engine in Lyren cannot do yet is turned off in the panel and the settings, which say so. It follows one monitor, the first of the known models or else the first of all. All others are left alone: it sends them nothing and does not ask them anything. The guided setup is still missing. Without the engine in the app, the panel says that it keeps stopping.
+One engine runs for as long as the app does, never both. Only the guided setup is still missing in the engine in Lyren. It is turned off in the panel and the settings, which say so. Without the engine in the app, the panel says that it keeps stopping.
 
 The app and the engine talk in lines. The app says:
 
@@ -82,6 +82,7 @@ The app and the engine talk in lines. The app says:
 | `panel on`, `panel off` | Whether the panel or the settings show the monitors, which are then read every 2 seconds |
 | `settings KEY nits BRIGHT DARK BRIGHT DARK`, `settings KEY percent …` | Of the monitors with this key: whether they go by nits or by percentage, and **Bright** and **Dark** for nits and then for percentage. A model that is not known goes by percentage anyway. With a line that it cannot read, the engine leaves these monitors alone |
 | `displays` | Displays have come or gone |
+| `left ID` | Before the engine was started again, something else kept changing this monitor. So it stays left alone until the next `sync on` or `sync off` |
 | `sleep`, `wake` | |
 | `slide built-in N` | The owner puts the slider of the built-in display to N of 10,000 |
 | `slide monitor N ID` | The same for this monitor, in its own units. It counts only without sync |
@@ -93,17 +94,21 @@ The engine says:
 | Line | |
 | --- | --- |
 | `settings KEY known`, `settings KEY unknown` | It needs the settings of this monitor, and whether its model is known |
-| `status {"lines":3,"syncOn":true,"canTellUserChanges":true,"nits":200,"monitors":[…]}` | When something has changed. `lines` is how many lines it had read, so that the app knows a status from before its last `sync`. `canTellUserChanges` is false once macOS has not reported some changes |
+| `status {"lines":3,"syncOn":true,"canTellUserChanges":true,"nits":200,"monitors":[…]}` | When something has changed. While neither the panel nor the settings are open, numbers alone do not count, but a status always has the newest. `lines` is how many lines it had read, so that the app knows a status from before its last `sync`. `canTellUserChanges` is false once macOS has not reported some changes |
 
 A slider that is dragged gives up to 60 lines a second, and macOS reports up to 120 changes. So the app says the first of a kind at once and then only the newest after a while, and always the last. The app listens to macOS, and not the engine, since that takes a block of Objective-C, and C cannot call Lyren yet.
 
-By nits the monitor follows the light of the built-in display, and by percentage its slider. Both are a level and what 100 % of it is, so the same formula and the same proofs are for both ([percent.lyr](app/percent.lyr)). Reading the slider takes more time than all the rest of a look, so the engine does it only if its monitor goes by it, while somebody looks, or without the sensor.
+By nits the monitor follows the light of the built-in display, and by percentage its slider. Both are a level and what 100 % of it is, so the same formula and the same proofs are for both ([percent.lyr](app/percent.lyr)). Reading the slider takes more time than all the rest of a look, so the engine does it only if one of its monitors goes by it, while somebody looks, or without the sensor.
 
-Without the sensor, [held.lyr](app/held.lyr) decides what the monitor is matched to. It has the rules of Swift, also for the seconds after the display came back, and for a macOS that reports nothing. What the slider of the monitor asks for goes through [policy.lyr](app/policy.lyr) like all that sync sends. Nothing that the monitor shows then is a conflict, since it is its owner's.
+With several monitors, each goes by its own mode and settings. Each also has its own memory of what was sent, when to ask it again, what its slider asks for, and whether something else keeps changing it. What follows one monitor gets only that, and can neither see nor change what belongs to another. Sync goes off once all monitors that are there were left alone. Two of one model without a serial number have the same settings, as in Swift, and are told apart by their ports.
+
+One loop goes round all monitors. A task for each would gain nothing, since a program that calls C has only one thread on macOS: a timer of 50 ms goes off after 301 ms if another task is in a call of 300 ms. So the loop asks one monitor once and sends the value that follows from the answer, and then reads the lines of the app and the built-in display again before it turns to the next one. That takes about 0.1 s, also if a monitor does not answer. A change for one monitor can still have to wait until each of the others was asked once. Swift asks such a monitor up to four times in a row, and the others, the sliders and the built-in display wait. In the made-up days it once heard nothing for 484 ms with one monitor and for 967 ms with two, and the engine in Lyren never for more than 102 ms.
+
+Without the sensor, [held.lyr](app/held.lyr) decides what the monitors are matched to. It has the rules of Swift, also for the seconds after the display came back, and for a macOS that reports nothing. What the slider of a monitor asks for goes through [policy.lyr](app/policy.lyr) like all that sync sends. Nothing that a monitor shows then is a conflict, since it is its owner's.
 
 The engine ends when the app is gone, and starts no new change from then on. It also ends itself if a call of macOS takes longer than 10 seconds. The app starts it again after 1, 2, 4 … 30 seconds and tells it all it needs. After three failures in a row the panel says so.
 
-[i2c.lyr](app/i2c.lyr) is the gate to the monitor, in place of `ddc.c`. Only it names the functions of macOS that send and read, and it knows only the two requests for the brightness. A connection keeps the last reply of its own monitor, which no other file can put in or change. A value is only sent with the proof that it is within the maximum in that reply, and after the bytes were built a second time and are the same. Before each request the engine looks whether the same monitor is still on that port, as Swift does. After a request that failed it makes a new connection for the next one. Setting the built-in display is a request of its own, and only [slider.lyr](app/slider.lyr) names the function for it.
+[i2c.lyr](app/i2c.lyr) is the gate to the monitors, in place of `ddc.c`. Only it names the functions of macOS that send and read, and it knows only the two requests for the brightness. A connection keeps the last reply of its own monitor, which no other file can put in or change. A value is only sent with the proof that it is within the maximum in that reply, and after the bytes were built a second time and are the same. Before each request the engine looks whether the same monitor is still on that port, as Swift does. After a request that failed it makes a new connection for the next one. Setting the built-in display is a request of its own, and only [slider.lyr](app/slider.lyr) names the function for it.
 
 What differs from Swift, besides what is missing:
 
@@ -113,8 +118,9 @@ What differs from Swift, besides what is missing:
 - When the engine was started again, it does not remember that something else has changed the monitor once before. Without the sensor it then matches the monitor to the built-in display as it is at that moment.
 - A monitor that cannot be opened shows as one that does not answer. Swift leaves it out.
 - After the built-in display was off, or did not say where the slider is that a monitor by percentage needs, it reads the monitor before it sends something.
+- It looks at the built-in display again for each monitor that it asks, and Swift once for all. So while that display goes dark, two monitors can keep another last value than in Swift, by a few steps.
 
-`lyren-compare.sh` takes both engines through the same 800 made-up days, half of them with an owner who uses the keys and the sliders and mostly without the sensor ([stories.swift](tests/stories.swift)). [sync.py](tests/sync.py) runs the program itself on a pretended Mac.
+`lyren-compare.sh` takes both engines through the same 1,400 made-up days with one, two or three monitors, half of them with an owner who uses the keys and the sliders and mostly without the sensor ([stories.swift](tests/stories.swift)). [sync.py](tests/sync.py) runs the program itself on a pretended Mac.
 
 ## What is not Lyren
 
@@ -139,7 +145,7 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 - Once `follow` is in the part that runs after the first change, it ends only by putting the first brightness back, by leaving the monitor to something else, or by leaving it to `follow.sh`. A way out that is none of these is refused, and so is one by running out of memory. Nothing is sent before the first brightness was given to be kept in the file for `follow.sh` ([owed.lyr](app/owed.lyr)).
 - A restore cannot try for ever. Each function in the type of which `diverge` is missing must be shown to end, and only the two loops that follow the displays and the start of the program have it ([follow.lyr](app/follow.lyr)). That it tries three times and does not begin again after them is only tested, and that the commands it waits for end is not proved.
 - Nothing that `follow` says can end it, as `log` would after the terminal was closed. It goes on, and soon ends in the usual way ([follow.lyr](app/follow.lyr)). That it sends nothing but the first brightness after a line that nobody took is only tested.
-- In the engine of the app, what only looks cannot change a monitor: `change` stands in the type of each function that makes one ([world.lyr](app/world.lyr), [syncing.lyr](app/syncing.lyr)). It follows the same [policy.lyr](app/policy.lyr) as `follow`, and so does what the owner asks for with the slider of the monitor: not the value that it has, not above its maximum, and not within 150 ms of the last one.
+- In the engine of the app, what only looks at the built-in display or for monitors cannot change one: `change` stands in the type of each function that makes one ([world.lyr](app/world.lyr), [syncing.lyr](app/syncing.lyr)). It follows the same [policy.lyr](app/policy.lyr) as `follow`, for each monitor, and so does what the owner asks for with its slider: not the value that it has, not above its maximum, and not within 150 ms of the last one.
 - Following a display never moves the built-in one. That is an effect of its own too, `slide`, which only the functions have that carry out a line of the app, and its slider cannot go above 100 %.
 - That its requests are answered rightly is only tested, and so is what the functions of macOS get, since Lyren does not check what is behind them. `lyren-test.sh` compares all that the program takes from macOS with a list, in which only `IOAVServiceWriteI2C` and `DisplayServicesSetBrightness` can change a display.
 - What asks for a change can give no other value than the one in the request to compare with what the monitor reports afterwards ([bus.lyr](app/bus.lyr)). That `bus.lyr` compares the right ones is only tested.

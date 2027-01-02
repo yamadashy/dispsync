@@ -69,9 +69,6 @@ let {pub} outcome := (
 // CHANGES the brightness of a monitor, to a value within the maximum that it has replied last.
 let {pub} change : (u32, u16) -> outcome / change
 
-// Waits for so many milliseconds.
-let {pub} pause : u32 -> () / pause
-
 let {pub} heard := (
   | text string
   | quiet

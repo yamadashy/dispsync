@@ -28,15 +28,13 @@ let requests : effect := (
   world.about,
   world.ask,
   world.change,
-  world.pause,
   world.listen,
   world.say,
 )
 
 // The state is the time. A request cannot fail, so without memory it gets the answer of a
 // world with nothing in it.
-let pretended :
-  u64 -> (() -> a / (requests, state, e)) -> a / io, state, alloc, diverge, e :=
+let pretended : u64 -> (() -> a / (requests, state, e)) -> a / io, state, alloc, e :=
   | t (world.now () k) -> k t t
   | t (world.light with_slider k) -> match with attempt (light with_slider) with
     | ok (t, found) -> k t found
@@ -56,9 +54,6 @@ let pretended :
   | t (world.change (n, to) k) -> match with attempt (change n to) with
     | ok (t, went) -> k t went
     | err _        -> k t world.left
-  | t (world.pause ms k)  -> match with attempt (pause ms) with
-    | ok t  -> k t ()
-    | err _ -> k t ()
   | t (world.listen ms k) -> match with attempt (listen ms) with
     | ok (t, said) -> k t said
     | err _        -> k t world.ended
@@ -92,7 +87,7 @@ let light :
   | with_slider -> (
     let (t, said) := asked "light ${with_slider}";
     match text.cut " " (string.view said) with
-      | none                 -> (t, (none, none))
+      | none -> (t, (none, none))
       | some (level, slider) -> match place level with
         | some n -> (t, (some (n, 8388608), place slider))
         | none   -> (t, (none, place slider))
@@ -113,20 +108,22 @@ let find : bool -> (u64, (u32, bool)) / io, state, alloc, fail oom :=
   | keeps -> (
     let (t, said) := asked "find ${keeps}";
     match text.cut " " (string.view said) with
-      | some ("0", "true") -> (t, (0, true))
-      | some ("1", _)      -> (t, (1, true))
-      | some ("2", _)      -> (t, (2, true))
-      | _                  -> (t, (0, false))
+      | some (count, other) -> match (place count, other) with
+        | (some n, "true") -> (t, (n, true))
+        | _                -> (t, (0, false))
+      | none -> (t, (0, false))
   )
 
 let about : u32 -> (u64, world.monitor) / io, state, alloc, fail oom :=
   | n -> (
     let (t, said) := asked "about ${n}";
     match text.cut " " (string.view said) with
-      | some (key, name) -> (
-        t,
-        world.monitor (id := "${key}/${name}", key := "${key}", name := "${name}"),
-      )
+      | some (id, rest) -> match text.cut " " rest with
+        | some (key, name) -> (
+          t,
+          world.monitor (id := "${id}", key := "${key}", name := "${name}"),
+        )
+        | none -> (t, world.monitor (id := "", key := "", name := ""))
       | none -> (t, world.monitor (id := "", key := "", name := ""))
   )
 
@@ -146,12 +143,6 @@ let change : u32 -> u16 -> (u64, world.outcome) / io, state, alloc, fail oom :=
       | "sent" -> (t, world.sent)
       | "left" -> (t, world.left)
       | _      -> (t, world.not_sent)
-  )
-
-let pause : u32 -> u64 / io, state, alloc, fail oom :=
-  | ms -> (
-    let (t, _) := asked "pause ${ms}";
-    t
   )
 
 // The text of the app is one line here, whose end stays away.

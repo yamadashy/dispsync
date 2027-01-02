@@ -61,15 +61,20 @@ public final class SyncProgram: MonitorSync {
     private var asleep = false
     private var followsSensor = true
     private var settings: [String: MonitorSettings] = [:]
+    /// The monitors that are left alone because something else keeps changing them.
+    private var left: Set<String> = []
     /// False once the program has found that macOS does not report changes. It stays so, as with the engine in Swift.
     private var canTellUserChanges = true
     /// What listens to macOS. Only while the sensor is not followed, and nil while the built-in display is off.
     private var watcher: AnyObject?
+    private var isWaitingToListen = false
     /// What was said not long ago, with a line that waits for its turn.
     private var streams: [Stream: String?] = [:]
 
     /// After so many failures in a row, the status says so.
     static let patience = 3
+    /// Seconds until macOS is asked again to report changes of a display that is on.
+    private static let listenAgainAfter = 1.0
     /// A program that ran this long had no failure at the start.
     private static let soundAfter = 60.0
 
@@ -92,6 +97,7 @@ public final class SyncProgram: MonitorSync {
     public func setSync(_ on: Bool) {
         queue.async { [self] in
             syncOn = on
+            left = []
             sayToSync()
         }
     }
@@ -185,6 +191,15 @@ public final class SyncProgram: MonitorSync {
         watcher = nil
         guard needsWatcher else { return }
         watcher = watch { [weak self] event in self?.queue.async { self?.heard(event) } }
+        // The display may be on already, but not ready yet. No other status has to come once it is. While the program has
+        // nothing to do, what it has said may be old, and the next status asks again.
+        guard watcher == nil, said?.nits != nil, syncOn || panelOpen, !asleep, !isWaitingToListen else { return }
+        isWaitingToListen = true
+        queue.asyncAfter(deadline: .now() + Self.listenAgainAfter) { [weak self] in
+            guard let self else { return }
+            isWaitingToListen = false
+            if watcher == nil { listenAnew() }
+        }
     }
 
     /// Up to 120 times a second while the brightness moves.
@@ -232,6 +247,7 @@ public final class SyncProgram: MonitorSync {
         if panelOpen { say("panel on") }
         if !followsSensor && canTellUserChanges { say("sensor off") }
         if syncOn { sayToSync() }
+        for id in left.sorted() { say("left \(id)") }
     }
 
     private func sayToSync() {
@@ -339,6 +355,9 @@ public final class SyncProgram: MonitorSync {
         said = new
         // The program turns sync off itself once it leaves all monitors alone.
         syncOn = new.syncOn
+        for monitor in new.monitors {
+            if monitor.problem == .conflict { left.insert(monitor.id) } else { left.remove(monitor.id) }
+        }
         if !new.canTellUserChanges { canTellUserChanges = false }
         // The built-in display is back.
         if needsWatcher ? watcher == nil && new.nits != nil : watcher != nil { listenAnew() }

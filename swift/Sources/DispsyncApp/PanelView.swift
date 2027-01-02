@@ -69,7 +69,7 @@ struct PanelView: View {
                     if let value = value(of: monitor) {
                         row("display", monitor.name, value)
                     } else {
-                        row("display", monitor.name, tr(monitor.problem == .notYet ? "Not Synced" : "No Response"), dim: true)
+                        row("display", monitor.name, tr("No Response"), dim: true)
                     }
                     if model.hasSlider(monitor), let current = monitor.value, let max = monitor.maxValue {
                         let target = SliderTarget.monitor(monitor.id)

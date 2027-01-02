@@ -48,6 +48,12 @@ static uint8_t sum(uint8_t start, const uint8_t *data, int count) {
     return start;
 }
 
+static uint32_t all_replies(void) {
+    uint32_t count = 0;
+    for (int i = 0; i < MONITORS; i++) count += mac->monitors[i].reads;
+    return count;
+}
+
 int32_t IOAVServiceWriteI2C(CFTypeRef handle, uint32_t chip, uint32_t address, void *buffer, uint32_t length) {
     struct pretend_monitor *monitor = behind(handle);
     const uint8_t *data = buffer;
@@ -67,6 +73,7 @@ int32_t IOAVServiceWriteI2C(CFTypeRef handle, uint32_t chip, uint32_t address, v
         uint32_t n = monitor->sends / 2 % MOST_SENDS;
         monitor->sent[n].at = now();
         monitor->sent[n].value = value;
+        monitor->sent[n].replies = all_replies();
     }
     monitor->sends++;
     if (monitor->takes) monitor->value = value;
@@ -79,18 +86,18 @@ int32_t IOAVServiceReadI2C(CFTypeRef handle, uint32_t chip, uint32_t address, vo
     if (!monitor || !monitor->is_there || !monitor->answers) return -536870212;
     monitor->reads++;
     uint8_t reply[12] = {0x6E, 0x88, 0x02, 0x00, 0x10, 0x00, monitor->max >> 8, monitor->max, monitor->value >> 8, monitor->value};
-    reply[10] = sum(0x50, reply, 10) ^ (monitor->answers == 2);
+    reply[10] = sum(0x50, reply, 10) ^ (monitor->answers == 2 || (monitor->answers == 3 && monitor->reads % 2));
     memcpy(buffer, reply, sizeof reply);
     return 0;
 }
 
-// The displays. The built-in one is 1, and the others are 2 and 3.
+// The displays. The built-in one is 1, and the others are from 2 on.
 
 int32_t CGGetOnlineDisplayList(uint32_t most, uint32_t *ids, uint32_t *count) {
     (void)most;
     *count = 0;
     if (mac->is_lid_open) ids[(*count)++] = 1;
-    for (int i = 0; i < 2; i++) if (mac->monitors[i].is_there) ids[(*count)++] = 2 + i;
+    for (int i = 0; i < MONITORS; i++) if (mac->monitors[i].is_there) ids[(*count)++] = 2 + i;
     return 0;
 }
 uint32_t CGDisplayIsBuiltin(uint32_t id) { return id == 1; }
@@ -109,8 +116,8 @@ int32_t DisplayServicesSetBrightness(uint32_t id, float value) {
 }
 float CoreDisplay_Display_GetCurrentHeadroom(uint32_t id) { (void)id; return mac->headroom; }
 
-// The I/O Registry. Entry 1 is the built-in display and 2 its connection. 10 and 11 are the
-// monitors, and 20 and 21 their connections, with 100 more for each new era. Above 100 there
+// The I/O Registry. Entry 1 is the built-in display and 2 its connection. 10 to 17 are the
+// monitors, and 20 to 27 their connections, with 100 more for each new era. Above 100 there
 // are lists, which give the entries from the one in their last two digits on.
 
 static struct pretend_monitor *monitor_of(uint32_t proxy) { return &mac->monitors[proxy % 10]; }
@@ -136,7 +143,7 @@ uint32_t IOIteratorNext(uint32_t all) {
     uint32_t *next = &lists[all - 100], found;
     do {
         found = *next;
-        *next = found < 10 ? found * 10 : found % 10 == 0 ? found + 1 : 0;
+        *next = found < 10 ? found * 10 : found % 10 < MONITORS - 1 ? found + 1 : 0;
     } while (found && is_gone(found));
     return found < 20 ? found : found + 100 * mac->monitors[found % 10].era;
 }
@@ -153,13 +160,18 @@ CFTypeRef IORegistryEntryCreateCFProperty(uint32_t entry, CFStringRef key, CFAll
     if (is_gone(entry)) return NULL;
     if (CFEqual(key, CFSTR("Location"))) return CFRetain(entry == 2 ? CFSTR("Embedded") : CFSTR("External"));
     if (entry == 1 && CFEqual(key, CFSTR("IOMFBBrightnessLevel"))) {
+        static int step = 4;
+        if (mac->is_restless) {
+            if (mac->nits + step < 0 || mac->nits + step > NITS_AT_MOST) step = -step;
+            mac->nits += step;
+        }
         int64_t level = llround(mac->nits * mac->headroom * 65536);
         return CFNumberCreate(NULL, kCFNumberSInt64Type, &level);
     }
     if (entry < 10) return NULL;
-    if (CFEqual(key, CFSTR("EDID UUID"))) return CFStringCreateWithFormat(NULL, NULL, CFSTR("UUID-%u"), entry);
+    if (CFEqual(key, CFSTR("EDID UUID"))) return CFStringCreateWithFormat(NULL, NULL, CFSTR("UUID-%u"), mac->monitors[entry % 10].serial);
     if (!CFEqual(key, CFSTR("DisplayAttributes"))) return NULL;
-    int64_t number = 4711 + entry;
+    int64_t number = mac->monitors[entry % 10].serial;
     const void *keys[] = {CFSTR("ProductName"), CFSTR("ManufacturerID"), CFSTR("SerialNumber")};
     const void *values[] = {
         CFStringCreateWithCString(NULL, mac->monitors[entry % 10].name, kCFStringEncodingUTF8), CFSTR("PRT"),

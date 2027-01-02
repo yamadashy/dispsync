@@ -123,13 +123,7 @@ let really : hold -> (() -> a / (requests, state, e)) -> a / hosted, e :=
 //
 // All the work between two waits has to be done in time. If a call of macOS hangs, this program
 // ends, and the app starts it again.
-let waits : (() -> a / (world.pause, world.listen, state, e)) -> a / (hosted, e) :=
-  | (world.pause ms k)  -> (
-    let _ := alarm 0;
-    rest ms;
-    let _ := alarm in_time;
-    k ()
-  )
+let waits : (() -> a / (world.listen, state, e)) -> a / (hosted, e) :=
   | (world.listen ms k) -> (
     let _    := alarm 0;
     let said := sure (with attempt (heard_in ms));

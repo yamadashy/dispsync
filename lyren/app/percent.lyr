@@ -115,6 +115,10 @@ let {pub} percent : line -> reading -> u16 :=
 let {pub} tenths : reading -> u64 :=
   | r -> div (u64 r.level * 1280 + div r.headroom 2) r.headroom
 
+// The same in whole nits, for the app.
+let {pub} nits_of : reading -> u64 :=
+  | r -> div (u64 r.level * 128 + div r.headroom 2) r.headroom
+
 // The nits of ordinary white with 16 bits behind the point.
 let {pub} white : ref reading -> u64 :=
   | r -> div (u64 r.level * 8388608) r.headroom
