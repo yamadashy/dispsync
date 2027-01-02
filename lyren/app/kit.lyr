@@ -379,7 +379,7 @@ let {pub} light_of : ref built_in -> option reading / unsafe, state, alloc, fail
       match (found, headroom_in d.number) with
         | (some n, some h)
           when (0 < n) ∧ (n ≤ 4294967295) ∧ (0 < h) ∧ (h ≤ 2147483648) ->
-            some (level := u64 n, headroom := h)
+            some (level := u32 n, headroom := h)
         | _ -> none
     )
 
@@ -391,17 +391,17 @@ let headroom_in : u32 -> option u64 / unsafe :=
       | some n when n < 8388608 -> some 8388608
       | found -> found
 
-// Its brightness slider in parts of 2^24, which every float from a half up is a whole number
-// of. What is below is rounded up, so that only 0 is 0.
+// Its brightness slider in parts of 2^31, which every float from 1/256 up is a whole number of.
+// What is below is rounded up, so that only 0 is 0.
 let {pub} slider_of : ref built_in -> option u32 / unsafe, state, fail oom :=
   | d -> (
     let room  := room_for 4;
     let error := get_slider d.number room;
     let at    := f64.of_f32 (bits.f32 (word_at room));
     free room;
-    match (error, f64.to_u64 (math.ceil (at * 16777216.0))) with
-      | (0, some n) when n ≤ 16777216 -> some (u32 n)
-      | _                             -> none
+    match (error, f64.to_u64 (math.ceil (at * 2147483648.0))) with
+      | (0, some n) when n ≤ 2147483648 -> some (u32 n)
+      | _                               -> none
   )
 
 let {pub} let_go_built_in : built_in -> () / unsafe :=

@@ -2,8 +2,8 @@
 // policy.lyr decides, and this asks the displays and the app through the requests of
 // world.lyr. README.md has the lines that the app and this exchange.
 //
-// This is a part of the engine in Lyren, see issue 3. It follows one monitor, by nits. All
-// others are left alone, and the status says so.
+// This is a part of the engine in Lyren, see issue 3. It follows one monitor, the first that it
+// finds. All others are left alone, and the status says so.
 let env.core.(
   arith.(div),
   array.(vec),
@@ -19,7 +19,7 @@ let env.core.(
 let env.package.(
   adjustments.(line_in),
   aim.(exact_of),
-  percent.(line, reading, tenths),
+  percent.(line, of_light, of_slider, reading, tenths),
   kit.(is_known),
 )
 let env.package.ddc
@@ -42,16 +42,19 @@ let after_wake : u64 := 2000
 
 let forever : u32 := 86400000
 
-// What the app has said about a monitor with this key.
+// What the app has said about a monitor with this key. A line that this cannot read gives no
+// settings, and then the monitor is left alone.
 let page := (
-  key  : string,
-  wish : wish,
+  key      : string,
+  settings : option settings,
 )
 
-let wish := (
-  | by_nits line
-  // By percentage, which this cannot do yet.
-  | by_percent
+// Whether the monitor goes by percentage, and its two lines. By percentage it follows the slider
+// of the built-in display, and by nits its light.
+let settings := (
+  by_percent : bool,
+  nits       : line,
+  percent    : line,
 )
 
 // A monitor that was there once. It is kept while it is away, since the policy remembers for
@@ -187,15 +190,15 @@ let has_wish : ref (vec seat) -> u32 -> bool / diverge :=
 let turn : mut desk -> u32 / world.change, calm :=
   | d -> (
     look d;
-    let light := held.look d.held (world.now ()) d.light d.slider d.on;
+    let level := held.look d.held (world.now ()) d.light d.slider d.on;
     match is_find_due d (world.now ()) with
       | true  -> find d
       | false -> ();
-    let ours := chosen d 0;
+    let ours := chosen d;
     drop_wishes d.seats 0 ours;
     match ours with
       | none    -> pace d
-      | some at -> match tend d at light with
+      | some at -> match tend d at level with
         | rested ms -> least ms (pace d)
         | gone     -> (
           displays_changed d;
@@ -208,23 +211,47 @@ let turn : mut desk -> u32 / world.change, calm :=
         )
   )
 
-// Looks at the built-in display. Its slider is only needed to show it, and to find out whether
-// macOS reports its changes.
-let look : mut desk -> () / world.light, state :=
+// Looks at the built-in display. Its slider is only needed to show it, to find out whether macOS
+// reports its changes, and for a monitor that goes by percentage.
+let look : mut desk -> () / world.light, state, diverge :=
   | d -> (
     let with_slider := match (d.panel, held.follows_all d.held) with
-      | (false, true) -> false
+      | (false, true) -> needs_slider d
       | _             -> true;
     let (light, slider) := world.light with_slider;
     d.light := reading_in light;
     d.slider := slider;
   )
 
-let reading_in : option (u64, u64) -> option reading :=
-  | (some (level, headroom))
-    when (level ≤ 4294967295) ∧ (0 < headroom) ∧ (headroom ≤ 2147483648) ->
-      some (level := level, headroom := headroom)
-  | _ -> none
+// Whether the monitor that this follows goes by it. While there is none, one that was there
+// before counts, since it may be back in this turn.
+let needs_slider : ref desk -> bool / diverge :=
+  | d -> match chosen d with
+    | some at -> is_by_percent d at
+    | none    -> any_by_percent d 0
+
+let any_by_percent : ref desk -> u32 -> bool / diverge :=
+  | d at when at < vec.len d.seats -> match is_by_percent d at with
+    | true  -> true
+    | false -> any_by_percent d (at + 1)
+  | _ _ -> false
+
+// By nits takes a model whose maximum is known, as in Swift.
+let is_by_percent : ref desk -> u32 -> bool / diverge :=
+  | d at when at < vec.len d.seats ->
+    match (
+      is_known (string.view d.seats[at].name),
+      settings_of d (string.view d.seats[at].key),
+    ) with
+      | (true, some s) -> s.by_percent
+      | (true, none)   -> false
+      | _              -> true
+  | _ _ -> false
+
+let reading_in : option (u32, u64) -> option reading :=
+  | (some (level, headroom)) when (0 < headroom) ∧ (headroom ≤ 2147483648) ->
+    some (level := level, headroom := headroom)
+  | _                                                                      -> none
 
 let pace : ref desk -> u32 / diverge :=
   | d -> match (has_wish d.seats 0, d.light) with
@@ -242,24 +269,31 @@ let followed := (
   | gave_way
 )
 
-// The monitor is matched to this light. Without sync and after a conflict it is its owner's,
-// and with no-write it is only read.
-let tend : mut desk -> u32 -> option reading -> followed / world.change, calm :=
-  | d at light when at < vec.len d.seats ->
-    match (d.seats[at].place, wish_of d (string.view d.seats[at].key)) with
-      | (some place, some (by_nits l)) -> (
+// The monitor is matched to this. Without sync and after a conflict it is its owner's, and with
+// no-write it is only read.
+let tend : mut desk -> u32 -> option held.level -> followed / world.change, calm :=
+  | d at level when at < vec.len d.seats ->
+    match (d.seats[at].place, settings_of d (string.view d.seats[at].key)) with
+      | (some place, some s) -> (
         let is_synced := match (d.on, d.may_write, d.seats[at].conflict) with
           | (true, true, false) -> true
           | _                   -> false;
-        let aim := match (is_synced, light) with
-          | (true, some r) -> exact_of l r
+        let aim := match (is_synced, level) with
+          | (true, some l) -> aim_at s (is_by_percent d at) l
           | (true, none)   -> policy.by_hand none
           | _              -> policy.by_hand d.seats[at].wish;
         let is_open := d.panel;
         follow d.seats[at] place aim is_open
       )
-      | _                              -> rested 250
+      | _                    -> rested 250
   | _ _ _ -> rested 250
+
+// Without the slider there is nothing to go by.
+let aim_at : settings -> bool -> held.level -> policy.aim :=
+  | s by_percent l -> match (by_percent, l.slider) with
+    | (false, _)     -> exact_of s.nits (of_light l.light) l.light
+    | (true, some n) -> exact_of s.percent (of_slider n) l.light
+    | (true, none)   -> policy.by_hand none
 
 let follow : mut seat -> u32 -> policy.aim -> bool -> followed / world.change, calm :=
   | s place aim is_open -> (
@@ -409,6 +443,8 @@ let seat_all : mut (vec seat) -> u32 -> u32 -> u64 -> () / calm :=
     match seat_of seats (string.view m.id) 0 with
       | some at when at < vec.len seats -> (
         seats[at].place := some n;
+        seats[at].key := "${m.key}";
+        seats[at].name := "${m.name}";
       )
       | _ -> (
         let _ := vec.push (
@@ -443,24 +479,19 @@ let seat_at : ref (vec seat) -> u32 -> u32 -> option u32 / diverge :=
     | _                     -> seat_at seats place (n + 1)
   | _ _ _ -> none
 
-// The first monitor of a known model that is matched by nits. This follows no other yet.
-let chosen : ref desk -> u32 -> option u32 / diverge :=
-  | d place when place < d.count -> match seat_at d.seats place 0 with
+// The first monitor in the list, once the app has said its settings. This follows no other yet.
+let chosen : ref desk -> option u32 / diverge :=
+  | d when 0 < d.count -> match seat_at d.seats 0 0 with
     | some at when at < vec.len d.seats ->
-      match (
-        is_known (string.view d.seats[at].name),
-        wish_of d (string.view d.seats[at].key),
-      ) with
-        | (true, some (by_nits _)) -> some at
-        // It may be the one. The app says so soon, and no other is followed until then.
-        | (true, none)             -> none
-        | _                        -> chosen d (place + 1)
-    | _                                 -> chosen d (place + 1)
-  | _ _ -> none
+      match settings_of d (string.view d.seats[at].key) with
+        | some _ -> some at
+        | none   -> none
+    | _                                 -> none
+  | _                  -> none
 
-let wish_of : ref desk -> str -> option wish / diverge :=
+let settings_of : ref desk -> str -> option settings / diverge :=
   | d key -> match page_of d.pages key 0 with
-    | some at when at < vec.len d.pages -> some d.pages[at].wish
+    | some at when at < vec.len d.pages -> d.pages[at].settings
     | _                                 -> none
 
 let page_of : ref (vec page) -> str -> u32 -> option u32 / diverge :=
@@ -501,8 +532,8 @@ let obey : mut desk -> str -> () / world.slide, calm :=
   | d "reported"    -> held.reported d.held
   | d said -> match text.cut " " said with
     | some ("settings", rest) -> match text.cut " " rest with
-      | some (key, what) -> write_page d key (wish_in what)
-      | none             -> ()
+      | some (key, what) -> write_page d key (settings_in what)
+      | none             -> write_page d rest none
     | some ("slide", rest)    -> match text.cut " " rest with
       | some ("built-in", share) -> slide_built_in d (number_in share)
       | some ("monitor",  rest)  -> match text.cut " " rest with
@@ -571,7 +602,7 @@ let is_adjustable : option reading -> option u32 -> bool :=
 // Takes a value for the monitor that this follows, for when nothing else decides over it.
 let slide_monitor : mut desk -> option u32 -> str -> () / state, diverge :=
   | d (some n) id when (d.may_write = true) ∧ (d.on = false) ->
-    match (chosen d 0, seat_of d.seats id 0) with
+    match (chosen d, seat_of d.seats id 0) with
       | (some ours, some at) when (ours = at) ∧ (at < vec.len d.seats) ->
         match (
           policy.shown_of   d.seats[at].memory,
@@ -608,22 +639,34 @@ let number_in : str -> option u32 :=
 
 // The settings.
 
-let wish_in : str -> wish / alloc, fail oom :=
-  | what -> match text.cut " " what with
-    | some ("nits", ends) -> match text.cut " " ends with
-      | some (bright, dark) -> match line_in bright dark with
-        | ok l  -> by_nits l
-        | err _ -> by_percent
-      | none -> by_percent
-    | _                   -> by_percent
+let settings_in : str -> option settings / alloc, fail oom :=
+  | said -> match text.cut " " said with
+    | some ("nits",    lines) -> lines_in false lines
+    | some ("percent", lines) -> lines_in true  lines
+    | _                       -> none
 
-let write_page : mut desk -> str -> wish -> () / state, alloc, fail oom, diverge :=
-  | d key wish -> match page_of d.pages key 0 with
+// First Bright and Dark by nits, then those by percentage.
+let lines_in : bool -> str -> option settings / alloc, fail oom :=
+  | by_percent said -> match text.cut " " said with
+    | none -> none
+    | some (bright, rest) -> match text.cut " " rest with
+      | none -> none
+      | some (dark, rest) -> match text.cut " " rest with
+        | none -> none
+        | some (bright2, dark2) ->
+          match (line_in bright dark, line_in bright2 dark2) with
+            | (ok nits, ok percent) ->
+              some (by_percent := by_percent, nits := nits, percent := percent)
+            | _                     -> none
+
+let write_page :
+  mut desk -> str -> option settings -> () / state, alloc, fail oom, diverge :=
+  | d key settings -> match page_of d.pages key 0 with
     | some at when at < vec.len d.pages -> (
-      d.pages[at].wish := wish;
+      d.pages[at].settings := settings;
     )
     | _ -> (
-      let _ := vec.push (page (key := "${key}", wish := wish)) d.pages;
+      let _ := vec.push (page (key := "${key}", settings := settings)) d.pages;
       ()
     )
 
@@ -648,7 +691,7 @@ let report : mut desk -> bool / calm :=
 let unknown : ref desk -> u32 -> option string / alloc, fail oom, diverge :=
   | d place when place < d.count -> match seat_at d.seats place 0 with
     | some at when at < vec.len d.seats ->
-      match wish_of d (string.view d.seats[at].key) with
+      match page_of d.pages (string.view d.seats[at].key) 0 with
         | none -> match is_known (string.view d.seats[at].name) with
           | true  -> some "${d.seats[at].key} known"
           | false -> some "${d.seats[at].key} unknown"
@@ -662,15 +705,26 @@ let status_of : ref desk -> string / alloc, fail oom, diverge :=
       | none   -> ""
       | some r -> "\"nits\":${div (tenths r + 5) 10},";
     let slider := match (is_adjustable d.light d.slider, d.slider) with
-      | (true, some n) -> "\"builtInPercent\":${div (u64 n * 100 + 8388608) 16777216},"
+      | (true, some n) ->
+        "\"builtInPercent\":${div (u64 n * 100 + 1073741824) 2147483648},"
       | _              -> "";
-    let trouble := match (d.looked, d.count, d.any_other, d.light) with
-      | (true, 0, true, _) -> "\"problem\":\"unsupported\","
-      | (true, 0, _,    _) -> "\"problem\":\"notConnected\","
-      | (true, _, _, none) when d.on = true -> "\"problem\":\"builtInOff\","
-      | _                                   -> "";
-    "{\"lines\":${d.lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d (chosen d 0) 0}]}"
+    let is_dark := match d.on with
+      | true  -> is_lost d
+      | false -> false;
+    let trouble := match (d.looked, d.count, d.any_other, is_dark) with
+      | (true, 0, true, _)    -> "\"problem\":\"unsupported\","
+      | (true, 0, _,    _)    -> "\"problem\":\"notConnected\","
+      | (true, _, _,    true) -> "\"problem\":\"builtInOff\","
+      | _                     -> "";
+    "{\"lines\":${d.lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d (chosen d) 0}]}"
   )
+
+// Whether what the monitor goes by is missing.
+let is_lost : ref desk -> bool / diverge :=
+  | d -> match (d.light, d.slider, chosen d) with
+    | (none, _, _)       -> true
+    | (_, none, some at) -> is_by_percent d at
+    | _                  -> false
 
 let monitors_of : ref desk -> option u32 -> u32 -> string / alloc, fail oom, diverge :=
   | d ours place when place < d.count -> match seat_at d.seats place 0 with

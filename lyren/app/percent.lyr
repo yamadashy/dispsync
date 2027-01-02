@@ -1,18 +1,19 @@
-let env.package.answer.(answer)
+let env.package.answer.(share, shares, values)
 let env.core.(
   arith.(div, mod),
   bool.(true),
   effect.(fail),
   failure.(oom),
   mem.(alloc, ref),
-  num.(i64, u64),
+  num.(i64, u16, u32, u64, u128),
   proof.(refine),
   text.(string),
+  universe.(type),
 )
 
 // The level is in nits with 16 bits behind the point, and rises with HDR content. The
 // headroom says by how much: 8388608 (2^23) is 1.
-let {pub} level := refine u64 (| n -> n ≤ 4294967295)
+let {pub} level : type := u32
 
 let {pub} headroom := refine u64 (| n -> (0 < n) ∧ (n ≤ 2147483648))
 
@@ -22,93 +23,104 @@ let {pub} reading := (
   headroom : headroom,
 )
 
+// What the monitor is matched to: a level, and 8 times the one that stands for 100 %.
+let {pub} source := (
+  level : level,
+  full  : full,
+)
+
+let {pub} full := refine u64 (| n -> (0 < n) ∧ (n ≤ 25 * 2147483648))
+
+// By nits, 100 % is the 400 of the monitor: 8 * 400 * 2^16 * headroom / 2^23.
+let {pub} of_light : reading -> source :=
+  | r -> (level := r.level, full := 25 * r.headroom)
+
+// By percentage, it is the end of the slider of the built-in display, which comes in parts
+// of 2^31.
+let {pub} of_slider : u32 -> source :=
+  | n -> (level := n, full := 17179869184)
+
 // The two adjustments of the monitor in the app, in millionths of a percent.
 let {pub} bright := refine i64 (| n -> (-70000000 ≤ n) ∧ (n ≤ 100000000))
 
 let {pub} dark := refine i64 (| n -> (-200000000 ≤ n) ∧ (n ≤ 25000000))
 
-// The line from 0 nits to the 400 of the monitor, in millionths of a percent: how much it
-// rises in all, and where it starts. The start has 200.5 % added, 200 so that it is never
-// below 0 and a half so that div rounds. The sum has a limit because both depend on Dark.
-let {pub} line := refine (u64, u64) (| (rise, start) -> (rise ≤ 400000000) ∧ (start ≤ 225500000) ∧ (rise + start ≤ 400500000))
+// The line from 0 to what 100 % is, in millionths of a percent: how much it rises in all, and
+// where it starts. The start has 200 % added, so that it is never below 0. The sum has a limit
+// because both depend on Dark.
+let {pub} line := refine (u32, u32) (
+  | (rise, start) ->
+    (rise ≤ 400000000) ∧ (start ≤ 225000000) ∧ (rise + start ≤ 400000000)
+)
 
 let {pub} line_of : bright -> dark -> line :=
-  | b d -> (u64 (100000000 + b - d), u64 (200500000 + d))
+  | b d -> (u32 (100000000 + b - d), u32 (200000000 + d))
 
-// The line for one headroom.
-let slope := refine (u64, u64) (| (gain, base) -> (gain ≤ 400000000 * 8) ∧ (base ≤ (4294967295 - gain) * 4294967295))
-
-let whole := refine u64 (| n -> (0 < n) ∧ (n ≤ 25000000 * 2147483648))
-
-let slope_of : line -> headroom -> slope :=
-  | l h -> (
+// The percentage for the monitor: start + rise * 8 * level / full, cut off at 0 and 100.
+let {pub} share_of : line -> source -> share :=
+  | l from -> (
     let (rise, start) := l;
-    (rise * 8, start * 25 * h)
-  )
-
-let whole_of : headroom -> whole :=
-  | h -> 25000000 * h
-
-// What goes to the monitor:
-// percent = start + rise * (level / 2^16) / (headroom / 2^23) / 400, rounded to the nearest.
-// Nothing is rounded before that.
-let {pub} percent : line -> reading -> answer :=
-  | l r -> rounded (slope_of l r.headroom) (whole_of r.headroom) r.level
-
-let rounded : slope -> whole -> level -> answer :=
-  | s whole level -> (
-    let (gain, base) := s;
-    let raised := div (gain * level + base) whole;
-    cut_off level gain base whole raised
+    cut_off (u64 from.level) (u64 rise * 8) (u64 start * from.full) (1000000 * from.full)
   )
 
 // Takes the added 200 % away again. What stands in braces is proved when this is built and
 // does not run. Sums and products there are exact, so they cannot overflow.
 let cut_off :=
-  | (level : u64) (gain : u64) (base : u64) (whole : u64) (raised : u64)
-    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
-    {not_high @ 0 : raised * whole ≤ gain * level + base}
-    {not_low @ 0 : gain * level + base < (raised + 1) * whole} : answer -> match true with
-    | _ when 300 < raised  -> highest level gain base whole {bounds := bounds}
-    | _ when 200 ≤ raised -> between level gain base whole (raised - 200) {bounds := bounds}
-    | _                    -> lowest level gain base whole {bounds := bounds}
-
-// The only three places that make an answer. Each asks for the proof that its percentage
-// is the right one.
-let highest :=
   | (level : u64) (gain : u64) (base : u64) (whole : u64)
-    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
-    {not_high @ 0 : 300 * whole ≤ gain * level + base} : answer -> (level, gain, base, whole, 100)
+    {bounds @ 0 :
+      (level ≤ 4294967295)
+        ∧ (gain ≤ 400000000 * 8)
+        ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295)
+        ∧ (0 < whole)
+        ∧ (whole ≤ 25000000 * 2147483648)} : share ->
+    match gain * level + base with
+      | sum when sum ≤ 200 * whole -> (level, gain, base, whole, 0)
+      | sum when 300 * whole ≤ sum -> (level, gain, base, whole, 100 * whole)
+      | sum                        -> (level, gain, base, whole, sum - 200 * whole)
 
-let between :=
-  | (level : u64) (gain : u64) (base : u64) (whole : u64) (p : u64)
-    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
-    {range @ 0 : p ≤ 100}
-    {not_high @ 0 : (p + 200) * whole ≤ gain * level + base}
-    {not_low @ 0 : gain * level + base < (p + 201) * whole} : answer -> (level, gain, base, whole, p)
+// The values for two percentages and this maximum, to the nearest and a half up. This is the
+// only rounding. It takes 128 bits, and what the build knows about a division of those does not
+// leave the function that has it. So this takes two, for the build to compare their values.
+let {pub} values_of : shares -> u16 -> values :=
+  | (over, over2, whole) max -> right (u128 over) (u128 over2) (u128 whole) (u128 max)
+    (div (u128 max * u128 over + 50 * u128 whole) (100 * u128 whole))
+    (div (u128 max * u128 over2 + 50 * u128 whole) (100 * u128 whole))
 
-let lowest :=
-  | (level : u64) (gain : u64) (base : u64) (whole : u64)
-    {bounds @ 0 : (level ≤ 4294967295) ∧ (gain ≤ 400000000 * 8) ∧ (gain * 4294967295 + base ≤ 4294967295 * 4294967295) ∧ (whole ≤ 25000000 * 2147483648)}
-    {not_low @ 0 : gain * level + base < 201 * whole} : answer -> (level, gain, base, whole, 0)
+// Asks for the proof that the values are the right ones: none is too high or above the maximum,
+// and one more would be too high.
+let right :=
+  | (over : u128) (over2 : u128) (whole : u128) (max : u128) (v : u128) (v2 : u128)
+    {most @ 0 : v2 ≤ max}
+    {fits @ 0 : max ≤ 65535}
+    {order @ 0 : v ≤ v2}
+    {not_high @ 0 : v * (100 * whole) ≤ max * over + 50 * whole}
+    {not_high2 @ 0 : v2 * (100 * whole) ≤ max * over2 + 50 * whole}
+    {not_low @ 0 : max * over + 50 * whole < (v + 1) * (100 * whole)}
+    {not_low2 @ 0 : max * over2 + 50 * whole < (v2 + 1) * (100 * whole)} : values ->
+    (u16 v, u16 v2)
+
+// What goes to a monitor with this maximum.
+let {pub} value : line -> source -> u16 -> u16 :=
+  | l from max -> (
+    let (_, _, _, whole, over) := share_of l from;
+    let (v, _) := values_of (over, over, whole) max;
+    v
+  )
+
+// The same for a maximum of 100.
+let {pub} percent : line -> reading -> u16 :=
+  | l r -> value l (of_light r) 100
 
 // The nits of ordinary white in tenths.
 let {pub} tenths : reading -> u64 :=
-  | r -> div (r.level * 1280 + div r.headroom 2) r.headroom
+  | r -> div (u64 r.level * 1280 + div r.headroom 2) r.headroom
 
 // The nits of ordinary white with 16 bits behind the point.
 let {pub} white : ref reading -> u64 :=
-  | r -> div (r.level * 8388608) r.headroom
-
-// The percentage alone.
-let {pub} value : line -> reading -> u64 :=
-  | l r -> (
-    let (_, _, _, _, p) := percent l r;
-    p
-  )
+  | r -> div (u64 r.level * 8388608) r.headroom
 
 let {pub} shown : line -> reading -> string / alloc, fail oom :=
   | l r -> (
     let t := tenths r;
-    "built-in ${div t 10}.${mod t 10} nits, monitor ${value l r} %"
+    "built-in ${div t 10}.${mod t 10} nits, monitor ${percent l r} %"
   )

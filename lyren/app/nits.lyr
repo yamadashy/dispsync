@@ -10,7 +10,7 @@ let env.core.(
   text.(str, string),
 )
 let env.package.adjustments.(line_in, row_in)
-let env.package.percent.(headroom, level, line, line_of, reading, shown, tenths, value)
+let env.package.percent.(headroom, level, line, line_of, percent, reading, shown, tenths)
 let env.package.readings.(headroom_in, level_of, same)
 let env.std.(
   host.(argument, command, exit, failure, reason, success, tool, with_argument),
@@ -73,7 +73,7 @@ let tell : line -> ref (result reading string) -> () / log, alloc, fail oom :=
 // with the percentage and the tenths of a nit, from the same functions as above.
 let answer_row : () -> str -> () / log, alloc, fail oom :=
   | _ row -> match row_in row with
-    | ok (l, r)  -> log "${value l r} ${tenths r}"
+    | ok (l, r)  -> log "${percent l r} ${tenths r}"
     | err what   -> log what
 
 let once : line -> exit / async, process, log, alloc, fail oom :=

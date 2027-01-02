@@ -31,8 +31,14 @@ let longest : u64 := 12000
 // macOS reports a change at once, so after this long it is not going to.
 let report : u64 := 2000
 
-// A fiftieth of the slider, which counts in parts of 2^24.
-let moved_far : u32 := 335544
+// A fiftieth of the slider, which counts in parts of 2^31.
+let moved_far : u32 := 42949673
+
+// The built-in display as it was at one moment: its light, and where its slider was if it said so.
+let {pub} level := (
+  light  : reading,
+  slider : option u32,
+)
 
 // The display is back, but macOS and the sensor may still be moving its brightness.
 let {pub} arrival := (
@@ -48,7 +54,7 @@ let {pub} memory : type := (
   // False once macOS has kept quiet about changes.
   tells : bool,
   // What the monitors stay matched to. Without it they take the next reading.
-  level   : option reading,
+  level   : option level,
   arrival : option arrival,
   // There was no light at the last look.
   was_off : bool,
@@ -128,16 +134,16 @@ let arrives : u64 -> arrival :=
 // Takes a look at the built-in display: its light, its slider, and whether sync is on. Gives
 // what to match, or nothing to leave the monitors as they are.
 let {pub} look :
-  mut memory -> u64 -> option reading -> option u32 -> bool -> option reading / state :=
+  mut memory -> u64 -> option reading -> option u32 -> bool -> option level / state :=
   | m now light slider is_on -> (
     match light with
       | none   -> see_dark m now slider
-      | some r -> see_light m now r is_on;
+      | some r -> see_light m now (light := r, slider := slider) is_on;
     match m.follows with
       | true  -> ()
       | false -> check_reports m now light slider;
     match (m.follows, light, m.arrival) with
-      | (true, _, _)          -> light
+      | (true,  some r, _)    -> some (light := r, slider := slider)
       | (false, some _, none) -> m.level
       | _                     -> none
   )
@@ -150,20 +156,29 @@ let see_dark : mut memory -> u64 -> option u32 -> () / state :=
   )
   | _ _ _ -> ()
 
-let see_light : mut memory -> u64 -> reading -> bool -> () / state :=
-  | m now r is_on -> (
+let see_light : mut memory -> u64 -> level -> bool -> () / state :=
+  | m now new is_on -> (
     match m.was_off with
       | true  -> wakes m now
       | false -> ();
     m.was_off := false;
-    match has_settled m now (white r) with
+    match has_settled m now (white new.light) with
       | false -> ()
       | true  -> match (m.level, is_on) with
-        | (some _, true) when m.owner_until < now -> ()
+        | (some old, true) when m.owner_until < now -> (
+          m.level := some (completed old new.slider);
+        )
         | _ -> (
-          m.level := some r;
+          m.level := some new;
         )
   )
+
+// A slider that said nothing at that moment is taken from a later look. Swift leaves it out, and
+// then a monitor that goes by it stays as it is until the owner moves the brightness again.
+let completed : level -> option u32 -> level :=
+  | old slider -> match old.slider with
+    | some _ -> old
+    | none   -> (light := old.light, slider := slider)
 
 // What the owner does while the display comes back is in the reading that is taken after it.
 let has_settled : mut memory -> u64 -> u64 -> bool / state :=

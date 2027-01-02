@@ -194,7 +194,7 @@ let rest : u32 -> () / async :=
 // The built-in display is looked up once, and again as soon as it is off or gone.
 let light_in :
   mut hold -> bool ->
-    (option (u64, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
+    (option (u32, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
   | h with_slider -> match h.built_in with
     | none -> (
       h.built_in := kit.find_built_in ();
@@ -206,7 +206,7 @@ let light_in :
 
 let read_in :
   mut hold -> bool ->
-    (option (u64, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
+    (option (u32, u64), option u32) / unsafe, state, alloc, fail oom, diverge :=
   | h with_slider -> match h.built_in with
     | none   -> (none, none)
     | some d -> match (kit.light_of d, with_slider) with
