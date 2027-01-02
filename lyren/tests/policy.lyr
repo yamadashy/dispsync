@@ -10,7 +10,7 @@ let env.core.(
   result.(ok),
   text.(str, string),
 )
-let env.deps.app.policy
+let env.deps.(app.percent.(line_of, of_light), app.policy)
 let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
 
 // Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
@@ -55,8 +55,18 @@ let value : str -> u16 :=
     | ok n when n ≤ 65535 -> u16 n
     | _                   -> 0
 
+// The monitor has 400 nits, so each percent is 4 of them.
 let at : u16 -> policy.aim :=
-  | p -> policy.lit (white := u32 p + 1, low := p, best := p, high := p)
+  | p when p ≤ 100 -> policy.lit (light_at (u32 p * 262144) false)
+  | _              -> policy.dark
+
+let light_at : u32 -> bool -> policy.light :=
+  | level has_margin -> (
+    white      := level,
+    line       := line_of 0 0,
+    from       := of_light (level := level, headroom := 8388608),
+    has_margin := has_margin,
+  )
 
 let event_of : str -> policy.event :=
   | "off"    -> policy.looked (policy.dark, true)
@@ -422,20 +432,26 @@ let ending : () -> () / ended, log, alloc, fail oom, state :=
   )
 
 let edges : () -> () / ended, log, alloc, fail oom :=
-  | () ->
+  | () -> (
     with it "keeps a value that a slightly darker or brighter display would ask for"
-      expect
-        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 49}" "49"
-      expect
-        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 51}" "51"
-      expect
-        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 48}" "50"
-      expect
-        "${policy.wanted (white := 1, low := 49, best := 50, high := 51) 100 52}" "50"
-      expect
-        "${policy.wanted (white := 1, low := 50, best := 50, high := 50) 255 0}" "128"
-      expect
-        "${policy.wanted (white := 1, low := 1, best := 1, high := 1) 65535 0}" "655"
-      expect
-        "${policy.wanted (white := 1, low := 100, best := 100, high := 100) 65535 0}"
-        "65535"
+      expect (wanted true 13002342 100 49)  "49"
+      expect (wanted true 13002342 100 48)  "50"
+      expect (wanted true 13212058 100 51)  "51"
+      expect (wanted true 13212058 100 52)  "50"
+      expect (wanted true 13107200 255 127) "127"
+      expect (wanted true 13107200 255 126) "128"
+      expect (wanted true 4294967295 255 0) "255";
+    with it "keeps none without that margin"
+      expect (wanted false 13002342 100 49)  "50"
+      expect (wanted false 13212058 100 51)  "50"
+      expect (wanted false 13107200 255 127) "128";
+    with it "takes the value that is nearest for any maximum"
+      expect (wanted false 262144     65535 0) "655"
+      expect (wanted false 26214400   65535 0) "65535"
+      expect (wanted false 13002342   255   0) "126"
+      expect (wanted true  4294967295 80    0) "80"
+  )
+
+// What the monitor should show at this level, with its maximum and what it shows now.
+let wanted : bool -> u32 -> u16 -> u16 -> string / alloc, fail oom :=
+  | has_margin level max now -> "${policy.wanted (light_at level has_margin) max now}"

@@ -32,6 +32,9 @@ struct Story {
 
     /// Nil in the stories by hand, where the light comes from the slider.
     var nits: [(at: Double, nits: Double)]? = [(0, 200)]
+    /// Where the slider is from then on, in the other stories. It has nothing to do with the light there, so that a
+    /// monitor that goes by the wrong one of them shows it.
+    var places: [(at: Double, place: Double)] = [(0, 0.43)]
     var events: [(at: Double, event: Event)] = []
     var kinds: [Kind] = []
     var end = 0.0
@@ -41,7 +44,7 @@ struct Story {
         self.init(seed: seed, company: false)
         var r = Random(state: seed &+ 1_000_000)
         (nits, events) = (nil, [(1, .sensor(r.chance(0.2)))])
-        var time = 3.0, slider = 0.5, isOn = true
+        var time = 3.0, slider = 0.51, isOn = true
         /// Moves something from one value to another in steps.
         func move(from: Double, to: Double, for took: Double, every step: Double, _ add: (Double, Double) -> Void) {
             let steps = max(1, Int(took / step))
@@ -97,10 +100,10 @@ struct Story {
                 func percent(_ range: ClosedRange<Double>) -> Double { (.random(in: range, using: &r) * 100).rounded() / 100 }
                 return r.chance(0.3) ? Calibration() : Calibration(bright: percent(-40...40), dark: percent(-25...25))
             }
-            return MonitorSettings(mode: .nits, nits: calibration())
+            return MonitorSettings(mode: r.chance(0.4) ? .percent : .nits, nits: calibration(), percent: calibration())
         }
-        for name in company ? ["DELL U2723QX", "LG"] : ["DELL U2723QX"] {
-            let max = [100, 100, 100, 100, 80, 255].randomElement(using: &r)!
+        for name in company ? ["DELL U2723QX", "LG"] : [r.chance(0.8) ? "DELL U2723QX" : "LG"] {
+            let max = [100, 100, 100, 80, 255, 600, 65535].randomElement(using: &r)!
             kinds.append(Kind(
                 name: name, max: UInt16(max), lag: [0, 0, 0.1, 0.3, 0.6, 0.9, 1.2].randomElement(using: &r)!,
                 settings: settings(), value: UInt16(Int.random(in: 0...max, using: &r))))
@@ -126,6 +129,13 @@ struct Story {
             }
         }
         end = time + 40
+        var at = 3.0
+        while at < time {
+            let from = places.last!.place, to = r.chance(0.1) ? 0 : Double.random(in: 0...1, using: &r)
+            let steps = r.chance(0.3) ? 1 : Int.random(in: 2...30, using: &r)
+            for n in 1...steps { places.append((at + Double(n) * 0.1, n == steps ? to : from + (to - from) * Double(n) / Double(steps))) }
+            at += Double(steps) * 0.1 + Double.random(in: 1...20, using: &r)
+        }
     }
 
     /// As the display gives it: a whole number of 1/65536 nits.
@@ -172,9 +182,13 @@ class World {
     var settings: [MonitorSettings]
     private var events: ArraySlice<(at: Double, event: Story.Event)>
     /// Where the slider of the built-in display is, if the story is by hand.
-    var place = 0.5
+    var place = 0.51
     private var isLidOpen = true, macOSTells = true
-    var slider: Double? { story.nits == nil && isLidOpen ? place : nil }
+    /// macOS gives a Float.
+    var slider: Double? {
+        let place = story.nits == nil ? place : story.places.last { $0.at <= time }!.place
+        return isLidOpen ? Double(Float(place)) : nil
+    }
     var level: UInt64 { story.level(at: time, slider: slider) }
 
     init(_ story: Story, at start: Double) {
@@ -269,6 +283,8 @@ final class LyrenWorld: World {
     private var lines = ["sync on"]
     private var sleeps = 0.0
     private var last = Status()
+    /// Requests to another monitor than the first in the list.
+    private(set) var others = 0
     /// Lines of the program that nobody expects.
     private(set) var strange: [String] = []
 
@@ -334,7 +350,7 @@ final class LyrenWorld: World {
         let words = line.split(separator: " ", maxSplits: 2).map(String.init)
         switch words[0] {
         case "light":
-            let level = level, place = slider.map { "\(Int(($0 * 16_777_216).rounded(.up)))" }
+            let level = level, place = slider.map { "\(Int(($0 * 2_147_483_648).rounded(.up)))" }
             return (level > 0 ? "\(level) " : "- ") + (level > 0 && words[1] == "false" ? "-" : place ?? "-")
         case "slide":
             place = Double(words[1])! / 10000
@@ -374,6 +390,7 @@ final class LyrenWorld: World {
 
     private func at(_ place: String) -> Monitor? {
         guard let place = Int(place), found.indices.contains(place) else { return nil }
+        if place > 0 { others += 1 }
         return found[place]
     }
 
@@ -396,7 +413,7 @@ final class LyrenWorld: World {
     }
 
     private func write(_ who: Int) {
-        lines.append("settings \(who) nits \(settings[who].nits.bright) \(settings[who].nits.dark)")
+        lines.append(SyncProgram.line(for: settings[who], key: "\(who)"))
     }
 
     override func tell(_ event: Story.Event) {
@@ -436,14 +453,14 @@ func tell(_ seed: UInt64, byHand: Bool, _ program: URL) throws {
 }
 
 /// Swift beside a second one. One that only starts later shows how much comes from chance, since it then looks at other times.
-/// Returns false if a rule was broken that has no exceptions, if the program in Lyren ends at another value than Swift on a
-/// monitor that goes to 100, or if more than one story in a hundred ends with another problem, switch or place of the slider,
-/// or if that many more show another value than the monitor has, which happens to Swift too.
+/// Returns false if a rule was broken that has no exceptions, if the program in Lyren ends at another value than Swift, or if
+/// more than one story in a hundred ends with another problem, switch or place of the slider, or if that many more show another
+/// value than the monitor has, which happens to Swift too.
 func compare(_ count: Int, byHand: Bool, _ program: URL?) throws -> Bool {
     struct Sum {
         var sliders = 0, told = 0
         var sends = (0, 0), reads = (0, 0), same = 0, problems = [String: Int](), switches = 0, shown = (0, 0)
-        var ends = [Int: Int](), otherEnds = [Int: Int](), farthest: [Int] = [], broken: [String] = []
+        var ends = [Int: Int](), farthest: [Int] = [], broken: [String] = []
     }
     let lock = NSLock()
     var total = Sum()
@@ -469,11 +486,11 @@ func compare(_ count: Int, byHand: Bool, _ program: URL?) throws -> Bool {
         if swift.status.syncOn != other.status.syncOn { total.switches += 1 }
         if swift.status.canTellUserChanges != other.status.canTellUserChanges { total.told += 1 }
         if abs(swift.place - other.place) > 1e-6 { total.sliders += 1 }
-        // While the built-in display is off they keep what came last on its way down.
-        if problems == ["fine", "fine"], swift.level > 0, other.level > 0 {
+        // While the built-in display is off they keep what came last on its way down. One that has given way keeps the other's.
+        if problems == ["fine", "fine"], swift.status.syncOn == other.status.syncOn, swift.level > 0, other.level > 0 {
             let apart = abs(Int(a.value) - Int(b.value))
-            if a.kind.max == 100 { total.ends[apart, default: 0] += 1 } else { total.otherEnds[apart, default: 0] += 1 }
-            if apart > (a.kind.max == 100 ? 0 : 3) { total.farthest.append(seed) }
+            total.ends[apart, default: 0] += 1
+            if apart > 0 { total.farthest.append(seed) }
             if swift.status.monitors.first?.value != Int(a.value) { total.shown.0 += 1 }
             if other.status.monitors.first?.value != Int(b.value) { total.shown.1 += 1 }
         }
@@ -485,8 +502,7 @@ func compare(_ count: Int, byHand: Bool, _ program: URL?) throws -> Bool {
     print("""
         Swift -> \(program == nil ? "Swift, started 71 ms later" : "Lyren"), \(count) stories\(byHand ? " by hand" : "")
           sends \(total.sends.0) -> \(total.sends.1), reads \(total.reads.0) -> \(total.reads.1), \(total.same) times the same values in the same order
-          apart at the end by, maximum 100:     \(listed(total.ends))
-          apart at the end by, another maximum: \(listed(total.otherEnds))
+          apart at the end by \(listed(total.ends))
           another problem at the end: \(total.problems), another switch: \(total.switches), shows another value than the monitor: \(total.shown.0) -> \(total.shown.1)
         """)
     if byHand { print("  another place of the slider of the built-in display: \(total.sliders), follows the sensor since macOS keeps quiet: \(total.told) differ") }
@@ -496,7 +512,7 @@ func compare(_ count: Int, byHand: Bool, _ program: URL?) throws -> Bool {
     return total.broken.isEmpty && (program == nil || total.ends.keys.allSatisfy { $0 == 0 } && others * 100 <= count)
 }
 
-/// The program must not touch a monitor that it does not follow yet.
+/// The program must not touch a monitor that it does not follow yet, which is every one that has another before it.
 func leavesOthersAlone(_ count: Int, _ program: URL) -> Bool {
     let lock = NSLock()
     var touched = 0, sends = 0, strange: [String] = []
@@ -505,11 +521,11 @@ func leavesOthersAlone(_ count: Int, _ program: URL) -> Bool {
         try! world.run()
         lock.lock()
         defer { lock.unlock() }
-        touched += world.monitors[1].sends.count + world.monitors[1].reads
-        sends += world.monitors[0].sends.count
+        touched += world.others
+        sends += world.monitors.map(\.sends.count).reduce(0, +)
         strange += world.strange.map { "\(seed): said \($0)" }
     }
-    print("With a second monitor, \(count) stories: \(sends) sends to the one that it follows, \(touched) requests to the other")
+    print("With a second monitor, \(count) stories: \(sends) sends to the first, \(touched) requests to one behind it")
     strange.prefix(5).forEach { print("  BROKEN, story \($0)") }
     return touched == 0 && sends > 0 && strange.isEmpty
 }

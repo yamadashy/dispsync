@@ -8,7 +8,7 @@ let env.core.(
   text.(string),
 )
 let env.deps.app.adjustments.(line_in, row_in)
-let env.deps.app.percent.(headroom, level, line, reading, shown, value)
+let env.deps.app.percent.(headroom, level, line, percent, reading, shown)
 let env.deps.app.readings.(headroom_in, level_of, same)
 let env.std.testing.(expect, it, suite)
 
@@ -22,7 +22,7 @@ let headroom_said : result headroom string -> string / alloc, fail oom :=
 
 // A line, as its percentages at 0 and at 400 nits.
 let ends : result line string -> string / alloc, fail oom :=
-  | (ok l) -> "${value l (level := 0, headroom := 8388608)} ${value l (level := 26214400, headroom := 8388608)}"
+  | (ok l) -> "${percent l (level := 0, headroom := 8388608)} ${percent l (level := 26214400, headroom := 8388608)}"
   | (err what) -> what
 
 let row_said : result (line, reading) string -> string / alloc, fail oom :=

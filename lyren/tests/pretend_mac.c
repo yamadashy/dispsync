@@ -96,7 +96,7 @@ int32_t CGGetOnlineDisplayList(uint32_t most, uint32_t *ids, uint32_t *count) {
 uint32_t CGDisplayIsBuiltin(uint32_t id) { return id == 1; }
 uint32_t CGDisplayIsOnline(uint32_t id) { return id == 1 ? mac->is_lid_open : mac->monitors[id - 2].is_there; }
 int32_t DisplayServicesGetBrightness(uint32_t id, float *value) {
-    if (id != 1 || !mac->is_lid_open) return -1;
+    if (id != 1 || !mac->is_lid_open || !(mac->slider >= 0)) return -1;
     *value = mac->slider;
     return 0;
 }

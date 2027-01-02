@@ -17,7 +17,11 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.deps.(app.aim.(aim_of), app.percent.(level, line_of), app.policy)
+let env.deps.(
+  app.aim.(aim_of, exact_of),
+  app.percent.(line_of, of_light, reading),
+  app.policy,
+)
 let env.std.(fs, host.(argument, exit, failure, success), parse, text, vec)
 
 let holds := (
@@ -243,11 +247,10 @@ let lowered : u64 -> u64 -> u64 :=
 
 let aim_at : bool -> u64 -> policy.aim :=
   | exact n when (0 < n) ∧ (n < 65536) -> (
-    let a := aim_of (line_of 0 0) (level := n * 65536, headroom := 8388608);
-    match (exact, a) with
-      | (true, policy.lit l) ->
-        policy.lit (white := l.white, low := l.best, best := l.best, high := l.best)
-      | _                    -> a
+    let r := reading (level := u32 (n * 65536), headroom := 8388608);
+    match exact with
+      | true  -> exact_of (line_of 0 0) (of_light r) r
+      | false -> aim_of (line_of 0 0) r
   )
   | _ _ -> policy.dark
 

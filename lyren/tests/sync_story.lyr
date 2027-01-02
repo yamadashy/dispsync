@@ -88,13 +88,14 @@ let number : str -> u64 :=
 
 // The level and the slider, with a minus for what there is not.
 let light :
-  bool -> (u64, (option (u64, u64), option u32)) / io, state, alloc, fail oom :=
+  bool -> (u64, (option (u32, u64), option u32)) / io, state, alloc, fail oom :=
   | with_slider -> (
     let (t, said) := asked "light ${with_slider}";
     match text.cut " " (string.view said) with
-      | some ("-",   slider) -> (t, (none, place slider))
-      | some (level, slider) -> (t, (some (number level, 8388608), place slider))
       | none                 -> (t, (none, none))
+      | some (level, slider) -> match place level with
+        | some n -> (t, (some (n, 8388608), place slider))
+        | none   -> (t, (none, place slider))
   )
 
 let place : str -> option u32 :=

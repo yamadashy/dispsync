@@ -25,20 +25,24 @@ refuse() (
 )
 changes=()
 change() { refuse "$@" & changes+=($!); }
-# The value is the right one, and from 0 to 100.
-change over     nits percent.lyr  N30 's/300 < raised/301 < raised/'
-change under    nits percent.lyr  N31 's/200 ≤ raised/199 ≤ raised/'
-change top      nits percent.lyr  N30 's/(level, gain, base, whole, 100)/(level, gain, base, whole, 99)/'
-change other    nits percent.lyr  N31 's/(level, gain, base, whole, p)$/(0, gain, base, whole, p)/'
-# It never falls.
-change falls    nits percent.lyr  N31 's/(raised - 200)/(300 - raised)/'
+# The percentage is the right one, and from 0 to 100.
+change over     nits percent.lyr  N31 's/when 300 \* whole ≤ sum -> (level, gain, base, whole, 100 \* whole)/when 300 * whole ≤ sum -> (level, gain, base, whole, sum - 200 * whole)/'
+change under    nits percent.lyr  N31 's/when sum ≤ 200 \* whole ->/when sum ≤ 199 * whole ->/'
+change top      nits percent.lyr  N30 's/(level, gain, base, whole, 100 \* whole)/(level, gain, base, whole, 99 * whole)/'
+change other    nits percent.lyr  N31 's/(level, gain, base, whole, sum - 200 \* whole)/(0, gain, base, whole, sum - 200 * whole)/'
+# The value is this share of the maximum, to the nearest, and not above it.
+change rounds   nits percent.lyr  N31 's/u128 max \* u128 over2 + 50 \* u128 whole/u128 max * u128 over2 + 49 * u128 whole/'
+change unscaled nits percent.lyr  N30 's/div (u128 max \* u128 over + 50 \* u128 whole)/div (100 * u128 over + 50 * u128 whole)/'
+# Neither ever falls.
+change falls    nits percent.lyr  N31 's/sum - 200 \* whole)$/300 * whole - sum)/'
 change order    law  never_falls.lyr N30 's/(n ≤ n2) ∧/(n2 ≤ n) ∧/'
 change base     law  never_falls.lyr N30 's/ ∧ (b = b2) ∧/ ∧/'
-change loose    law  answer.lyr   N30 '/(p = 100) ∨/d'
+change loose    law  answer.lyr   N31 '/(over = 100 \* whole) ∨/d'
+change swaps    law  never_falls.lyr N31 's/(p, q) -> in_order p q/(p, q) -> in_order q p/'
 # Nothing overflows, and the readings are within the limits this needs.
-change rise     nits percent.lyr  N31 's/rise \* 8,/rise * 9,/'
+change rise     nits percent.lyr  N31 's/u64 rise \* 8)/u64 rise * 9)/'
 change headroom nits percent.lyr  N31 's/(0 < n) ∧ (n ≤ 2147483648)/n ≤ 2147483648/'
-change level    nits readings.lyr N31 's/| ok n when n ≤ 4294967295 -> ok n/| ok n -> ok n/'
+change level    nits readings.lyr N30 's/| ok n when n ≤ 4294967295 -> ok (u32 n)/| ok n -> ok (u32 n)/'
 change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| ok n -> ok n/'
 # No value goes to a monitor that was not compared with its maximum, or with a made-up one.
 change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
@@ -80,9 +84,6 @@ change hurries  follow follow.lyr N30 's/^let stepped :$/let hurry : mut policy.
 # Without a light of the built-in display no value for the monitor can be calculated, and the policy has to say what then.
 change unseen   follow policy.lyr N30 '/^let move /,/^$/{/^    | dark /d;}' "Some values match nothing here, such as dark"
 change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  *-> resting s$/    | dark  -> changing s s.value (wanted s.aim s.max s.value) s.max s.sent_ago/' "Expected light, found aim"
-# The value for the monitor is the percentage of its maximum, to the nearest.
-change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (p * max + 49) 100/'
-change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
 # What the owner asks for with the slider goes the same way as what sync sends.
 change slid     follow policy.lyr N31 's/^    | by_hand (some to) -> changing s s.value to s.max s.sent_ago$/    | by_hand (some to) -> send (s.value, to, s.max, s.sent_ago)/'
 # The engine of the app: what only reads cannot change a monitor, and nothing but i2c.lyr can make
