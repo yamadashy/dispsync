@@ -1,0 +1,153 @@
+// The engine of sync.lyr in a pretended world. Every request goes out as a line, and the next
+// line that comes in is the answer. It starts with the time of that world in milliseconds. So
+// whoever answers decides how long everything takes, and hours pass in no time. This program
+// has no function that reaches a display. stories.swift has the worlds.
+let env.core.(
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, effect, fail, state),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(u16, u32, u64, u8),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.deps.(app.syncing, app.world)
+let env.std.(host.(exit, print, read_input_into), num.u64, text, vec)
+
+let main : () -> exit / io, state, alloc, fail oom, diverge :=
+  | () -> with pretended 0
+    syncing.run true
+
+let requests : effect := (
+  world.now,
+  world.light,
+  world.find,
+  world.about,
+  world.ask,
+  world.change,
+  world.pause,
+  world.listen,
+  world.say,
+)
+
+// The state is the time. A request cannot fail, so without memory it gets the answer of a
+// world with nothing in it.
+let pretended :
+  u64 -> (() -> a / (requests, state, e)) -> a / io, state, alloc, diverge, e :=
+  | t (world.now   () k)   -> k t t
+  | t (world.light () k)   -> match with attempt (light ()) with
+    | ok (t, found) -> k t found
+    | err _         -> k t none
+  | t (world.find keeps k) -> match with attempt (find keeps) with
+    | ok (t, found) -> k t found
+    | err _         -> k t (0, false)
+  | t (world.about n k)    -> match with attempt (about n) with
+    | ok (t, who) -> k t who
+    | err _       -> k t (world.monitor (id := "", key := "", name := ""))
+  | t (world.ask n k) -> match with attempt (ask n) with
+    | ok (t, what) -> k t what
+    | err _        -> k t world.failed
+  | t (world.change (n, to) k) -> match with attempt (change n to) with
+    | ok (t, went) -> k t went
+    | err _        -> k t world.left
+  | t (world.pause ms k)  -> match with attempt (pause ms) with
+    | ok t  -> k t ()
+    | err _ -> k t ()
+  | t (world.listen ms k) -> match with attempt (listen ms) with
+    | ok (t, said) -> k t said
+    | err _        -> k t world.ended
+  | t (world.say line k)  -> match with attempt (say line) with
+    | ok t  -> k t true
+    | err _ -> k t false
+  | _ x -> x
+
+// Says a line and gives the time and the rest of the answer.
+let asked : string -> (u64, string) / io, state, alloc, fail oom :=
+  | line -> (
+    let _    := print "${line}\n";
+    let data := mut (vec.empty ());
+    let _    := read_input_into 4096 data;
+    let said := match str.from_utf8 (vec.view data) with
+      | ok said -> text.trim said
+      | err _   -> "";
+    match text.cut " " said with
+      | some (time, rest) -> (number time, "${rest}")
+      | none              -> (number said, "")
+  )
+
+let number : str -> u64 :=
+  | said -> match u64.parse said with
+    | ok n  -> n
+    | err _ -> 0
+
+let light : () -> (u64, option (u64, u64)) / io, state, alloc, fail oom :=
+  | () -> (
+    let (t, said) := asked "light";
+    match text.cut " " (string.view said) with
+      | some (level, headroom) -> (t, some (number level, number headroom))
+      | none -> (t, none)
+  )
+
+let find : bool -> (u64, (u32, bool)) / io, state, alloc, fail oom :=
+  | keeps -> (
+    let (t, said) := asked "find ${keeps}";
+    match text.cut " " (string.view said) with
+      | some ("0", "true") -> (t, (0, true))
+      | some ("1", _)      -> (t, (1, true))
+      | some ("2", _)      -> (t, (2, true))
+      | _                  -> (t, (0, false))
+  )
+
+let about : u32 -> (u64, world.monitor) / io, state, alloc, fail oom :=
+  | n -> (
+    let (t, said) := asked "about ${n}";
+    match text.cut " " (string.view said) with
+      | some (key, name) -> (
+        t,
+        world.monitor (id := "${key}/${name}", key := "${key}", name := "${name}"),
+      )
+      | none -> (t, world.monitor (id := "", key := "", name := ""))
+  )
+
+let ask : u32 -> (u64, world.answer) / io, state, alloc, fail oom :=
+  | n -> (
+    let (t, said) := asked "ask ${n}";
+    match string.view said with
+      | "failed" -> (t, world.failed)
+      | "gone"   -> (t, world.gone)
+      | _        -> (t, world.said said)
+  )
+
+let change : u32 -> u16 -> (u64, world.outcome) / io, state, alloc, fail oom :=
+  | n to -> (
+    let (t, said) := asked "change ${n} ${to}";
+    match string.view said with
+      | "sent" -> (t, world.sent)
+      | "left" -> (t, world.left)
+      | _      -> (t, world.not_sent)
+  )
+
+let pause : u32 -> u64 / io, state, alloc, fail oom :=
+  | ms -> (
+    let (t, _) := asked "pause ${ms}";
+    t
+  )
+
+// The text of the app is one line here, whose end stays away.
+let listen : u32 -> (u64, world.heard) / io, state, alloc, fail oom :=
+  | ms -> (
+    let (t, said) := asked "listen ${ms}";
+    match text.cut " " (string.view said) with
+      | some ("text", line) -> (t, world.text "${line}\n")
+      | _ -> match string.view said with
+        | "quiet" -> (t, world.quiet)
+        | _       -> (t, world.ended)
+  )
+
+let say : string -> u64 / io, state, alloc, fail oom :=
+  | line -> (
+    let (t, _) := asked "say ${line}";
+    t
+  )

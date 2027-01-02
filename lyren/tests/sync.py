@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Runs the program of sync.lyr as the app does, on the Mac that pretend_mac.c plays.
+
+sync.sh builds that and calls this. Each test has a Mac of its own, and they run side by side.
+Usage: tests/sync.py PROGRAM [NAME...]
+"""
+import ctypes
+import json
+import mmap
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+program, names = os.path.abspath(sys.argv[1]), sys.argv[2:]
+
+
+class Monitor(ctypes.Structure):  # as in pretend_mac.h
+    _fields_ = [(name, ctypes.c_uint32) for name in "is_there answers takes hangs value max reads sends era".split()]
+    _fields_ += [("name", ctypes.c_char * 32), ("sent", ctypes.c_double * 2 * 4096)]
+
+
+class Mac(ctypes.Structure):
+    _fields_ = [("nits", ctypes.c_double), ("headroom", ctypes.c_double), ("is_lid_open", ctypes.c_uint32),
+                ("wrong", ctypes.c_uint32), ("monitors", Monitor * 2)]
+
+
+class Run:
+    """The program and its Mac, which has a Dell at 30 and 200 nits, so the Dell should get 50."""
+
+    def __init__(self, *arguments, settings="nits 0 0", wrapper=()):
+        self.file = tempfile.NamedTemporaryFile()
+        self.file.truncate(ctypes.sizeof(Mac))
+        self.mac = Mac.from_buffer(mmap.mmap(self.file.fileno(), ctypes.sizeof(Mac)))
+        self.mac.nits, self.mac.headroom, self.mac.is_lid_open = 200, 2, 1
+        self.dell, self.other = self.mac.monitors
+        self.plug(self.dell, b"DELL U2723QX", 30)
+        self.settings, self.status, self.ended = settings, {}, threading.Event()
+        self.asked, self.answers = [], True
+        self.process = subprocess.Popen(
+            [*wrapper, program, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+            env={**os.environ, "PRETEND_MAC": self.file.name})
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def plug(self, monitor, name, value):
+        monitor.name, monitor.value, monitor.max = name, value, 100
+        monitor.is_there = monitor.answers = monitor.takes = 1
+
+    def read(self):
+        for line in self.process.stdout:
+            what, _, rest = line.decode().rstrip("\n").partition(" ")
+            if what == "status":
+                self.status = json.loads(rest)
+            elif what == "settings":
+                self.key = rest.split(" ")[0]
+                self.asked.append(self.key)
+                if self.answers:
+                    self.say(f"settings {self.key} {self.settings}")
+        self.ended.set()
+
+    def say(self, *lines):
+        self.process.stdin.write("".join(line + "\n" for line in lines).encode())
+
+    def until(self, what, is_true):
+        end = time.monotonic() + 60  # Only for a program that never does it.
+        while not is_true():
+            assert time.monotonic() < end and self.process.poll() is None, \
+                f"waited until {what}: {self.status}, ended {self.process.poll()}, it has {self.dell.value}"
+            time.sleep(0.01)
+
+    def shows(self, value):
+        self.until(f"it shows {value}", lambda: self.dell.value == value)
+
+    def settles(self, value):
+        """It shows the value, and the request came twice and was read back."""
+        self.shows(value)
+        time.sleep(1)
+
+    def tells(self, what, is_true):
+        self.until(what, lambda: bool(self.status.get("monitors")) and is_true(self.status["monitors"][0]))
+
+    def problem(self, name):
+        self.tells(name or "no problem", lambda monitor: monitor.get("problem") == name)
+
+    def quiet(self, seconds):
+        """Nothing is asked and nothing is sent for that long."""
+        before = [(m.reads, m.sends) for m in self.mac.monitors]
+        time.sleep(seconds)
+        assert before == [(m.reads, m.sends) for m in self.mac.monitors], "it asks or sends"
+
+    def ends(self, status):
+        found = self.process.wait(60)
+        assert found == status, f"it ends with {found}"
+
+
+def follows():
+    run = Run()
+    run.quiet(0.5)  # Before the app says anything.
+    run.say("sync on")
+    run.shows(50)
+    run.mac.nits = 100
+    run.shows(25)
+    run.tells("its status", lambda monitor: monitor["value"] == 25)
+    assert run.status["syncOn"] and run.status["nits"] == 100 and run.status["monitors"][0]["maxValue"] == 100
+    run.say(f"settings {run.key} nits 0.000000 20.000000")  # as the app writes it
+    run.shows(40)  # 25 % and three quarters of the 20 at the dark end.
+    run.say(f"settings {run.key} nits 0.000000 -20.000000")
+    run.shows(10)
+    return run
+
+
+def other_maximum():
+    run = Run()
+    run.dell.max = 600
+    run.say("sync on")
+    run.shows(300)
+    run.mac.nits = 400
+    run.shows(600)
+    return run
+
+
+def only_reads():
+    """Without sync, and with no-write."""
+    run = Run()
+    run.say("panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    run.dell.value = 31
+    run.tells("its new value", lambda monitor: monitor["value"] == 31)
+    run.say("panel off")
+    time.sleep(0.5)
+    run.quiet(1)
+    assert run.dell.sends == 0
+    return run
+
+
+def no_write():
+    run = Run("no-write")
+    run.say("sync on", "panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    run.mac.nits = 300
+    run.until("its nits", lambda: run.status["nits"] == 300)
+    time.sleep(1)
+    assert run.dell.sends == 0
+    return run
+
+
+def hangs():
+    run = Run()
+    run.say("sync on")
+    run.shows(50)
+    run.dell.hangs = 1
+    run.mac.nits = 100
+    run.ends(-14)  # SIGALRM
+    return run
+
+
+def lines_in_parts():
+    run = Run()
+    run.say("panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    for part in ("sy", "nc o", "ff\npanel off\nsync", " on\npan"):
+        run.process.stdin.write(part.encode())
+        time.sleep(0.1)
+    run.shows(50)
+    run.until("it has read them", lambda: run.status["lines"] == 5)  # With the one that has the settings.
+    return run
+
+
+def comes_and_goes():
+    run = Run()
+    run.say("sync on")
+    run.shows(50)
+    run.dell.is_there = 0
+    run.say("displays")
+    run.until("it is gone", lambda: run.status.get("problem") == "notConnected")
+    run.plug(run.dell, b"DELL U2723QX", 10)
+    run.say("displays")
+    run.shows(50)
+    run.dell.answers = 0
+    run.mac.nits = 100
+    run.problem("noAnswer")
+    run.dell.answers = 1
+    run.shows(25)
+    run.problem(None)
+    return run
+
+
+def connects_again():
+    """macOS has made a new connection, and the display is the same."""
+    run = Run()
+    run.say("sync on")
+    run.settles(50)
+    run.dell.era += 1
+    run.mac.nits = 100
+    run.shows(25)
+    run.problem(None)
+    return run
+
+
+def swapped():
+    """Another monitor on the same port, and macOS has not said so yet."""
+    run = Run()
+    run.say("sync on")
+    run.settles(50)
+    before = run.dell.sends, run.dell.reads
+    run.dell.name = b"LG ULTRAFINE"
+    run.mac.nits = 100
+    run.problem("notYet")
+    assert before == (run.dell.sends, run.dell.reads), "it asks or sets the other one"
+    return run
+
+
+def all_lines_first():
+    """It does not act on an old line while newer ones wait, also if there are many."""
+    run = Run()
+    run.say("panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    run.say("sync on", *[f"settings {run.key} nits {n % 40} 0" for n in range(1000)], "sync off")
+    run.until("it has read them", lambda: run.status["lines"] == 1004)
+    assert run.dell.sends == 0
+    return run
+
+
+# In place of the app, so that it can be killed without an end of the program's input.
+stand_in = [sys.executable, "-c", "import subprocess, sys; subprocess.Popen(sys.argv[1:]).wait()"]
+
+
+def app_dies():
+    """The app is killed, and the program has not noticed the end of its input yet."""
+    run = Run(wrapper=stand_in)
+    run.say("sync on")
+    run.settles(50)
+    run.process.kill()
+    run.process.wait()
+    sends = run.dell.sends
+    run.mac.nits = 100
+    assert run.ended.wait(60), "it goes on without the app"
+    assert run.dell.sends == sends, "it sends without the app"
+    return run
+
+
+def app_dies_while_it_asks():
+    run = Run(wrapper=stand_in)
+    run.dell.answers = 2
+    run.say("sync on")
+    run.problem("noAnswer")
+    reads = run.dell.reads
+    run.until("it asks again", lambda: run.dell.reads > reads)
+    run.process.kill()
+    run.process.wait()
+    reads = run.dell.reads
+    assert run.ended.wait(60), "it goes on without the app"
+    assert run.dell.reads <= reads + 1, "it asks without the app"
+    return run
+
+
+def sleeps():
+    run = Run()
+    run.say("sync on")
+    run.shows(50)
+    run.say("sleep")
+    time.sleep(1)
+    run.mac.nits = 100
+    run.quiet(1)
+    run.say("wake")
+    run.quiet(1)  # Monitors need a moment.
+    run.shows(25)
+    return run
+
+
+def lid_closed():
+    run = Run()
+    run.say("sync on")
+    run.shows(50)
+    run.mac.is_lid_open = 0
+    run.until("it is off", lambda: run.status.get("problem") == "builtInOff")
+    sends = run.dell.sends
+    run.mac.nits = 100
+    time.sleep(1)
+    assert run.dell.sends == sends
+    run.mac.is_lid_open = 1
+    run.shows(25)
+    return run
+
+
+def gives_way():
+    run = Run()
+    run.say("sync on", "panel on")
+    run.shows(50)
+    time.sleep(1.5)
+    run.dell.value = 80
+    run.shows(50)  # It may have been the buttons of the monitor.
+    time.sleep(1.5)
+    run.dell.value = 80
+    run.problem("conflict")
+    run.until("sync is off", lambda: not run.status["syncOn"])
+    sends = run.dell.sends
+    run.mac.nits = 100
+    time.sleep(1)
+    assert run.dell.sends == sends and run.dell.value == run.status["monitors"][0]["value"] == 80
+    run.say("sync on")
+    run.shows(25)
+    run.problem(None)
+    return run
+
+
+def not_yet():
+    """Monitors by percentage are left alone, and so are all but the first."""
+    run = Run(settings="percent")
+    run.plug(run.other, b"LG ULTRAFINE", 40)
+    run.say("sync on", "panel on")
+    run.until("both are there", lambda: len(run.status.get("monitors", [])) == 2)
+    run.quiet(1)
+    assert [monitor.get("problem") for monitor in run.status["monitors"]] == ["notYet", "notYet"]
+    run.say(f"settings {run.status['monitors'][0]['settingsKey']} nits 0 0")
+    run.shows(50)
+    assert run.other.reads == run.other.sends == 0 and run.status["monitors"][1]["problem"] == "notYet"
+    return run
+
+
+def first_of_two():
+    """Of two that it could follow it takes the first, and no other while it does not know about that one."""
+    run = Run()
+    run.plug(run.other, b"DELL U2723QE", 40)
+    run.say("sync on")
+    run.until("both are there", lambda: len(run.status.get("monitors", [])) == 2)
+    followed, left = (run.other, run.dell) if "U2723QE" in run.status["monitors"][0]["name"] else (run.dell, run.other)
+    run.until("the first shows 50", lambda: followed.value == 50)
+    assert left.reads == left.sends == 0 and run.status["monitors"][1]["problem"] == "notYet"
+    assert "value" not in run.status["monitors"][1]
+    return run
+
+
+def newcomer():
+    """One that comes before the other in the list, whose settings come late."""
+    run = Run()
+    run.say("sync on")
+    run.settles(50)
+    run.answers = False
+    run.plug(run.other, b"DELL U2723QE", 40)
+    before = run.dell.sends
+    run.say("displays")
+    run.until("it asks for the settings", lambda: len(run.asked) == 2)
+    run.mac.nits = 100
+    time.sleep(1)
+    assert run.dell.sends == before and run.other.reads == 0
+    run.say(f"settings {run.asked[1]} nits 0 0")
+    run.until("the new one shows 25", lambda: run.other.value == 25)
+    assert run.dell.sends == before
+    return run
+
+
+def nobody_reads():
+    run = Run()
+    run.say("sync on")
+    run.shows(50)
+    other = Run()
+    other.process.stdout.close()
+    other.say("sync on")
+    other.ends(1)
+    return run
+
+
+def check(test):
+    try:
+        run = test()
+        if run.process.poll() is None:
+            run.process.stdin.close()  # The app is gone.
+            run.ends(0)
+        assert run.mac.wrong == 0, "it sent something that is no request for the brightness"
+        for monitor in run.mac.monitors:
+            times = [at for at, _ in monitor.sent[:monitor.sends // 2]]
+            assert all(b - a >= 0.15 for a, b in zip(times, times[1:])), "less than 150 ms between two values"
+        return True
+    except Exception as error:
+        print(f"FAIL {test.__name__}: {type(error).__name__}: {error}")
+        return False
+
+
+tests = [follows, other_maximum, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
+         connects_again, swapped, sleeps, lid_closed, gives_way, not_yet, first_of_two, newcomer, nobody_reads, app_dies,
+         app_dies_while_it_asks]
+tests = [test for test in tests if not names or test.__name__ in names]
+with ThreadPoolExecutor(len(tests)) as pool:
+    fine = list(pool.map(check, tests))
+print(f"{sum(fine)} of {len(fine)} runs are as they should be")
+sys.exit(not all(fine))
