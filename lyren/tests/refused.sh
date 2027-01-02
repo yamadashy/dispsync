@@ -20,7 +20,7 @@ refuse() (
     *)   said=$("$lyr" build "//app:$2" --profile dev 2>&1) ;;
   esac && { echo "FAIL $1 was not refused"; exit 1; }
   # In a file of the program. N31 is called a warning, but nothing is built.
-  [[ $said =~ (^|/|$'\n')app/[a-z_]+\.lyr:[0-9]+:[0-9]+\ +(error|warning)\[$4\]\ ([^$'\n']*) && ${BASH_REMATCH[3]} = "${6-}"* ]] ||
+  [[ $said =~ (^|/|$'\n')app/[a-z0-9_]+\.lyr:[0-9]+:[0-9]+\ +(error|warning)\[$4\]\ ([^$'\n']*) && ${BASH_REMATCH[3]} = "${6-}"* ]] ||
     { echo "FAIL $1 was refused with something else: $said"; exit 1; }
 )
 changes=()
@@ -83,8 +83,14 @@ change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  -> restin
 # The value for the monitor is the percentage of its maximum, to the nearest.
 change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (p * max + 49) 100/'
 change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
+# The engine of the app: what only reads cannot change a monitor, and nothing but i2c.lyr can make
+# a connection, a reply or an order.
+change watches  sync syncing.lyr N30 's/^      | now when now < due -> rested rest$/      | now when now < due -> (let _ := world.change (place, 50); rested rest)/' "Calling world.change has the effect change"
+change ordered  sync i2c.lyr N30 's/match ddc.order_after (string.view c.reply) value with/match some (ddc.set_order 65535 value) with/' "ddc has no public name set_order"
+change linked   sync sync.lyr N30 's/l.connection := i2c.open l.monitor.proxy;/l.connection := some (i2c.connection (handle := 1, reply := ""));/' "This type keeps its representation private to its module"
 for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
 [ -z "${bad:-}" ] || exit 1
 # Only these start the helper. No type says this for nits and for what is outside of the handlers.
 [ "$(grep -l '"dispsync-ddc"' app/*.lyr | xargs)" = "app/bus.lyr app/mac.lyr" ] || { echo "FAIL another file starts dispsync-ddc"; exit 1; }
+[ "$(grep -l 'IOAVService' app/*.lyr)" = app/i2c.lyr ] || { echo "FAIL another file names the functions for I2C"; exit 1; }
 echo "${#changes[@]} changes refused"

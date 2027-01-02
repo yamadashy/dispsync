@@ -93,12 +93,21 @@ compare_sync() {
     "$(grep -c ' sets ' "$dir/sync.exact") values sent without the margin, $(grep -c ' sets ' "$dir/sync.lyren") with it"
 }
 
+# Made-up days through SyncEngine.swift and the engine in Lyren, see stories.swift.
+compare_engine() {
+  swiftc -O -parse-as-library $core/*.swift lyren/tests/stories.swift -o "$dir/stories"
+  (cd lyren && "$lyr" build --dialect full tests/sync_story.lyr --out "$dir/sync_story") > /dev/null
+  "$dir/stories" "$dir/sync_story" 400 || { echo "FAIL the engines differ"; return 1; }
+}
+
 (compare_nits) > "$dir/nits.log" 2>&1 & nits=$!
 (compare_ddc) > "$dir/ddc.log" 2>&1 & ddc=$!
 (compare_sync) > "$dir/sync.log" 2>&1 & sync=$!
+(compare_engine) > "$dir/engine.log" 2>&1 & engine=$!
 failed=0
 wait $nits || failed=1
 wait $ddc || failed=1
 wait $sync || failed=1
-cat "$dir/nits.log" "$dir/ddc.log" "$dir/sync.log"
+wait $engine || failed=1
+cat "$dir/nits.log" "$dir/ddc.log" "$dir/sync.log" "$dir/engine.log"
 exit $failed

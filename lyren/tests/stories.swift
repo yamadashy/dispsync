@@ -1,0 +1,432 @@
+// Takes SyncEngine.swift and the engine in Lyren through the same made-up events, in a world with
+// its own time, and compares what the monitor gets. No display is needed, and neither side can
+// reach one. scripts/lyren-compare.sh runs it.
+// Usage: stories PROGRAM COUNT        COUNT random stories
+//        stories PROGRAM COUNT SEED   one of them, with all that is sent
+import Foundation
+
+struct Random: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {  // SplitMix64
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    mutating func chance(_ share: Double) -> Bool { Double.random(in: 0..<1, using: &self) < share }
+}
+
+/// What happens in one story. It depends on the time alone, so it is the same for both.
+struct Story {
+    enum Event {
+        case shows(Int, UInt16), answers(Int, Bool), takes(Int, Bool), there(Int, Bool)
+        case sleep(Double), settings(Int, MonitorSettings), panel(Bool), sync(Bool)
+    }
+    struct Kind { var name: String, max: UInt16, lag: Double, settings: MonitorSettings, value: UInt16 }
+
+    var nits: [(at: Double, nits: Double)] = [(0, 200)]
+    var events: [(at: Double, event: Event)] = []
+    var kinds: [Kind] = []
+    var end = 0.0
+
+    /// With `company` there is a second monitor of a model that is not known.
+    init(seed: UInt64, company: Bool) {
+        var r = Random(state: seed)
+        func settings() -> MonitorSettings {
+            func calibration() -> Calibration {
+                func percent(_ range: ClosedRange<Double>) -> Double { (.random(in: range, using: &r) * 100).rounded() / 100 }
+                return r.chance(0.3) ? Calibration() : Calibration(bright: percent(-40...40), dark: percent(-25...25))
+            }
+            return MonitorSettings(mode: .nits, nits: calibration())
+        }
+        for name in company ? ["DELL U2723QX", "LG"] : ["DELL U2723QX"] {
+            let max = [100, 100, 100, 100, 80, 255].randomElement(using: &r)!
+            kinds.append(Kind(
+                name: name, max: UInt16(max), lag: [0, 0, 0.1, 0.3, 0.6, 0.9, 1.2].randomElement(using: &r)!,
+                settings: settings(), value: UInt16(Int.random(in: 0...max, using: &r))))
+        }
+        var time = 3.0
+        for _ in 0..<Int.random(in: 3...10, using: &r) {
+            time += [0.3, 1, 2, 5, 12, 40].randomElement(using: &r)!
+            let who = Int.random(in: kinds.indices, using: &r), pause = Double.random(in: 1...15, using: &r)
+            switch Double.random(in: 0..<1, using: &r) {
+            case ..<0.5:  // the brightness moves, as macOS does it, or jumps
+                let to = r.chance(0.1) ? 0 : pow(600, Double.random(in: 0...1, using: &r))
+                let took = r.chance(0.3) ? 0.001 : Double.random(in: 0.3...4, using: &r)
+                nits += [(time, nits.last!.nits), (time + took, to)]
+                time += took
+            case ..<0.58: events.append((time, .shows(who, UInt16.random(in: 0...kinds[who].max, using: &r))))
+            case ..<0.64: events += [(time, .answers(who, false)), (time + pause, .answers(who, true))]; time += pause
+            case ..<0.70: events += [(time, .takes(who, false)), (time + pause, .takes(who, true))]; time += pause
+            case ..<0.76: events += [(time, .there(who, false)), (time + pause, .there(who, true))]; time += pause
+            case ..<0.80: events.append((time, .sleep(pause * 10)))
+            case ..<0.88: events.append((time, .settings(who, settings())))
+            case ..<0.94: events += [(time, .panel(true)), (time + pause, .panel(false))]; time += pause
+            default: events += [(time, .sync(false)), (time + pause, .sync(true))]; time += pause
+            }
+        }
+        end = time + 40
+    }
+
+    /// As the display gives it: a whole number of 1/65536 nits.
+    func level(at time: Double) -> UInt64 {
+        guard let next = nits.firstIndex(where: { $0.at > time }), next > 0 else { return UInt64(nits.last!.nits * 65536) }
+        let (a, b) = (nits[next - 1], nits[next])
+        return UInt64((a.nits + (b.nits - a.nits) * (time - a.at) / (b.at - a.at)) * 65536)
+    }
+}
+
+final class Monitor: AdjustableDisplay {
+    unowned let world: World
+    let kind: Story.Kind, id: String
+    var value: UInt16, answers = true, takes = true, isConnected = true, reads = 0
+    var sends: [(at: Double, value: UInt16)] = [], onWay: [(at: Double, value: UInt16)] = []
+    var name: String { kind.name }
+
+    init(_ world: World, _ kind: Story.Kind, _ id: String) { (self.world, self.kind, self.id, value) = (world, kind, id, kind.value) }
+
+    func readBrightness() throws -> (current: UInt16, max: UInt16) {
+        world.time += 0.071
+        reads += 1
+        arrive()
+        guard answers else { throw Failure("silent") }
+        return (value, kind.max)
+    }
+
+    func sendBrightness(_ new: UInt16) throws {
+        guard answers else { throw Failure("silent") }
+        sends.append((world.time, new))
+        world.time += 0.031
+        if takes { onWay.append((world.time + kind.lag, new)) }
+    }
+
+    func arrive() { while let next = onWay.first, next.at <= world.time { value = onWay.removeFirst().value } }
+}
+
+class World {
+    var time: Double, end: Double
+    let story: Story
+    private(set) var monitors: [Monitor] = []
+    /// What the app has saved.
+    var settings: [MonitorSettings]
+    private var events: ArraySlice<(at: Double, event: Story.Event)>
+
+    init(_ story: Story, at start: Double) {
+        (self.story, time, end, settings) = (story, start, story.end, story.kinds.map(\.settings))
+        events = story.events.sorted { $0.at < $1.at }[...]
+        monitors = story.kinds.enumerated().map { Monitor(self, $1, "\($0)") }
+    }
+
+    /// What has happened by now.
+    func catchUp() {
+        while let next = events.first, next.at <= time {
+            events.removeFirst()
+            switch next.event {
+            case .shows(let who, let value): monitors[who].value = value
+            case .answers(let who, let yes): monitors[who].answers = yes
+            case .takes(let who, let yes): monitors[who].takes = yes
+            case .there(let who, let yes): monitors[who].isConnected = yes; tell(next.event)
+            default: tell(next.event)
+            }
+        }
+    }
+
+    func tell(_ event: Story.Event) {}
+    func run() throws { for monitor in monitors { monitor.value = monitor.onWay.last?.value ?? monitor.value } }
+    var status: SyncStatus { SyncStatus() }
+}
+
+final class SwiftWorld: World {
+    private var engine: SyncEngine!
+    override var status: SyncStatus { engine.status }
+
+    /// Starting a moment later moves all that the engine does, but nothing else.
+    override init(_ story: Story, at start: Double = 0) {
+        super.init(story, at: start)
+        engine = SyncEngine(
+            writesAllowed: true,
+            readNits: { [unowned self] in story.level(at: time) > 0 ? Double(story.level(at: time)) / 65536 : nil },
+            findDisplays: { [unowned self] in monitors.filter(\.isConnected) },
+            loadSettings: { [unowned self] key, _ in settings[Int(key)!] },
+            now: { [unowned self] in time })
+    }
+
+    override func run() throws {
+        engine.setSync(true)
+        while time < end {
+            catchUp()
+            engine.tick()
+            time += engine.nextTick ?? 0.25
+        }
+        try super.run()
+    }
+
+    override func tell(_ event: Story.Event) {
+        switch event {
+        case .there: engine.displaysChanged()
+        case .sleep(let seconds):
+            engine.willSleep()
+            time += seconds
+            end = max(end, time + 40)
+            engine.didWake()
+        case .settings(let who, let new):
+            settings[who] = new
+            engine.setSettings(new, for: "\(who)")
+        case .panel(let open): engine.setPanelOpen(open)
+        case .sync(let on): engine.setSync(on)
+        default: break
+        }
+    }
+}
+
+final class LyrenWorld: World {
+    private let program = Process(), input = Pipe(), output = Pipe()
+    /// What the app has written and the program has not read yet.
+    private var lines = ["sync on"]
+    private var sleeps = 0.0
+    private var last = Status()
+    /// Lines of the program that nobody expects.
+    private(set) var strange: [String] = []
+
+    private struct Status: Decodable {
+        struct Monitor: Decodable { var id: String, settingsKey: String, name: String, value: Int?, maxValue: Int?, problem: String? }
+        var syncOn = false, nits: Double?, problem: String?, monitors: [Monitor] = []
+    }
+
+    init(_ story: Story, program url: URL) throws {
+        super.init(story, at: 0)
+        program.executableURL = url
+        (program.standardInput, program.standardOutput) = (input, output)
+        try program.run()
+    }
+
+    deinit {
+        try? input.fileHandleForWriting.close()
+        try? output.fileHandleForReading.close()
+        program.waitUntilExit()
+    }
+
+    override var status: SyncStatus {
+        var status = SyncStatus()
+        (status.syncOn, status.nits) = (last.syncOn, last.nits)
+        status.monitors = last.monitors.map {
+            var monitor = MonitorStatus(id: $0.id, settingsKey: $0.settingsKey, name: $0.name)
+            (monitor.value, monitor.maxValue) = ($0.value, $0.maxValue)
+            return monitor
+        }
+        return status
+    }
+
+    /// The name of the problem of a monitor, as in SyncStatus.Problem.
+    func problem(of key: String) -> String? { last.monitors.first { $0.settingsKey == key }?.problem }
+
+    override func run() throws {
+        var unread = Data()
+        let (from, to) = (output.fileHandleForReading.fileDescriptor, input.fileHandleForWriting.fileDescriptor)
+        var room = [UInt8](repeating: 0, count: 65536)
+        while true {
+            guard let end = unread.firstIndex(of: 10) else {
+                let count = read(from, &room, room.count)
+                guard count > 0 else { break }
+                unread.append(contentsOf: room[..<count])
+                continue
+            }
+            let line = String(decoding: unread[unread.startIndex..<end], as: UTF8.self)
+            unread = Data(unread[(end + 1)...])
+            let said = Data("\(answer(to: line)) \n".utf8)  // the answer may move the time
+            let whole = Data("\(UInt64((time * 1000).rounded())) ".utf8) + said
+            _ = whole.withUnsafeBytes { Darwin.write(to, $0.baseAddress, $0.count) }
+        }
+        program.waitUntilExit()
+        if program.terminationStatus != 0 { strange.append("nothing any more, and ended with \(program.terminationStatus)") }
+        try super.run()
+    }
+
+    /// The monitors in the order of world.find.
+    private var found: [Monitor] { monitors.filter(\.isConnected) }
+
+    private func answer(to line: String) -> String {
+        let words = line.split(separator: " ", maxSplits: 2).map(String.init)
+        switch words[0] {
+        case "light":
+            let level = story.level(at: time)
+            return level > 0 ? "\(level) 8388608" : ""
+        case "find": return "\(found.count) \(!found.isEmpty)"
+        case "about":
+            let monitor = found[Int(words[1])!]
+            return "\(monitor.id) \(monitor.name)"
+        case "ask":
+            guard let monitor = at(words[1]) else { return "gone" }
+            guard let (now, max) = try? monitor.readBrightness() else { return "failed" }
+            var reply: [UInt8] = [0x6E, 0x88, 0x02, 0x00, 0x10, 0x00, UInt8(max >> 8), UInt8(max & 255), UInt8(now >> 8), UInt8(now & 255)]
+            reply += [reply[2...].reduce(0x50 ^ 0x6E ^ 0x88, ^), 0]
+            return reply.map { String(format: "%02x", $0) }.joined()
+        case "change":
+            guard let monitor = at(words[1]) else { return "left" }
+            return (try? monitor.sendBrightness(UInt16(words[2])!)) == nil ? "not_sent" : "sent"
+        case "pause":
+            time += Double(words[1])! / 1000
+            return ""
+        case "listen": return heard(within: Double(words[1])! / 1000)
+        case "say":
+            let said = String(line.dropFirst(4))
+            if said.hasPrefix("status "), let new = try? JSONDecoder().decode(Status.self, from: Data(said.dropFirst(7).utf8)) {
+                last = new
+            } else if said.hasPrefix("settings "), let who = Int(said.split(separator: " ")[1]) {
+                write(who)
+            } else {
+                strange.append(said)
+            }
+            return "true"
+        default:
+            strange.append(line)
+            return ""
+        }
+    }
+
+    private func at(_ place: String) -> Monitor? {
+        guard let place = Int(place), found.indices.contains(place) else { return nil }
+        return found[place]
+    }
+
+    private func heard(within seconds: Double) -> String {
+        while lines.isEmpty {
+            if sleeps > 0 {
+                time += sleeps
+                end = max(end, time + 40)
+                sleeps = 0
+                lines.append("wake")
+                break
+            }
+            guard time < end else { return "ended" }
+            // With nothing to do it waits for a day.
+            time += min(seconds, 0.25)
+            catchUp()
+            if seconds <= 0.25 || lines.isEmpty && seconds < 10 { break }
+        }
+        return lines.isEmpty ? "quiet" : "text \(lines.removeFirst())"
+    }
+
+    private func write(_ who: Int) {
+        lines.append("settings \(who) nits \(settings[who].nits.bright) \(settings[who].nits.dark)")
+    }
+
+    override func tell(_ event: Story.Event) {
+        switch event {
+        case .there: lines.append("displays")
+        case .sleep(let seconds):
+            lines.append("sleep")
+            sleeps = seconds
+        case .settings(let who, let new):
+            settings[who] = new
+            write(who)
+        case .panel(let open): lines.append("panel \(open ? "on" : "off")")
+        case .sync(let on): lines.append("sync \(on ? "on" : "off")")
+        default: break
+        }
+    }
+}
+
+func tell(_ seed: UInt64, _ program: URL) throws {
+    let story = Story(seed: seed, company: false)
+    for event in story.events.sorted(by: { $0.at < $1.at }) { print(event) }
+    print(story.nits, story.kinds, "until", story.end)
+    for world in [SwiftWorld(story), try LyrenWorld(story, program: program)] as [World] {
+        try world.run()
+        for monitor in world.monitors {
+            print("\n\(monitor.name):", monitor.sends.map { String(format: "%.2f>%d", $0.at, $0.value) }.joined(separator: " "),
+                  "| ends at \(monitor.value), \(monitor.reads) reads")
+        }
+        print(world.status.syncOn, world.status.monitors.map { "\($0.value ?? -1) \($0.problem.map { "\($0)" } ?? "")" },
+              (world as? LyrenWorld)?.problem(of: "0") ?? "")
+    }
+}
+
+/// Swift beside a second one. One that only starts later shows how much comes from chance, since it then looks at other times.
+/// Returns false if a rule was broken that has no exceptions, if the program in Lyren ends at another value than Swift on a
+/// monitor that goes to 100, or if more than one story in a hundred ends with another problem or switch or shows another value
+/// than the monitor has, which happens to Swift as often.
+func compare(_ count: Int, _ program: URL?) throws -> Bool {
+    struct Sum {
+        var sends = (0, 0), reads = (0, 0), same = 0, problems = [String: Int](), switches = 0, shown = 0
+        var ends = [Int: Int](), otherEnds = [Int: Int](), farthest: [Int] = [], broken: [String] = []
+    }
+    let lock = NSLock()
+    var total = Sum()
+    DispatchQueue.concurrentPerform(iterations: count) { seed in
+        let story = Story(seed: UInt64(seed), company: false)
+        let swift = SwiftWorld(story)
+        let other = program.map { try! LyrenWorld(story, program: $0) } ?? SwiftWorld(story, at: 0.071)
+        try! swift.run()
+        try! other.run()
+        lock.lock()
+        defer { lock.unlock() }
+        let (a, b) = (swift.monitors[0], other.monitors[0])
+        total.sends = (total.sends.0 + a.sends.count, total.sends.1 + b.sends.count)
+        total.reads = (total.reads.0 + a.reads, total.reads.1 + b.reads)
+        if a.sends.map(\.value) == b.sends.map(\.value) { total.same += 1 }
+        let problems = [swift, other].map { world in
+            (world as? LyrenWorld)?.problem(of: "0") ?? world.status.monitors.first?.problem.map { "\($0)" } ?? "fine"
+        }
+        if problems[0] != problems[1] {
+            total.problems["\(problems[0]) -> \(problems[1])", default: 0] += 1
+            if ProcessInfo.processInfo.environment["WHICH"] != nil { print("story \(seed): \(problems)") }
+        }
+        if swift.status.syncOn != other.status.syncOn { total.switches += 1 }
+        // While the built-in display is off they keep what came last on its way down.
+        if problems == ["fine", "fine"], story.level(at: story.end) > 0 {
+            let apart = abs(Int(a.value) - Int(b.value))
+            if a.kind.max == 100 { total.ends[apart, default: 0] += 1 } else { total.otherEnds[apart, default: 0] += 1 }
+            if apart > (a.kind.max == 100 ? 0 : 3) { total.farthest.append(seed) }
+            if other.status.monitors.first?.value != Int(b.value) { total.shown += 1 }
+        }
+        if let wrong = b.sends.first(where: { $0.value > b.kind.max }) { total.broken.append("\(seed): \(wrong) is above \(b.kind.max)") }
+        if zip(b.sends, b.sends.dropFirst()).contains(where: { $1.at - $0.at < 0.15 - 2e-3 }) { total.broken.append("\(seed): less than 150 ms apart") }
+        total.broken += (other as? LyrenWorld)?.strange.map { "\(seed): said \($0)" } ?? []
+    }
+    func listed(_ counts: [Int: Int]) -> String { counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") }
+    print("""
+        Swift -> \(program == nil ? "Swift, started 71 ms later" : "Lyren"), \(count) stories
+          sends \(total.sends.0) -> \(total.sends.1), reads \(total.reads.0) -> \(total.reads.1), \(total.same) times the same values in the same order
+          apart at the end by, maximum 100:     \(listed(total.ends))
+          apart at the end by, another maximum: \(listed(total.otherEnds))
+          another problem at the end: \(total.problems), another switch: \(total.switches), shows another value than the monitor: \(total.shown)
+        """)
+    if !total.farthest.isEmpty { print("  far apart: story \(total.farthest.sorted().prefix(12).map(String.init).joined(separator: ", "))") }
+    total.broken.prefix(5).forEach { print("  BROKEN, story \($0)") }
+    let others = max(total.problems.values.reduce(0, +), total.switches, total.shown)
+    return total.broken.isEmpty && (program == nil || total.ends.keys.allSatisfy { $0 == 0 } && others * 100 <= count)
+}
+
+/// The program must not touch a monitor that it does not follow yet.
+func leavesOthersAlone(_ count: Int, _ program: URL) -> Bool {
+    let lock = NSLock()
+    var touched = 0, sends = 0, strange: [String] = []
+    DispatchQueue.concurrentPerform(iterations: count) { seed in
+        let world = try! LyrenWorld(Story(seed: UInt64(seed), company: true), program: program)
+        try! world.run()
+        lock.lock()
+        defer { lock.unlock() }
+        touched += world.monitors[1].sends.count + world.monitors[1].reads
+        sends += world.monitors[0].sends.count
+        strange += world.strange.map { "\(seed): said \($0)" }
+    }
+    print("With a second monitor, \(count) stories: \(sends) sends to the one that it follows, \(touched) requests to the other")
+    strange.prefix(5).forEach { print("  BROKEN, story \($0)") }
+    return touched == 0 && sends > 0 && strange.isEmpty
+}
+
+@main struct Main {
+    static func main() throws {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        signal(SIGPIPE, SIG_IGN)
+        let words = CommandLine.arguments
+        let program = URL(filePath: words[1]), count = Int(words[2])!
+        if words.count > 3 { return try tell(UInt64(words[3])!, program) }
+        var isFine = try compare(count, nil)
+        isFine = try compare(count, program) && isFine
+        isFine = leavesOthersAlone(count / 5, program) && isFine
+        exit(isFine ? 0 : 1)
+    }
+}
