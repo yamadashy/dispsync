@@ -72,7 +72,7 @@ defaults delete io.github.yamadashy.dispsync usesLyren            # back to Swif
 
 With `--no-write`, which changes nothing, the app has settings of its own. There, add `-usesLyren YES` behind it.
 
-One engine runs for as long as the app does, never both. What the engine in Lyren cannot do yet is turned off in the panel and the settings, which say so. It follows one monitor of a known model by nits. All others are left alone: it sends them nothing and does not ask them anything. Percentages and the guided setup are still missing. Without the engine in the app, the panel says that it keeps stopping.
+One engine runs for as long as the app does, never both. What the engine in Lyren cannot do yet is turned off in the panel and the settings, which say so. It follows one monitor, the first of the known models or else the first of all. All others are left alone: it sends them nothing and does not ask them anything. The guided setup is still missing. Without the engine in the app, the panel says that it keeps stopping.
 
 The app and the engine talk in lines. The app says:
 
@@ -80,7 +80,7 @@ The app and the engine talk in lines. The app says:
 | --- | --- |
 | `sync on`, `sync off` | On also takes up a monitor again that was left alone |
 | `panel on`, `panel off` | Whether the panel or the settings show the monitors, which are then read every 2 seconds |
-| `settings KEY nits BRIGHT DARK`, `settings KEY percent` | Of the monitors with this key |
+| `settings KEY nits BRIGHT DARK BRIGHT DARK`, `settings KEY percent …` | Of the monitors with this key: whether they go by nits or by percentage, and **Bright** and **Dark** for nits and then for percentage. A model that is not known goes by percentage anyway. With a line that it cannot read, the engine leaves these monitors alone |
 | `displays` | Displays have come or gone |
 | `sleep`, `wake` | |
 | `slide built-in N` | The owner puts the slider of the built-in display to N of 10,000 |
@@ -97,6 +97,8 @@ The engine says:
 
 A slider that is dragged gives up to 60 lines a second, and macOS reports up to 120 changes. So the app says the first of a kind at once and then only the newest after a while, and always the last. The app listens to macOS, and not the engine, since that takes a block of Objective-C, and C cannot call Lyren yet.
 
+By nits the monitor follows the light of the built-in display, and by percentage its slider. Both are a level and what 100 % of it is, so the same formula and the same proofs are for both ([percent.lyr](app/percent.lyr)). Reading the slider takes more time than all the rest of a look, so the engine does it only if its monitor goes by it, while somebody looks, or without the sensor.
+
 Without the sensor, [held.lyr](app/held.lyr) decides what the monitor is matched to. It has the rules of Swift, also for the seconds after the display came back, and for a macOS that reports nothing. What the slider of the monitor asks for goes through [policy.lyr](app/policy.lyr) like all that sync sends. Nothing that the monitor shows then is a conflict, since it is its owner's.
 
 The engine ends when the app is gone, and starts no new change from then on. It also ends itself if a call of macOS takes longer than 10 seconds. The app starts it again after 1, 2, 4 … 30 seconds and tells it all it needs. After three failures in a row the panel says so.
@@ -106,10 +108,11 @@ The engine ends when the app is gone, and starts no new change from then on. It 
 What differs from Swift, besides what is missing:
 
 - A monitor that reports more than its maximum is left alone, also while syncing, and has no slider.
-- With a maximum other than 100 the value can be off by up to half a percent of it, and then by the rounding of the value itself, since the percentage is rounded first.
+- A value that lies exactly between two goes up. Swift uses floating point and gives the lower one for some of them: half of 255 with Bright -2 and Dark 2 is 128 here and 127 in Swift. A slider below 1/256 is rounded up to a whole part of 2^31 first, which can count there.
+- Without the sensor, a slider that could not be read when the owner was last at it is taken from a later look. Swift then leaves a monitor by percentage as it is until the owner moves the brightness again, and does not say so.
 - When the engine was started again, it does not remember that something else has changed the monitor once before. Without the sensor it then matches the monitor to the built-in display as it is at that moment.
 - A monitor that cannot be opened shows as one that does not answer. Swift leaves it out.
-- After the built-in display was off, it reads the monitor before it sends something.
+- After the built-in display was off, or did not say where the slider is that a monitor by percentage needs, it reads the monitor before it sends something.
 
 `lyren-compare.sh` takes both engines through the same 800 made-up days, half of them with an owner who uses the keys and the sliders and mostly without the sensor ([stories.swift](tests/stories.swift)). [sync.py](tests/sync.py) runs the program itself on a pretended Mac.
 
@@ -122,13 +125,14 @@ What differs from Swift, besides what is missing:
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 51 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 52 changes.
 
-- The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
-- It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
+- The percentage for the monitor is the right one, cut off at 0 and 100, and nothing on the way overflows. It is a fraction, so nothing is rounded there ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
+- What is calculated from that is the value to the nearest for any maximum up to 65,535, and never above the maximum. This is the only rounding. That the function hands on what it has proved is only tested, as the type of its result says no more than the order of two values ([percent.lyr](app/percent.lyr)).
+- Neither ever falls as the display gets brighter, for the same **Bright**, **Dark**, maximum, and headroom ([never_falls.lyr](app/never_falls.lyr)).
 - A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [bus.lyr](app/bus.lyr)).
 - `follow` sends no value that the monitor should have already, none above the maximum, none while that value is above it, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time since the last value come from the state, which no other file can read or change. `follow` can only tell it what happened and what time it is, or start again with a new one. That it does this rightly is only tested. The first brightness at the end does not wait 150 ms.
-- The value for the monitor is the percentage of its maximum, to the nearest ([policy.lyr](app/policy.lyr)). That these two are the right ones is only tested. While the built-in display is off, and before it was seen at all, there is no percentage, so none can be calculated from it.
+- While the built-in display is off, and before it was seen at all, there is no light and no slider for [policy.lyr](app/policy.lyr), so no value can be calculated from them. That it gets the right ones, and the right maximum, is only tested.
 - What only reads does not change the monitor by mistake. A change is an effect of its own, `change_brightness`, which stands in the type of each function that makes one, also through others ([bus.lyr](app/bus.lyr)). What `monitor` and `monitor would-set` run and the looks of `follow` do not have it. That `monitor` picks the right one of its functions is only tested.
 - What only reads can start no other command either. `monitor` and the whole loop of `follow` ask for one of five reading commands by its name. They have no `process` in their type, with which they could start any ([mac.lyr](app/mac.lyr)).
 - `follow --dry-run` is the same program with other answers to three requests: to change the brightness, and to write and to remove the file with the first one. So a new change in `follow` is not sent in a dry run either, without asking whether it is one ([follow.lyr](app/follow.lyr)).
@@ -142,9 +146,9 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 
 These are about mistakes and are no lock. The start of each program still has `process`, and so has `nits`, so `lyren-test.sh` looks that only `mac.lyr` and `bus.lyr` name `dispsync-ddc`. What these two do with it is only tested, and nothing says that the commands on `PATH` are the right ones. That `follow` goes into the part after the first change, and that it leaves the monitor alone for the right reason, is only tested. And no type covers a crash or a `kill -9`. `follow.sh` does.
 
-Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can make a request, neither from a number of its own nor from bytes. It could still make a reply up.
+Only tested: that `share_of` passes on the numbers it was given, that readings and replies are parsed correctly, the helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can make a request, neither from a number of its own nor from bytes. It could still make a reply up.
 
-A program that calls macOS directly is built in another way, which has a limit too: about 900 million machine instructions for one of its steps, `coda_lower`. `sync` takes 250 million. Beyond it the build stops and says that it is out of fuel. Giving the address of a local variable to macOS makes that step about ten times as long for the whole program, so [kit.lyr](app/kit.lyr) does not.
+A program that calls macOS directly is built in another way, which has a limit too: about 900 million machine instructions for one of its steps, `coda_lower`. `sync` takes 260 million. Beyond it the build stops and says that it is out of fuel. Giving the address of a local variable to macOS makes that step about ten times as long for the whole program, so [kit.lyr](app/kit.lyr) does not.
 
 The prover has 23,040 steps for a whole program. `follow` also passes with 15,000, and `never_falls.lyr` with 16,000 but not with 15,000. So a small change in `answer.lyr` or `percent.lyr`, even in the order of the conditions, can make the build fail although the program is right. This is also why the proof is checked on its own.
 
@@ -162,7 +166,6 @@ The prover has 23,040 steps for a whole program. `follow` also passes with 15,00
 - A value stays if a display 0.5 % darker or brighter would ask for it. Without that, readings that go back and forth at a rounding edge make Swift send about three values a second.
 - It follows one monitor, in the nits mode with 400 nits. After its first answer it never moves on to another monitor.
 - It does not read the monitor while the built-in display is off, only afterwards.
-- A maximum other than 100 can give a value that is off by up to half a percent of it, since it rounds to a whole percentage first.
 - It gets no messages from macOS. It takes more than 5 seconds without a look for sleep.
 - When something else keeps changing the brightness, it ends, and does not put the first brightness back.
 - It leaves a monitor that reports more than its maximum alone. The app syncs it, since syncing puts nothing back at the end. Where Swift does put something back, in the guided setup and in `dispsync once`, it leaves such a monitor alone too.
@@ -170,4 +173,4 @@ The prover has 23,040 steps for a whole program. `follow` also passes with 15,00
 
 `lyren-compare.sh` also runs [scenarios.txt](tests/scenarios.txt) through both. [scenarios_known.txt](tests/scenarios_known.txt) has the lines that differ.
 
-For `nits`, `lyren-compare.sh` expects exactly the known differences: 181 values and 500 shown nits in 83,227 rows, most of them chosen at the edges, and none in the DDC/CI bytes.
+For `nits`, `lyren-compare.sh` expects exactly the known differences: 181 values and 500 shown nits in 83,227 rows, most of them chosen at the edges, and none in the DDC/CI bytes. For other maximums and by percentage it calculates 392,460 values once more in fractions. Those of Lyren are all right, and 186 that lie exactly between two are one lower in Swift.
