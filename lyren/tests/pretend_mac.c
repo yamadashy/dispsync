@@ -1,6 +1,6 @@
-// Plays the Mac for the program in sync.lyr: its displays, the I/O Registry, and the monitors
-// behind I2C. Linked into the program in front of the frameworks, so it cannot reach a monitor
-// whatever it does. Only pretend_build.sh uses this, and looks at the imports of what comes out.
+// Plays the Mac for the program in sync.lyr: its displays with the brightness slider, the I/O
+// Registry, and the monitors behind I2C. Linked into the program in front of the frameworks, so
+// it cannot reach a monitor or the real slider whatever it does. Only pretend_build.sh uses this, and looks at the imports of what comes out.
 #include "pretend_mac.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
@@ -95,6 +95,18 @@ int32_t CGGetOnlineDisplayList(uint32_t most, uint32_t *ids, uint32_t *count) {
 }
 uint32_t CGDisplayIsBuiltin(uint32_t id) { return id == 1; }
 uint32_t CGDisplayIsOnline(uint32_t id) { return id == 1 ? mac->is_lid_open : mac->monitors[id - 2].is_there; }
+int32_t DisplayServicesGetBrightness(uint32_t id, float *value) {
+    if (id != 1 || !mac->is_lid_open) return -1;
+    *value = mac->slider;
+    return 0;
+}
+int32_t DisplayServicesSetBrightness(uint32_t id, float value) {
+    if (id != 1 || !mac->is_lid_open || !(value >= 0 && value <= 1)) { mac->wrong++; return -1; }
+    mac->slides++;
+    mac->slider = value;
+    mac->nits = value * NITS_AT_MOST;
+    return 0;
+}
 float CoreDisplay_Display_GetCurrentHeadroom(uint32_t id) { (void)id; return mac->headroom; }
 
 // The I/O Registry. Entry 1 is the built-in display and 2 its connection. 10 and 11 are the

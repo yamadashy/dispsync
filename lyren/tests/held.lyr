@@ -1,0 +1,118 @@
+// Tests what the monitors are matched to, in held.lyr. stories.swift compares it with Swift.
+let env.core.(
+  arith.(div),
+  bool.(bool, false, true),
+  effect.(fail, log, state),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(u32, u64),
+  option.(none, option, some),
+  result.(ok),
+  text.(str, string),
+)
+let env.deps.(app.held, app.percent.(reading))
+let env.std.(parse, testing.(ended, expect, it, suite), text)
+
+// Each word is "MS:EVENT", MS after the word before. An event is a look at the display with its
+// slider at N percent, dark (at 0), off, or what macOS or the app says: moves, done, reported,
+// sleep, wake, sensor, no_sensor, start. Answers with what the monitors are matched to after
+// each look, by the percentage that the display had then.
+let told : bool -> str -> string / alloc, fail oom, state :=
+  | is_on story -> (
+    let m := mut (held.fresh ());
+    let (_, said) := text.split ", " (one m is_on) (1000, "") story;
+    said
+  )
+
+let one :
+  mut held.memory -> bool -> (u64, string) -> str ->
+    (u64, string) / state, alloc, fail oom :=
+  | m is_on (now, said) word -> match text.cut ":" word with
+    | none -> (now, "${said} ?")
+    | some (ms, event) -> (
+      let now := now + number ms;
+      match event with
+        | "moves"     -> held.owner_moves m now false
+        | "done"      -> held.owner_moves m now true
+        | "reported"  -> held.reported     m
+        | "sleep"     -> held.falls_asleep m
+        | "wake"      -> held.wakes         m now
+        | "sensor"    -> held.follow_sensor m true
+        | "no_sensor" -> held.follow_sensor m false
+        | "start"     -> held.start_over m
+        | _           -> ();
+      let said := match event with
+        | "off"  -> with_look said (held.look m now none none is_on)
+        | "dark" -> with_look said (held.look m now none (some 0) is_on)
+        | _ -> match parse.natural 100 event with
+          | ok n when n ≤ 100 -> (
+            let n     := u64 n;
+            let light := reading (level := n * 65536, headroom := 8388608);
+            with_look said (held.look m now (some light) (some (at n)) is_on)
+          )
+          | _                 -> said;
+      (now, said)
+    )
+
+let at : u64 -> u32 :=
+  | n when n ≤ 100 -> u32 (n * 167772)
+  | _              -> 0
+
+let with_look : string -> option reading -> string / alloc, fail oom :=
+  | said (some r) -> "${said} ${div r.level 65536}"
+  | said none     -> "${said} -"
+
+let number : str -> u64 :=
+  | said -> match parse.natural 100000000 said with
+    | ok n -> u64 n
+    | _    -> 0
+
+let synced : str -> string / alloc, fail oom, state :=
+  | story -> told true story
+
+let main :=
+  | () -> with suite
+    with it "follows all while the sensor counts"
+      expect (synced "0:50, 250:60, 250:off, 250:70") " 50 60 - 70"
+    with it "follows only the owner without the sensor"
+      expect (
+        synced "0:no_sensor, 0:50, 250:51, 250:moves, 0:70, 2000:60, 1:55, 250:50"
+      ) " 50 50 70 60 60 60"
+      expect (
+        synced "0:no_sensor, 0:50, 250:moves, 0:70, 1000:done, 300:65, 1:60"
+      ) " 50 70 65 65"
+    with it "takes the next reading when sync starts, and all without sync"
+      expect (
+        synced "0:no_sensor, 0:50, 250:51, 250:start, 0:52, 250:53"
+      ) " 50 50 52 52"
+      expect (told false "0:no_sensor, 0:50, 250:51, 250:52") " 50 51 52"
+    with it "waits until the brightness stands still after the display was off or the Mac woke up"
+      expect (
+        synced
+          "0:no_sensor, 0:50, 250:off, 250:10, 2000:20, 2000:30, 2499:30, 1:30, 250:31"
+      ) " 50 - - - - - 30 30"
+      expect (synced "0:no_sensor, 0:50, 0:wake, 250:40, 2499:40, 1:40") " 50 - - 40"
+    with it "does not wait longer than twelve seconds"
+      expect (
+        synced
+          "0:no_sensor, 0:wake, 2000:10, 2000:20, 2000:30, 2000:40, 2000:50, 1999:60, 1:70"
+      ) " - - - - - - 70"
+    with it "knows a slider at 0 from a display that is off"
+      expect (
+        synced "0:no_sensor, 0:50, 250:dark, 250:moves, 0:20, 2001:30"
+      ) " 50 - 20 20"
+      expect (synced "0:no_sensor, 0:50, 0:moves, 250:off, 250:20") " 50 - 20"
+    with it "forgets at sleep that the owner was at it"
+      expect (synced "0:no_sensor, 0:50, 0:moves, 100:60, 100:sleep, 0:70") " 50 60 60"
+    with it "follows all once macOS has not reported two changes"
+      expect (
+        synced
+          "0:no_sensor, 0:50, 250:53, 1999:54, 1:54, 250:57, 1999:57, 1:57, 250:58, 0:no_sensor, 250:60"
+      ) " 50 50 50 50 50 50 57 58 60"
+      expect (
+        synced
+          "0:no_sensor, 0:50, 250:53, 2000:53, 250:57, 1000:reported, 1000:57, 250:61, 2000:61, 250:62"
+      ) " 50 50 50 50 50 50 50 50"
+      expect (
+        synced "0:no_sensor, 0:50, 250:51, 2000:51, 250:52, 2000:52"
+      ) " 50 50 50 50 50"
