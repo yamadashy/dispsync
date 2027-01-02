@@ -49,6 +49,35 @@ compare_nits() {
           if (NR != 83227 || value != 181 || nits != 500) { print "FAIL that is not what is known"; exit 1 } }'
 }
 
+# The values for other maximums, and by percentage. Each is calculated once more in fractions. Lyren has to be right, and
+# Swift may only be one lower, where that lies exactly between two values.
+compare_values() {
+  swiftc -parse-as-library $core/{Mapping,Calibration}.swift lyren/tests/reference_nits.swift -o "$dir/reference_values"
+  (cd lyren && "$lyr" build --dialect full tests/values.lyr --out "$dir/values") > /dev/null
+  "$dir/reference_values" value-rows > "$dir/value-rows"
+  "$dir/reference_values" values < "$dir/value-rows" > "$dir/values.swift"
+  "$dir/values" "$dir/value-rows" > "$dir/values.lyren"
+  paste -d ' ' "$dir/value-rows" "$dir/values.swift" "$dir/values.lyren" | python3 -c '
+import sys
+from fractions import Fraction
+rows = lower = bad = 0
+for row in sys.stdin:
+    kind, level, headroom, bright, dark, *values = row.split()
+    bright, dark = Fraction(bright), Fraction(dark)
+    at = Fraction(int(level), 2**31) if kind == "slider" else Fraction(int(level) * 2**23, 400 * 65536 * int(headroom))
+    percent = min(max(dark + at * (100 + bright - dark), 0), 100)
+    for most, swift, lyren in zip([1, 80, 100, 255, 600, 65535], map(int, values[:6]), map(int, values[6:])):
+        raised = percent * most / 100 + Fraction(1, 2)
+        is_lower = swift == lyren - 1 and raised.denominator == 1
+        lower += is_lower
+        if lyren != raised // 1 or not (swift == lyren or is_lower):
+            bad += 1
+            if bad <= 20: print("value:", most, row, end="")
+    rows += len(values) == 12
+print(f"{rows} rows (light or slider) for 6 maximums: {bad} values are wrong, {lower} are between two and one lower in Swift")
+if bad or rows != 65410: sys.exit("FAIL")'
+}
+
 compare_ddc() {
   swiftc -parse-as-library $core/DDCPacket.swift lyren/tests/reference_ddc.swift -o "$dir/reference_ddc"
   different=0
@@ -101,13 +130,15 @@ compare_engine() {
 }
 
 (compare_nits) > "$dir/nits.log" 2>&1 & nits=$!
+(compare_values) > "$dir/values.log" 2>&1 & values=$!
 (compare_ddc) > "$dir/ddc.log" 2>&1 & ddc=$!
 (compare_sync) > "$dir/sync.log" 2>&1 & sync=$!
 (compare_engine) > "$dir/engine.log" 2>&1 & engine=$!
 failed=0
 wait $nits || failed=1
+wait $values || failed=1
 wait $ddc || failed=1
 wait $sync || failed=1
 wait $engine || failed=1
-cat "$dir/nits.log" "$dir/ddc.log" "$dir/sync.log" "$dir/engine.log"
+cat "$dir/nits.log" "$dir/values.log" "$dir/ddc.log" "$dir/sync.log" "$dir/engine.log"
 exit $failed

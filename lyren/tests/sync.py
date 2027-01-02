@@ -39,7 +39,7 @@ class Mac(ctypes.Structure):
 class Run:
     """The program and its Mac, which has a Dell at 30 and 200 nits, so the Dell should get 50."""
 
-    def __init__(self, *arguments, settings="nits 0 0", wrapper=()):
+    def __init__(self, *arguments, settings="nits 0 0 0 0", wrapper=()):
         self.file = tempfile.NamedTemporaryFile()
         self.file.truncate(ctypes.sizeof(Mac))
         self.mac = Mac.from_buffer(mmap.mmap(self.file.fileno(), ctypes.sizeof(Mac)))
@@ -73,6 +73,10 @@ class Run:
     def say(self, *lines):
         self.process.stdin.write("".join(line + "\n" for line in lines).encode())
 
+    def set(self, settings, key=None):
+        """Bright and Dark by nits, then by percentage, after the one that counts."""
+        self.say(f"settings {key or self.key} {settings}")
+
     def shines(self, slider):
         """The built-in display is moved by something else than the program."""
         self.mac.slider, self.mac.nits = slider, slider * 400
@@ -90,6 +94,11 @@ class Run:
 
     def shows(self, value):
         self.until(f"it shows {value}", lambda: self.dell.value == value)
+
+    @property
+    def values(self):
+        """All that was sent to the Dell so far."""
+        return [sent.value for sent in self.dell.sent[:self.dell.sends // 2]]
 
     def settles(self, value):
         """It shows the value, and the request came twice and was read back."""
@@ -122,9 +131,9 @@ def follows():
     run.shows(25)
     run.tells("its status", lambda monitor: monitor["value"] == 25)
     assert run.status["syncOn"] and run.status["nits"] == 100 and run.status["monitors"][0]["maxValue"] == 100
-    run.say(f"settings {run.key} nits 0.000000 20.000000")  # as the app writes it
+    run.set("nits 0.000000 20.000000 0.000000 0.000000")  # as the app writes it
     run.shows(40)  # 25 % and three quarters of the 20 at the dark end.
-    run.say(f"settings {run.key} nits 0.000000 -20.000000")
+    run.set("nits 0 -20 0 0")
     run.shows(10)
     return run
 
@@ -134,8 +143,97 @@ def other_maximum():
     run.dell.max = 600
     run.say("sync on")
     run.shows(300)
+    run.mac.nits = 198.4  # 49.6 %, which would be 300 too if it was rounded before.
+    run.shows(298)
     run.mac.nits = 400
     run.shows(600)
+    return run
+
+
+def by_percentage():
+    """It goes by the slider, with the other Bright and Dark, and the nits alone change nothing."""
+    run = Run(settings="percent -20 0 0 10")
+    run.dell.max, run.dell.value = 255, 83
+    run.mac.slider = 0.25  # 32.5 %, so 83.
+    run.say("sync on")
+    run.until("its status", lambda: run.status.get("nits") == 200 and "value" in run.status["monitors"][0])
+    run.mac.nits = 100
+    time.sleep(1)
+    assert run.values == []
+    run.mac.slider = 0.5
+    run.settles(140)
+    assert run.values == [140]
+    run.set("nits -20 0 0 10")  # 25 % less a quarter of the 20.
+    run.settles(51)
+    run.set("percent -20 0 0 25")
+    run.mac.slider = 0
+    run.shows(64)  # Dark, with its light still on.
+    run.mac.slider = 1
+    run.shows(255)
+    return run
+
+
+def unknown_model():
+    """It goes by percentage, whatever its settings say."""
+    run = Run(settings="nits -20 0 0 10")
+    run.plug(run.dell, b"LG ULTRAFINE", 83)
+    run.dell.max = 255
+    run.mac.slider = 0.25
+    run.say("sync on")
+    run.until("its status", lambda: run.status.get("nits") == 200 and "value" in run.status["monitors"][0])
+    run.mac.nits = 100
+    run.set("nits 40 20 0 10")
+    time.sleep(1)
+    assert run.values == [] and "problem" not in run.status["monitors"][0]
+    run.mac.slider = 0.5
+    run.settles(140)
+    assert run.values == [140]
+    return run
+
+
+def no_slider():
+    """The display is on and does not say where its slider is. Only what goes by that has to wait."""
+    run = Run()
+    run.say("sync on", "panel on")
+    run.settles(50)
+    run.mac.slider = -1
+    run.until("its slider is gone", lambda: "builtInPercent" not in run.status)
+    run.mac.nits = 100
+    run.shows(25)
+    assert "problem" not in run.status
+    run.set("percent 0 0 0 0")
+    run.until("it is off", lambda: run.status.get("problem") == "builtInOff")
+    before = run.values
+    run.mac.nits = 300
+    time.sleep(1.5)  # What was sent last is no longer on its way.
+    run.dell.value = 40  # With its buttons, so it is read before something is sent.
+    time.sleep(0.5)
+    assert run.values == before
+    reads = run.dell.reads
+    run.say("panel off")
+    run.mac.slider = 0.4
+    run.until("it is back", lambda: "problem" not in run.status)
+    time.sleep(0.5)
+    assert run.values == before and run.dell.reads > reads
+    run.mac.slider = 0.6
+    run.shows(60)
+    return run
+
+
+def unreadable_settings():
+    """A monitor is left alone then, and the app is not asked again and again."""
+    run = Run(settings="nits 10 bad 0 0")
+    run.say("sync on", "panel on")
+    run.problem("notYet")
+    for settings in "nits 0 0", "percent", "other 0 0 0 0", "percent 0 0 0", "percent 0 0 0 x":
+        run.set(settings)
+        run.quiet(0.3)
+    run.say(f"settings {run.key}")
+    run.quiet(0.3)
+    assert len(run.asked) == 1 and run.status["monitors"][0]["problem"] == "notYet" and run.dell.reads == 0
+    run.set("nits 0 0 0 0")
+    run.shows(50)
+    run.problem(None)
     return run
 
 
@@ -222,11 +320,15 @@ def swapped():
     run = Run()
     run.say("sync on")
     run.settles(50)
+    run.answers = False
     before = run.dell.sends, run.dell.reads
     run.dell.name = b"LG ULTRAFINE"
     run.mac.nits = 100
-    run.problem("notYet")
+    run.until("it asks for the settings", lambda: len(run.asked) == 2)
+    time.sleep(0.5)
     assert before == (run.dell.sends, run.dell.reads), "it asks or sets the other one"
+    run.set("nits 0 0 0 -20")
+    run.shows(40)
     return run
 
 
@@ -235,7 +337,7 @@ def all_lines_first():
     run = Run()
     run.say("panel on")
     run.tells("its value", lambda monitor: monitor.get("value") == 30)
-    run.say("sync on", *[f"settings {run.key} nits {n % 40} 0" for n in range(1000)], "sync off")
+    run.say("sync on", *[f"settings {run.key} nits {n % 40} 0 0 0" for n in range(1000)], "sync off")
     run.until("it has read them", lambda: run.status["lines"] == 1004)
     assert run.dell.sends == 0
     return run
@@ -325,16 +427,22 @@ def gives_way():
 
 
 def not_yet():
-    """Monitors by percentage are left alone, and so are all but the first."""
-    run = Run(settings="percent")
-    run.plug(run.other, b"LG ULTRAFINE", 40)
+    """All but the first are left alone. Models that are not known come last, and take its place when it is gone."""
+    run = Run()
+    run.plug(run.other, b"ACER", 40)
     run.say("sync on", "panel on")
-    run.until("both are there", lambda: len(run.status.get("monitors", [])) == 2)
-    run.quiet(1)
-    assert [monitor.get("problem") for monitor in run.status["monitors"]] == ["notYet", "notYet"]
-    run.say(f"settings {run.status['monitors'][0]['settingsKey']} nits 0 0")
     run.shows(50)
+    run.mac.slider = -1  # The Dell does not need it, so nothing is wrong.
+    run.mac.nits = 100
+    run.shows(25)
+    time.sleep(1)
     assert run.other.reads == run.other.sends == 0 and run.status["monitors"][1]["problem"] == "notYet"
+    assert "problem" not in run.status and "problem" not in run.status["monitors"][0]
+    run.mac.slider = 0.6
+    run.dell.is_there = 0
+    run.say("displays")
+    run.until("the other one shows 60", lambda: run.other.value == 60)
+    run.problem(None)
     return run
 
 
@@ -364,7 +472,7 @@ def newcomer():
     run.mac.nits = 100
     time.sleep(1)
     assert run.dell.sends == before and run.other.reads == 0
-    run.say(f"settings {run.asked[1]} nits 0 0")
+    run.set("nits 0 0 0 0", run.asked[1])
     run.until("the new one shows 25", lambda: run.other.value == 25)
     assert run.dell.sends == before
     return run
@@ -428,7 +536,7 @@ def slides_monitor():
         time.sleep(0.02)
     run.say("panel off")
     run.shows(90)
-    values = [sent.value for sent in run.dell.sent[:run.dell.sends // 2]]
+    values = run.values
     assert len(values) > 3 and values[1:] == sorted(values[1:]), f"the monitor does not follow the slider: {values}"
     time.sleep(0.3)
     run.quiet(1)
@@ -492,6 +600,28 @@ def owner_only():
     return run
 
 
+def owner_only_by_percentage():
+    """What the owner did last counts also for a mode that comes later."""
+    run = Run(settings="nits 0 0 0 -10")
+    run.say("sensor off", "sync on")
+    run.settles(50)
+    run.say("owner moves")
+    run.shines(0.4)
+    run.shows(40)
+    run.say("reported", "owner done")
+    time.sleep(0.6)
+    run.shines(0.7)
+    run.say("reported")
+    time.sleep(0.6)
+    run.set("percent 0 0 0 -10")
+    run.settles(34)
+    run.say("owner moves")
+    run.shines(0.8)
+    run.settles(78)
+    assert run.values == [50, 40, 34, 78]
+    return run
+
+
 def macos_keeps_quiet():
     """It changes the brightness and does not say so, so all of it is followed."""
     run = Run()
@@ -551,10 +681,10 @@ def check(test):
         return False
 
 
-tests = [follows, other_maximum, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
+tests = [follows, other_maximum, by_percentage, unknown_model, no_slider, unreadable_settings, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
          connects_again, swapped, sleeps, lid_closed, gives_way, not_yet, first_of_two, newcomer, nobody_reads, app_dies,
          app_dies_while_it_asks, slides_built_in, slides_nothing_that_is_off, no_write_slides, slides_monitor,
-         no_slider_above_its_maximum, owner_only, macos_keeps_quiet, comes_back]
+         no_slider_above_its_maximum, owner_only, owner_only_by_percentage, macos_keeps_quiet, comes_back]
 tests = [test for test in tests if not names or test.__name__ in names]
 with ThreadPoolExecutor(len(tests)) as pool:
     fine = list(pool.map(check, tests))

@@ -1,20 +1,42 @@
-// Tests what percent.lyr calculates. That the value is from 0 to 100 and never falls is
+// Tests what percent.lyr calculates. That the value is within the maximum and never falls is
 // proved when it is built, so this is about which value it is.
 let env.core.(
   effect.(fail),
   failure.(oom),
   mem.(alloc),
+  num.(u16, u32),
   text.(string),
 )
-let env.deps.app.percent.(headroom, level, line, line_of, percent, reading, shown, value, white)
+let env.deps.app.percent.(
+  headroom,
+  level,
+  line,
+  line_of,
+  of_light,
+  of_slider,
+  percent,
+  reading,
+  share_of,
+  shown,
+  value,
+  white,
+)
 let env.std.testing.(expect, it, suite)
 
 // The percentage for a level at a headroom of 1.
 let at : line -> level -> string / alloc, fail oom :=
-  | l n -> "${value l (level := n, headroom := 8388608)}"
+  | l n -> "${percent l (level := n, headroom := 8388608)}"
 
 let hdr : line -> level -> headroom -> string / alloc, fail oom :=
-  | l n h -> "${value l (level := n, headroom := h)}"
+  | l n h -> "${percent l (level := n, headroom := h)}"
+
+// The value for a maximum: by nits at a headroom of 1, and by percentage for a slider at so many
+// parts of 2^31.
+let by_nits : line -> level -> u16 -> string / alloc, fail oom :=
+  | l n max -> "${value l (of_light (level := n, headroom := 8388608)) max}"
+
+let by_slider : line -> u32 -> u16 -> string / alloc, fail oom :=
+  | l n max -> "${value l (of_slider n) max}"
 
 let tells : level -> headroom -> string / alloc, fail oom :=
   | n h -> shown (line_of 0 0) (level := n, headroom := h)
@@ -60,7 +82,33 @@ let main :=
       expect (hdr (line_of 100000000 (-200000000)) 4294967295 2147483648) "56";
     with it "gives an answer about its own inputs"
       expect (parts (line_of 0 0) (level := 6553600, headroom := 8388608))
-        "6553600 800000000 42047897600000000 209715200000000 25";
+        "6553600 800000000 41943040000000000 209715200000000 5242880000000000";
+    with it "rounds only once for any maximum, a half up"
+      expect (by_nits (line_of 0 0) 13107200 255)     "128"
+      expect (by_nits (line_of 0 0) 13107199 255)     "127"
+      expect (by_nits (line_of 0 0) 13002342 255)     "126"
+      expect (by_nits (line_of 0 0) 13107200 65535)   "32768"
+      expect (by_nits (line_of 0 0) 13107199 65535)   "32767"
+      expect (by_nits (line_of 0 0) 13107200 1)       "1"
+      expect (by_nits (line_of 0 0) 13107199 1)       "0"
+      expect (by_nits (line_of 0 0) 13107200 0)       "0"
+      expect (by_nits (line_of 0 0) 4294967295 65535) "65535"
+      expect (by_nits (line_of (-70000000) 25000000) 0 255) "64";
+    with it "goes by the slider of the built-in display"
+      expect (by_slider (line_of 0 0) 0 100)            "0"
+      expect (by_slider (line_of 0 0) 268435455 100)    "12"
+      expect (by_slider (line_of 0 0) 268435456 100)    "13"
+      expect (by_slider (line_of 0 0) 1073741824 100)   "50"
+      expect (by_slider (line_of 0 0) 1073741824 255)   "128"
+      expect (by_slider (line_of 0 0) 1073741823 255)   "127"
+      expect (by_slider (line_of 0 0) 2147483648 65535) "65535"
+      expect (by_slider (line_of 0 0) 4294967295 100)   "100";
+    with it "adds Dark at the start of the slider and Bright at its end"
+      expect (by_slider (line_of (-40000000) 25000000) 0 255)          "64"
+      expect (by_slider (line_of (-40000000) 25000000) 1073741824 200) "85"
+      expect (by_slider (line_of (-40000000) 25000000) 2147483648 100) "60"
+      expect (by_slider (line_of 0 (-20000000)) 0 100)                 "0"
+      expect (by_slider (line_of 20000000 0) 2147483648 80)            "80";
     with it "shows the nits in tenths, a half up"
       expect (tells 0 8388608)          "built-in 0.0 nits, monitor 0 %"
       expect (tells 3276 8388608)       "built-in 0.0 nits, monitor 0 %"
@@ -75,6 +123,6 @@ let main :=
 
 let parts : line -> reading -> string / alloc, fail oom :=
   | l r -> (
-    let (n, gain, base, whole, p) := percent l r;
-    "${n} ${gain} ${base} ${whole} ${p}"
+    let (n, gain, base, whole, over) := share_of l (of_light r);
+    "${n} ${gain} ${base} ${whole} ${over}"
   )

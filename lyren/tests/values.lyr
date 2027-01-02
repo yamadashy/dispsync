@@ -1,0 +1,44 @@
+// What percent.lyr gives for the inputs of lyren-compare.sh, which reference_nits.swift makes. Each
+// line of the file is "light" or "slider", and then as in row_in: a level, a headroom, BRIGHT and
+// DARK. For a slider the level is its place, and the headroom does not count.
+//
+// It prints the values for some maximums of the monitor, in the order of the Swift side.
+let env.core.(
+  effect.(diverge, fail, log),
+  failure.(oom),
+  mem.(alloc),
+  num.(u16),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.deps.app.(
+  adjustments.(row_in),
+  percent.(line, of_light, of_slider, source, value),
+)
+let env.std.(fs, host.(argument, exit, failure, success), text)
+
+let main : () -> exit / io, log, fs.read, alloc, fail oom, diverge :=
+  | () -> match argument 0 with
+    | none -> failure 2
+    | some file -> match fs.read_to_string file with
+      | err _   -> failure 1
+      | ok said -> (
+        text.lines (| () row -> log (values_in row)) () (string.view said);
+        success
+      )
+
+let values_in : str -> string / alloc, fail oom :=
+  | row -> match text.cut " " row with
+    | some (kind, rest) -> match (kind, row_in rest) with
+      | ("light",  ok (l, r)) -> all_of l (of_light r)
+      | ("slider", ok (l, r)) -> all_of l (of_slider r.level)
+      | _                     -> "bad row"
+    | none -> "bad row"
+
+let all_of : line -> source -> string / alloc, fail oom :=
+  | l from -> (
+    let at :=
+      | max -> value l from max;
+    "${at 1} ${at 80} ${at 100} ${at 255} ${at 600} ${at 65535}"
+  )

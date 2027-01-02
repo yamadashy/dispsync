@@ -1,7 +1,7 @@
 // A test with random inputs, not a proof. never_falls.lyr proves the same about any two
 // answers; this also runs the way from a line and a reading to the two answers.
-let env.core.(effect.(fail), failure.(oom), mem.(alloc), num.(i64, u64))
-let env.deps.app.percent.(bright, dark, headroom, level, line_of, value)
+let env.core.(effect.(fail), failure.(oom), mem.(alloc), num.(i64, u16, u32, u64))
+let env.deps.app.percent.(bright, dark, headroom, level, line_of, of_light, of_slider, value)
 let env.std.testing.(it, missed, suite)
 let env.std.testing.sample.(between, draw, each, up_to)
 
@@ -10,19 +10,27 @@ let main :=
     with it "never falls as the level rises"
       each 100000 rising
 
-// Two levels at one line and one headroom.
+// Two levels at one line, one headroom and one maximum, and two places of the slider.
 let rising : () -> () / draw, missed, alloc, fail oom :=
   | () -> (
     let l := line_of (bright_in (between (-70000000) 100000000)) (dark_in (between (-200000000) 25000000));
     let h := headroom_of (8388608 + up_to 58720256);
     let low := up_to 60000000;
     let more := up_to 3000000;
-    let a := value l (level := level_at low, headroom := h);
-    let b := value l (level := level_at (low + more), headroom := h);
-    match b with
-      | n when a ≤ n -> ()
-      | n            -> missed ("${n} after ${more} more than ${low}", "at least ${a}")
+    let max := max_in (up_to 65535);
+    let a := value l (of_light (level := level_at low, headroom := h)) max;
+    let b := value l (of_light (level := level_at (low + more), headroom := h)) max;
+    compare low more a b;
+    let low := up_to 2147483648;
+    let more := up_to 30000000;
+    let a := value l (of_slider (level_at low)) max;
+    let b := value l (of_slider (level_at (low + more))) max;
+    compare low more a b
   )
+
+let compare : u64 -> u64 -> u16 -> u16 -> () / missed, alloc, fail oom :=
+  | _ _ a b when a ≤ b -> ()
+  | low more a b -> missed ("${b} after ${more} more than ${low}", "at least ${a}")
 
 let bright_in : i64 -> bright :=
   | n when (-70000000 ≤ n) ∧ (n ≤ 100000000) -> n
@@ -37,5 +45,9 @@ let headroom_of : u64 -> headroom :=
   | _ -> 8388608
 
 let level_at : u64 -> level :=
-  | n when n ≤ 4294967295 -> n
+  | n when n ≤ 4294967295 -> u32 n
   | _ -> 4294967295
+
+let max_in : u64 -> u16 :=
+  | n when n ≤ 65535 -> u16 n
+  | _ -> 65535

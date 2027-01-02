@@ -14,9 +14,10 @@ let env.deps.(app.held, app.percent.(reading))
 let env.std.(parse, testing.(ended, expect, it, suite), text)
 
 // Each word is "MS:EVENT", MS after the word before. An event is a look at the display with its
-// slider at N percent, dark (at 0), off, or what macOS or the app says: moves, done, reported,
-// sleep, wake, sensor, no_sensor, start. Answers with what the monitors are matched to after
-// each look, by the percentage that the display had then.
+// slider at N percent, or L/N with the light of L percent and "-" for a slider that says nothing,
+// dark (at 0), off, or what macOS or the app says: moves, done, reported, sleep, wake, sensor,
+// no_sensor, start. Answers with what the monitors are matched to after each look, in the same
+// way.
 let told : bool -> str -> string / alloc, fail oom, state :=
   | is_on story -> (
     let m := mut (held.fresh ());
@@ -44,23 +45,57 @@ let one :
       let said := match event with
         | "off"  -> with_look said (held.look m now none none is_on)
         | "dark" -> with_look said (held.look m now none (some 0) is_on)
-        | _ -> match parse.natural 100 event with
-          | ok n when n ≤ 100 -> (
-            let n     := u64 n;
-            let light := reading (level := n * 65536, headroom := 8388608);
-            with_look said (held.look m now (some light) (some (at n)) is_on)
-          )
-          | _                 -> said;
+        | _ -> match is_told event with
+          | true  -> said
+          | false -> (
+            let (light, slider) := match text.cut "/" event with
+              | some (light, slider) -> (light, slider)
+              | none                 -> (event, event);
+            let light := reading (level := percent light * 65536, headroom := 8388608);
+            with_look said (held.look m now (some light) (place slider) is_on)
+          );
       (now, said)
     )
 
-let at : u64 -> u32 :=
-  | n when n ≤ 100 -> u32 (n * 167772)
-  | _              -> 0
+let is_told : str -> bool :=
+  | event -> match str.get 0 event with
+    | some d when (48 ≤ d) ∧ (d ≤ 57) -> false
+    | _                               -> true
 
-let with_look : string -> option reading -> string / alloc, fail oom :=
-  | said (some r) -> "${said} ${div r.level 65536}"
+let percent : str -> u32 :=
+  | said -> match parse.natural 100 said with
+    | ok n when n ≤ 100 -> u32 n
+    | _                 -> 0
+
+let place : str -> option u32 :=
+  | "-"  -> none
+  | said -> some (percent said * 21474837)
+
+let with_look : string -> option held.level -> string / alloc, fail oom :=
+  | said (some l) -> (
+    let light := div l.light.level 65536;
+    match l.slider with
+      | some at when at = light * 21474837 -> "${said} ${light}"
+      | some at -> "${said} ${light}/${div at 21474837}"
+      | none    -> "${said} ${light}/-"
+  )
   | said none     -> "${said} -"
+
+// Whether macOS counts as quiet about a slider that moves so many parts of 2^31, twice.
+let goes_quiet : u32 -> string / alloc, fail oom, state :=
+  | far -> (
+    let m     := mut (held.fresh ());
+    let light := some (reading (level := 65536, headroom := 8388608));
+    held.follow_sensor m false;
+    let _ := held.look m 1000 light (some 1000000000) true;
+    let _ := held.look m 1100 light (some (1000000000 + far)) true;
+    let _ := held.look m 3100 light (some (1000000000 + far)) true;
+    let _ := held.look m 3200 light (some 1000000000) true;
+    let _ := held.look m 5200 light (some 1000000000) true;
+    match held.can_tell m with
+      | true  -> "no"
+      | false -> "quiet"
+  )
 
 let number : str -> u64 :=
   | said -> match parse.natural 100000000 said with
@@ -116,3 +151,14 @@ let main :=
       expect (
         synced "0:no_sensor, 0:50, 250:51, 2000:51, 250:52, 2000:52"
       ) " 50 50 50 50 50"
+      expect (goes_quiet 42949672) "no"
+      expect (goes_quiet 42949673) "quiet"
+    with it "keeps the slider beside the light"
+      expect (synced "0:50/40, 250:60/-, 250:70/45") " 50/40 60/- 70/45"
+      expect (
+        synced "0:no_sensor, 0:50/40, 250:70/60, 250:70/-, 250:moves, 0:70/60"
+      ) " 50/40 50/40 50/40 70/60"
+    with it "takes a slider that said nothing then from a later look"
+      expect (
+        synced "0:no_sensor, 0:50/-, 250:60/-, 250:60/55, 250:70/65"
+      ) " 50/- 50/- 50/55 50/55"

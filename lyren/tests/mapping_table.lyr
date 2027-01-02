@@ -8,7 +8,7 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.deps.(app.adjustments.(row_in), app.percent.(tenths, value))
+let env.deps.(app.adjustments.(row_in), app.percent.(percent, tenths))
 let env.table.(cell, rows, same)
 let env.std.(testing.(it, missed, suite), text)
 
@@ -25,8 +25,8 @@ let checked : str -> () / missed, alloc, fail oom :=
     match row_in (string.view inputs) with
       | err what  -> same row (string.view what) ""
       | ok (l, r) -> (
-        let percent := "${value l r}";
-        same row (string.view percent) (instead "lyren percent " (cell 4 row) row);
+        let found := "${percent l r}";
+        same row (string.view found) (instead "lyren percent " (cell 4 row) row);
         let t    := tenths r;
         let nits := "${div t 10}.${mod t 10}";
         same row (string.view nits) (instead "lyren nits " (cell 5 row) row)
