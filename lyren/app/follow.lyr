@@ -5,14 +5,15 @@
 //
 //   dispsync-follow OLD PID [--dry-run] [--verbose] [BRIGHT DARK] [NAME]
 //
-// It ends on SIGINT and SIGTERM, and when PID, the script, is gone. Before the first change
+// It ends on SIGINT, SIGTERM and SIGHUP, which comes when its terminal closes, when nobody
+// can read what it says any more, and when PID, the script, is gone. Before the first change
 // it writes the file OLD, with the monitor's first brightness and its name, and removes it
 // when there is nothing left to put back.
 let env.core.(
   arith.(div, mod),
   array.(vec),
   bool.(bool, false, true),
-  effect.(attempt, diverge, effect, fail, log, state),
+  effect.(attempt, diverge, effect, fail, state),
   failure.(oom),
   mem.(alloc, mut, ref),
   num.(i64, u16, u32, u64),
@@ -34,8 +35,8 @@ let env.package.policy
 let env.std.(
   fs,
   host.(
-    argument, exit, failure, now, program, success, tool, warn, with_argument,
-    write_error
+    argument, exit, failure, now, print, program, success, tool, warn, with_argument,
+    write_error,
   ),
   process, process.signal, text, time, vec,
 )
@@ -64,14 +65,16 @@ let desk := (
   white : string,
   // So many looks until it looks for the app again.
   looks : u32,
+  // Whether somebody can read what it says, as far as it knows.
+  heard : bool,
 )
 
 let looks_between : u32 := 1000
 
-let row : effect := (async, process, clock, log, io, state, alloc, fail oom, diverge)
+let row : effect := (async, process, clock, io, state, alloc, fail oom, diverge)
 
 // The same without a failure.
-let calm : effect := (async, process, clock, log, io, state, alloc, diverge)
+let calm : effect := (async, process, clock, io, state, alloc, diverge)
 
 // All that a dry run must not do. What has none of them in its type only looks. Each part
 // below names only those that it needs.
@@ -92,26 +95,36 @@ let in_a_dry_run :
 let time_now : () -> u64 / clock :=
   | () -> div (now ()) 1000000
 
-let say : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
-  | d what when 0 < vec.len d -> stamped d[0].began what
+// Without a reader, as in a terminal that was closed, log would end the program right here,
+// before the brightness is back. So this goes on, and the next rest ends it.
+let say : mut (vec desk) -> ref string -> () / io, clock, state, alloc, fail oom :=
+  | d what when 0 < vec.len d -> match print "${stamp d[0].began}${what}\n" with
+    | ok _  -> ()
+    | err _ -> (
+      d[0].heard := false;
+    )
   | _ _ -> ()
 
-let stamped : u64 -> ref string -> () / log, clock, alloc, fail oom :=
-  | began what -> match time_now () with
+let stamp : u64 -> string / clock, alloc, fail oom :=
+  | began -> match time_now () with
     | t when began ≤ t -> (
       let tenths := div (t - began) 100;
-      log "${div tenths 10}.${mod tenths 10} s  ${what}"
+      "${div tenths 10}.${mod tenths 10} s  "
     )
-    | _                -> log what
+    | _                -> ""
 
 // With --verbose only.
-let detail : ref (vec desk) -> ref string -> () / log, clock, alloc, fail oom :=
+let detail : mut (vec desk) -> ref string -> () / io, clock, state, alloc, fail oom :=
   | d what when 0 < vec.len d -> (
     match d[0].verbose with
-      | true  -> stamped d[0].began what
+      | true  -> say d what
       | false -> ()
   )
   | _ _ -> ()
+
+let is_heard : ref (vec desk) -> bool :=
+  | d when 0 < vec.len d -> d[0].heard
+  | _                    -> false
 
 let name_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].name}"
@@ -155,14 +168,14 @@ let look : mut (vec desk) -> policy.event / row :=
         )
 
 let no_light :
-  mut (vec desk) -> string -> policy.event / log, clock, state, alloc, fail oom :=
+  mut (vec desk) -> string -> policy.event / io, clock, state, alloc, fail oom :=
   | d what -> (
     trouble d what;
     policy.looked (policy.dark, true)
   )
 
 // Whether the monitor is connected. It may have moved to another port.
-let find : mut (vec desk) -> ref string -> bool / log, clock, state, alloc, fail oom :=
+let find : mut (vec desk) -> ref string -> bool / io, clock, state, alloc, fail oom :=
   | d said -> (
     let wanted := wanted_of d;
     match ddc.choose (string.view wanted) (string.view said) with
@@ -185,19 +198,19 @@ let found : mut (vec desk) -> string -> string -> () / state :=
   | _ _ _ -> ()
 
 // Says what keeps it from following, once.
-let trouble : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
+let trouble : mut (vec desk) -> string -> () / io, clock, state, alloc, fail oom :=
   | d what when 0 < vec.len d -> (
     match text.equal (string.view d[0].trouble) (string.view what) with
       | true  -> ()
       | false -> (
+        d[0].trouble := "${what}";
         say d what;
-        d[0].trouble := what;
       )
   )
   | _ _ -> ()
 
 let aim_for :
-  mut (vec desk) -> reading -> policy.aim / log, clock, state, alloc, fail oom :=
+  mut (vec desk) -> reading -> policy.aim / io, clock, state, alloc, fail oom :=
   | d r -> (
     let t := tenths r;
     show_white d "built-in ${div t 10}.${mod t 10} nits";
@@ -208,13 +221,13 @@ let aim_on : ref (vec desk) -> reading -> policy.aim :=
   | d r when 0 < vec.len d -> aim_of d[0].line r
   | _ _ -> policy.dark
 
-let show_white : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
+let show_white : mut (vec desk) -> string -> () / io, clock, state, alloc, fail oom :=
   | d white when 0 < vec.len d -> (
     match text.equal (string.view d[0].white) (string.view white) with
       | true  -> ()
       | false -> (
+        d[0].white := "${white}";
         detail d white;
-        d[0].white := white;
       )
   )
   | _ _ -> ()
@@ -224,7 +237,7 @@ let show_white : mut (vec desk) -> string -> () / log, clock, state, alloc, fail
 // Takes in what happened, and says so if it changes how the monitor is doing.
 let stepped :
   mut (vec desk) -> mut (vec policy.facts) -> policy.event ->
-    policy.action / log, clock, state, alloc, fail oom :=
+    policy.action / io, clock, state, alloc, fail oom :=
   | d s what -> (
     let before := policy.problem_of s;
     let next   := policy.next s (time_now ()) what;
@@ -331,13 +344,15 @@ let take_turn :
     | policy.finish policy.untouched    -> over (owed.leave_to_script first)
 
 let rested : mut signal.listener -> mut (vec desk) -> u32 -> policy.event / row :=
-  | signals d ms -> match is_stopped signals ms with
-    | true  -> policy.stopped
-    | false -> match is_gone (parent_of d) with
+  | signals d ms -> match is_heard d with
+    | false -> policy.stopped
+    | true  -> match is_stopped signals ms with
       | true  -> policy.stopped
-      | false -> look d
+      | false -> match is_gone (parent_of d) with
+        | true  -> policy.stopped
+        | false -> look d
 
-// Rests, but not after SIGINT or SIGTERM. One that came before counts too.
+// Rests, but not after one of the signals. One that came before counts too.
 let is_stopped : mut signal.listener -> u32 -> bool / async, process :=
   | signals ms -> (
     let stop := future (
@@ -420,7 +435,7 @@ let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
     )
 
 // Says what it was at first, once.
-let met : mut (vec desk) -> ddc.range -> () / log, clock, state, alloc, fail oom :=
+let met : mut (vec desk) -> ddc.range -> () / io, clock, state, alloc, fail oom :=
   | d found -> match is_known d with
     | true  -> ()
     | false -> (
@@ -430,7 +445,8 @@ let met : mut (vec desk) -> ddc.range -> () / log, clock, state, alloc, fail oom
 
 // Says why the monitor is left alone, once.
 let above :
-  ref (vec desk) -> policy.problem -> ddc.range -> () / log, clock, alloc, fail oom :=
+  mut (vec desk) -> policy.problem -> ddc.range ->
+    () / io, clock, state, alloc, fail oom :=
   | _ policy.above _ -> ()
   | d _ found ->
     say
@@ -462,8 +478,8 @@ let reply_of : ref (vec desk) -> string / alloc, fail oom :=
 // last reply, so it cannot go beyond its maximum. It asks for the first brightness, since that
 // has to be kept before.
 let sent :
-  ref owed.first -> ref (vec desk) -> u16 -> u16 -> u16 ->
-    policy.event / bus.change_brightness, log, clock, alloc, fail oom :=
+  ref owed.first -> mut (vec desk) -> u16 -> u16 -> u16 ->
+    policy.event / bus.change_brightness, io, clock, state, alloc, fail oom :=
   | _ d from to max -> (
     let reply := reply_of d;
     match ddc.order_after (string.view reply) to with
@@ -503,7 +519,7 @@ let put_back : mut (vec desk) -> ref owed.first -> turn / later, row :=
   )
 
 // Nothing was changed.
-let finished : ref (vec desk) -> policy.ending -> exit / row :=
+let finished : mut (vec desk) -> policy.ending -> exit / row :=
   | d policy.gave_way -> (
     say d "something else keeps changing ${name_of d}, so it is left as it is now";
     failure 1
@@ -591,12 +607,14 @@ let follow :
         trouble := "",
         white   := "",
         looks   := 0,
+        heard   := true,
       )
     ) d;
     let s := mut (policy.fresh live now);
     match signal.listen (
       | (signals : mut signal.listener) -> go signals d s (policy.rest 0)
     ) with
-      | ok status -> status
+      | ok status when is_heard d = true -> status
+      | ok _  -> failure 1
       | err _ -> failed "it is started in a way that keeps SIGINT or SIGTERM from it"
   )

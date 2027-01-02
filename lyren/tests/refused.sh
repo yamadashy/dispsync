@@ -57,6 +57,8 @@ change no_room  follow follow.lyr N30 's/match turned signals d s first what wit
 change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/went (sent (owed.first (old := "", name := "", value := 50)) d 0 0 0)/' "This type keeps its representation private to its module"
 change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.write_old "" ""; put_back d first)/' "Calling owed.write_old has the effect write_old"
 change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | another/' "Some values match nothing here, such as finish another"
+# Nothing that follow says can end it before the brightness is back, as log does without a reader.
+change ends_there follow follow.lyr N30 's/fail, state),$/fail, log, state),/; /^let met /,/^$/s/^      say d /      log /' "Calling log has the effect"
 # What is read back is compared with what was sent.
 change other_value follow owed.lyr N30 's/a.found.current order$/a.found.current a.found.current order/' "Expected order, found u16"
 # follow sends nothing that is already there, too large or too soon, and nothing to a monitor above its maximum.

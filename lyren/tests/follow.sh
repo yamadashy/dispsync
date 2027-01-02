@@ -13,11 +13,13 @@ trap '/bin/rm -rf "$dir"' EXIT
 mkdir "$dir/bin"
 cp bin/follow bin/dispsync-follow bin/monitor "$dir/bin"
 # The level of the built-in display is in "nits". If that has two words, it changes between
-# them with every look. "monitors" has a port and a name in each line.
+# them with every look. "monitors" has a port and a name in each line. A look takes as long as
+# there is a file "busy".
 cat > "$dir/bin/ioreg" <<'STUB'
 #!/bin/bash
 [ "$*" = "-w 2000 -rc IOMobileFramebufferShim" ] || exit 9
 echo look >> looks
+while [ -f busy ]; do sleep 0.05; done
 read -r one two < nits
 [ -z "$two" ] || [ $(($(wc -l < looks) % 2)) = 0 ] || one=$two
 printf '+-o Shim\n  |   "IONameMatched" = "disp0,t"\n  |   "IOMFBBrightnessLevel" = %s\n' $((one * 65536))
@@ -82,6 +84,25 @@ start() {
   follow=$!
   until_ has_group
 }
+# The same in a terminal, of which script has the other end. monitor does nothing here, so that
+# follow.sh cannot put the brightness back, but only the program itself.
+in_terminal() {
+  printf '#!/bin/bash\n: > by_script\nexit 1\n' > bin/monitor
+  perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP QUIT PIPE); exec @ARGV' /usr/bin/script -q out "$@" < /dev/null > /dev/null 2>&1 &
+  follow=$!
+  until_ shows 50
+}
+# closes SETS: closes the terminal, and the first brightness has to be back.
+closes() {
+  kill -9 $follow
+  { wait $follow; } 2> /dev/null || true
+  /bin/rm -f busy
+  until_ nobody_left
+  [ ! -f by_script ] || fail "follow.sh had to put it back"
+  [ "$(paste -sd ' ' sets)" = "$1" ] && shows 89 || fail "it should send $1"
+  no_files || fail "it leaves files behind"
+}
+nobody_left() { ! /usr/bin/pgrep -f "$PWD/" > /dev/null; }
 # The program has a group of its own. Its first argument is a file in this folder.
 program() { /usr/bin/pgrep -P $follow -x dispsync-follow; }
 has_group() { kill -0 -- -$follow 2> /dev/null || gone $follow; }
@@ -116,6 +137,11 @@ follows_and_puts_back() { start; until_ shows 50; put 100 nits; until_ shows 25;
 stops_on_TERM() { start; until_ shows 50; kill -TERM $follow; ends 0 "50 89" 89; }
 program_gets_INT() { start; until_ shows 50; kill -INT "$(program)"; ends 0 "50 89" 89; }
 program_gets_TERM() { start; until_ shows 50; kill -TERM "$(program)"; ends 0 "50 89" 89; }
+program_gets_HUP() { start; until_ shows 50; kill -HUP "$(program)"; ends 0 "50 89" 89; }
+terminal_closes() { in_terminal follow; closes "50 89"; }
+# It gets to know that when it says the next thing.
+terminal_closes_as_it_speaks() { in_terminal follow --verbose; : > busy; looked 1; put 100 nits; closes "50 25 89"; }
+terminal_closes_without_the_script() { in_terminal dispsync-follow "$PWD/tmp/follow.old" $$; closes "50 89"; }
 stops_on_HUP() { start; until_ shows 50; interrupt HUP; ends 0 "50 89" 89; }
 stops_on_QUIT() { start; until_ shows 50; interrupt QUIT; ends 0 "50 89" 89; }
 stops_on_many() { start; until_ shows 50; for s in INT INT TERM HUP INT; do interrupt $s; done; ends 0 "50 89" 89; }
@@ -198,7 +224,8 @@ run() {
   $name
   : > passed
 }
-all="follows_and_puts_back stops_on_TERM program_gets_INT program_gets_TERM stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
+all="follows_and_puts_back stops_on_TERM program_gets_INT program_gets_TERM program_gets_HUP
+  terminal_closes terminal_closes_as_it_speaks terminal_closes_without_the_script stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
   stops_with_the_program stops_after_the_first_look stops_after_the_first_answer
   stops_during_a_send stops_during_a_restore stops_during_the_last_restore
   program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
