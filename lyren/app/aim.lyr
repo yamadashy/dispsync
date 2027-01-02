@@ -19,6 +19,16 @@ let {pub} aim_of : line -> reading -> policy.aim :=
       )
   )
 
+// Without that margin, as Swift does it. A reading always means that the display is on, also
+// with its slider at 0, and no light would mean to the policy that it is off.
+let {pub} exact_of : line -> reading -> policy.aim :=
+  | l r -> (
+    let best := small (value l r);
+    match fits (white r) with
+      | 0     -> policy.lit (white := 1,     low := best, best := best, high := best)
+      | white -> policy.lit (white := white, low := best, best := best, high := best)
+  )
+
 let lowered : level -> level :=
   | n when div n 200 ≤ n -> n - div n 200
   | n -> n

@@ -1,0 +1,652 @@
+// What macOS knows about its displays, from its own functions: the light of the built-in one,
+// and which monitors are connected. Everything here only reads, and nothing is sent to a
+// monitor. i2c.lyr does that.
+//
+// The build cannot check the signatures of these functions, and a wrong one can damage the
+// memory of the program. So all of them are here and in i2c.lyr, where they can be compared
+// with the headers. Objects of C are plain numbers, since Lyren takes no pointers from C yet.
+let env.core.(
+  arith.(mod),
+  array.(array, slice, vec),
+  bool.(bool, false, true),
+  effect.(diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(f32, i32, i64, u32, u64, u8),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.package.percent.(reading)
+let env.std.(
+  cmp, encoding.hex, math, num.f64, num.i64, num.u32, text, text.terminated, vec,
+)
+
+let mac := (
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+)
+
+let io_kit   := (..mac, framework := "IOKit")
+
+let core     := (..mac, framework := "CoreFoundation")
+
+let graphics := (..mac, framework := "CoreGraphics")
+
+// From stdlib.h, string.h, strings.h and CommonDigest.h. A slice goes to C as its address and
+// its length, so strlcpy gets the length as its limit, bcopy as the number of bytes, and the
+// digest one input too many.
+//
+// Where C writes a number to a place, that place comes from malloc. The address of a local
+// would do as well, but a single one of those makes the build of the whole program take ten
+// times the steps, and then it runs out of them.
+
+let malloc : u64 -> u64 / unsafe := foreign (symbol := "malloc", ..mac)
+
+let free : u64 -> () / unsafe := foreign (symbol := "free", ..mac)
+
+let copy_text : u64 -> slice u8 -> u32 / unsafe := foreign (symbol := "strlcpy", ..mac)
+
+let copy_out : u64 -> mut (slice u8) -> u32 / unsafe, state := foreign (
+  symbol := "bcopy",
+  ..mac
+)
+
+let sha256 : slice u8 -> mut (slice u8) -> u32 / unsafe, state := foreign (
+  symbol := "CC_SHA256",
+  ..mac
+)
+
+// From IOKitLib.h.
+
+let matching : u64 -> u64 / unsafe := foreign (symbol := "IOServiceMatching", ..io_kit)
+
+let services : u32 -> u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "IOServiceGetMatchingServices",
+  ..io_kit
+)
+
+let next_of : u32 -> u32 / unsafe := foreign (symbol := "IOIteratorNext", ..io_kit)
+
+let let_go : u32 -> i32 / unsafe := foreign (symbol := "IOObjectRelease", ..io_kit)
+
+let path_of : u32 -> u64 -> u64 / unsafe := foreign (
+  symbol := "IORegistryEntryCopyPath",
+  ..io_kit
+)
+
+let property : u32 -> u64 -> u64 -> u32 -> u64 / unsafe := foreign (
+  symbol := "IORegistryEntryCreateCFProperty",
+  ..io_kit
+)
+
+// From CFBase.h, CFString.h, CFNumber.h and CFDictionary.h.
+
+// i2c.lyr uses this too, since Lyren takes a function of C from one file only.
+let {pub} release : u64 -> () / unsafe := foreign (symbol := "CFRelease", ..core)
+
+let type_of : u64 -> u64 / unsafe := foreign (symbol := "CFGetTypeID", ..core)
+
+let text_type : () -> u64 / unsafe := foreign (symbol := "CFStringGetTypeID", ..core)
+
+let number_type : () -> u64 / unsafe := foreign (symbol := "CFNumberGetTypeID", ..core)
+
+let table_type : () -> u64 / unsafe := foreign (
+  symbol := "CFDictionaryGetTypeID",
+  ..core
+)
+
+let make_text : u64 -> u64 -> u32 -> u64 / unsafe := foreign (
+  symbol := "CFStringCreateWithCString",
+  ..core
+)
+
+let get_text : u64 -> mut (slice u8) -> u32 -> u32 / unsafe, state := foreign (
+  symbol := "CFStringGetCString",
+  ..core
+)
+
+let get_number : u64 -> i64 -> u64 -> u32 / unsafe := foreign (
+  symbol := "CFNumberGetValue",
+  ..core
+)
+
+let value_in : u64 -> u64 -> u64 / unsafe := foreign (
+  symbol := "CFDictionaryGetValue",
+  ..core
+)
+
+// From CGDirectDisplay.h. CoreDisplay has no header, so this follows BuiltInDisplay.swift.
+
+let list_online : u32 -> u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "CGGetOnlineDisplayList",
+  ..graphics
+)
+
+let is_built_in : u32 -> u32 / unsafe := foreign (
+  symbol := "CGDisplayIsBuiltin",
+  ..graphics
+)
+
+let is_online : u32 -> u32 / unsafe := foreign (
+  symbol := "CGDisplayIsOnline",
+  ..graphics
+)
+
+let headroom_of : u32 -> f32 / unsafe := foreign (
+  symbol := "CoreDisplay_Display_GetCurrentHeadroom",
+  ..mac,
+  framework := "CoreDisplay",
+)
+
+// kCFStringEncodingUTF8 and kCFNumberSInt64Type.
+
+let utf8 : u32 := 134217984
+
+let sint64 : i64 := 4
+
+// A Boolean of C has 8 bits, and what is above them has no meaning.
+let holds : u32 -> bool :=
+  | said when mod said 256 = 0 -> false
+  | _                          -> true
+
+// So many bytes of C. Whoever asks gives them back.
+let room_for : u64 -> u64 / unsafe, fail oom :=
+  | size -> match malloc size with
+    | 0  -> fail (oom ())
+    | at -> at
+
+// The 4 or 8 bytes that C has left there.
+
+let word_at : u64 -> u32 / unsafe, state :=
+  | at -> (
+    let bytes : array u8 4 := mut [0, 0, 0, 0];
+    let _ := copy_out at bytes[0..4];
+    u32.of_bytes_le bytes
+  )
+
+let long_at : u64 -> i64 / unsafe, state :=
+  | at -> (
+    let bytes : array u8 8 := mut [0, 0, 0, 0, 0, 0, 0, 0];
+    let _ := copy_out at bytes[0..8];
+    i64.of_bytes_le bytes
+  )
+
+// Objects of C. Whoever makes one releases it.
+
+let c_text : str -> u64 / unsafe, alloc, fail oom :=
+  | said -> match terminated.of said with
+    | err _ -> 0
+    | ok t  -> (
+      let at := room_for (u64 (vec.len t.octets));
+      let _  := copy_text at (vec.view t.octets);
+      at
+    )
+
+let object_text : str -> u64 / unsafe, alloc, fail oom :=
+  | said -> (
+    let bytes := c_text said;
+    let made  := make_text 0 bytes utf8;
+    free bytes;
+    made
+  )
+
+// A property of an entry in the I/O Registry, or 0.
+let property_of : u32 -> str -> u64 / unsafe, alloc, fail oom :=
+  | entry name -> (
+    let key   := object_text name;
+    let found := property entry key 0 0;
+    release key;
+    found
+  )
+
+// A value in a dictionary, or 0. It belongs to the dictionary.
+let field : u64 -> str -> u64 / unsafe, alloc, fail oom :=
+  | 0 _ -> 0
+  | table name -> match (type_of table, table_type ()) with
+    | (a, b) when ¬(a = b) -> 0
+    | _ -> (
+      let key   := object_text name;
+      let found := value_in table key;
+      release key;
+      found
+    )
+
+let let_go_of : u64 -> () / unsafe :=
+  | 0  -> ()
+  | at -> release at
+
+// A text of C, or nothing if it is none or has more than 1,023 bytes.
+let text_of : u64 -> option string / unsafe, state, alloc, fail oom, diverge :=
+  | 0  -> none
+  | at -> match (type_of at, text_type ()) with
+    | (a, b) when ¬(a = b) -> none
+    | _ -> (
+      let room : vec u8 := mut (vec.empty ());
+      vec.fill (u8 0) 1024 room;
+      match holds (get_text at room[0..vec.len room] utf8) with
+        | false -> none
+        | true  -> match text.cut "\0" (read room) with
+          | some (said, _) -> some "${said}"
+          | none           -> none
+    )
+
+let read : ref (vec u8) -> str :=
+  | room -> match str.from_utf8 (vec.view room) with
+    | ok said -> said
+    | err _   -> ""
+
+let number_of : u64 -> option i64 / unsafe, state, fail oom :=
+  | 0  -> none
+  | at -> match (type_of at, number_type ()) with
+    | (a, b) when ¬(a = b) -> none
+    | _ -> (
+      let room     := room_for 8;
+      let is_whole := holds (get_number at sint64 room);
+      let n        := long_at room;
+      free room;
+      match is_whole with
+        | true  -> some n
+        | false -> none
+    )
+
+// The entries of a class in the I/O Registry, one after another. 0 ends them.
+let all_of : str -> u32 / unsafe, state, alloc, fail oom :=
+  | name -> (
+    let class := c_text name;
+    let wish  := matching class;
+    free class;
+    let room := room_for 4;
+    // This takes the wish over.
+    let error := services 0 wish room;
+    let found := word_at room;
+    free room;
+    match error with
+      | 0 -> found
+      | _ -> 0
+  )
+
+let path_text : u32 -> string / unsafe, state, alloc, fail oom, diverge :=
+  | entry -> (
+    let plane := c_text "IOService";
+    let path  := path_of entry plane;
+    free plane;
+    let said := text_of path;
+    let_go_of path;
+    match said with
+      | some said -> said
+      | none      -> ""
+  )
+
+// The built-in display: its number for CoreGraphics, and its entry with the light.
+let {pub} built_in := (
+  number : u32,
+  entry  : u32,
+)
+
+// Nothing with the lid closed.
+let {pub} find_built_in :
+  () -> option built_in / unsafe, state, alloc, fail oom, diverge :=
+  | () -> match built_in_number () with
+    | none -> none
+    | some number -> match first_at "/disp0@" (all_of "IOMobileFramebufferShim") with
+      | 0     -> none
+      | entry -> some (number := number, entry := entry)
+
+// The numbers of the displays that are on, at most 16 as in Swift.
+let online : () -> vec u32 / unsafe, state, alloc, fail oom, diverge :=
+  | () -> (
+    let room  := room_for 68;
+    let error := list_online 16 (room + 4) room;
+    let found := mut (vec.empty ());
+    match (error, word_at room) with
+      | (0, count) when count ≤ 16 -> add_words found (room + 4) count
+      | _                          -> ();
+    free room;
+    found
+  )
+
+let add_words :
+  mut (vec u32) -> u64 -> u32 -> () / unsafe, state, alloc, fail oom, diverge :=
+  | _ _ 0 -> ()
+  | found at left -> (
+    let _ := vec.push (word_at at) found;
+    add_words found (at + 4) (left - 1)
+  )
+
+let built_in_number : () -> option u32 / unsafe, state, alloc, fail oom, diverge :=
+  | () -> first_built_in (online ()) 0
+
+let first_built_in : ref (vec u32) -> u32 -> option u32 / unsafe, diverge :=
+  | ids n when n < vec.len ids -> match is_built_in ids[n] with
+    | 0 -> first_built_in ids (n + 1)
+    | _ -> some ids[n]
+  | _ _ -> none
+
+// Whether any screen besides the built-in one is there, with or without DDC/CI.
+let {pub} has_other_screen : () -> bool / unsafe, state, alloc, fail oom, diverge :=
+  | () -> has_other (online ()) 0
+
+let has_other : ref (vec u32) -> u32 -> bool / unsafe, diverge :=
+  | ids n when n < vec.len ids -> match is_built_in ids[n] with
+    | 0 -> true
+    | _ -> has_other ids (n + 1)
+  | _ _ -> false
+
+// The first of these entries with such a part in its path. Whoever asks releases it.
+let first_at : str -> u32 -> u32 / unsafe, state, alloc, fail oom, diverge :=
+  | _ 0 -> 0
+  | part entries -> match next_of entries with
+    | 0     -> (
+      let _ := let_go entries;
+      0
+    )
+    | entry -> match text.has part (string.view (path_text entry)) with
+      | true  -> (
+        let _ := let_go entries;
+        entry
+      )
+      | false -> (
+        let _ := let_go entry;
+        first_at part entries
+      )
+
+// The light of the built-in display, or nothing if it is off or gone.
+let {pub} light_of : ref built_in -> option reading / unsafe, state, alloc, fail oom :=
+  | d -> match holds (is_online d.number) with
+    | false -> none
+    | true  -> (
+      let level := property_of d.entry "IOMFBBrightnessLevel";
+      let found := number_of level;
+      let_go_of level;
+      match (found, headroom_in d.number) with
+        | (some n, some h)
+          when (0 < n) ∧ (n ≤ 4294967295) ∧ (0 < h) ∧ (h ≤ 2147483648) ->
+            some (level := u64 n, headroom := h)
+        | _ -> none
+    )
+
+// The HDR headroom times 2^23, so that every float from 1 up is a whole number. Below 1
+// counts as 1, as in Swift.
+let headroom_in : u32 -> option u64 / unsafe :=
+  | number ->
+    match f64.to_u64 (math.round (f64.of_f32 (headroom_of number) * 8388608.0)) with
+      | some n when n < 8388608 -> some 8388608
+      | found -> found
+
+let {pub} let_go_built_in : built_in -> () / unsafe :=
+  | d -> (
+    let _ := let_go d.entry;
+    ()
+  )
+
+// An external monitor that DDC/CI may reach. The names follow ExternalDisplay.swift.
+let {pub} monitor := (
+  // What its EDID says and its port, so that two of one model differ.
+  id : string,
+  // Names its settings in the app.
+  key  : string,
+  name : string,
+  port : string,
+  // Its entry with the EDID, and the one that i2c.lyr opens.
+  entry : u32,
+  proxy : u32,
+)
+
+// Every external monitor with a DDC/CI connection, in the order of Swift: first the models
+// whose maximum is known, then by what tells them apart. Pairs each display that has an EDID
+// with its connection. Both have the same "dispext" and number in their paths.
+let {pub} monitors : () -> vec monitor / unsafe, state, alloc, fail oom, diverge :=
+  | () -> (
+    let shown := mut (vec.empty ());
+    add_shown shown (all_of "IOMobileFramebufferShim");
+    let wired := mut (vec.empty ());
+    add_wired wired (all_of "DCPAVServiceProxy");
+    let found := mut (vec.empty ());
+    pair shown wired found;
+    found
+  )
+
+// A connection, and the port that it is for.
+let wire := (
+  port  : string,
+  proxy : u32,
+)
+
+let add_shown :
+  mut (vec monitor) -> u32 -> () / unsafe, state, alloc, fail oom, diverge :=
+  | _ 0 -> ()
+  | list entries -> match next_of entries with
+    | 0     -> (
+      let _ := let_go entries;
+      ()
+    )
+    | entry -> (
+      match (port_in (string.view (path_text entry)), identity_of entry) with
+        | (some port, some who) -> (
+          let _ := vec.push (
+            monitor (
+              id    := "${who.id}@${port}",
+              key   := who.key,
+              name  := who.name,
+              port  := port,
+              entry := entry,
+              proxy := 0,
+            )
+          ) list;
+          ()
+        )
+        | _ -> (
+          let _ := let_go entry;
+          ()
+        );
+      add_shown list entries
+    )
+
+let add_wired : mut (vec wire) -> u32 -> () / unsafe, state, alloc, fail oom, diverge :=
+  | _ 0 -> ()
+  | list entries -> match next_of entries with
+    | 0     -> (
+      let _ := let_go entries;
+      ()
+    )
+    | entry -> (
+      match (port_in (string.view (path_text entry)), is_external entry) with
+        | (some port, true) -> (
+          let _ := vec.push (wire (port := port, proxy := entry)) list;
+          ()
+        )
+        | _ -> (
+          let _ := let_go entry;
+          ()
+        );
+      add_wired list entries
+    )
+
+let is_external : u32 -> bool / unsafe, state, alloc, fail oom, diverge :=
+  | entry -> (
+    let place := property_of entry "Location";
+    let said  := text_of place;
+    let_go_of place;
+    match said with
+      | some said -> text.equal (string.view said) "External"
+      | none      -> false
+  )
+
+// "dispext" and the digits behind it. So dispext1 is not dispext10.
+let port_in : str -> option string / alloc, fail oom :=
+  | path -> match text.cut "dispext" path with
+    | none -> none
+    | some (_, rest) -> match str.slice 0 (digits_in rest 0) rest with
+      | ok ""     -> none
+      | ok number -> some "dispext${number}"
+      | err _     -> none
+
+let digits_in : str -> u32 -> u32 :=
+  | said n when n < 4 -> match str.get n said with
+    | some d when (48 ≤ d) ∧ (d ≤ 57) -> digits_in said (n + 1)
+    | _                               -> n
+  | _ n -> n
+
+let who := (
+  id   : string,
+  key  : string,
+  name : string,
+)
+
+let identity_of : u32 -> option who / unsafe, state, alloc, fail oom, diverge :=
+  | entry -> (
+    let table   := property_of entry "DisplayAttributes";
+    let uuid    := property_of entry "EDID UUID";
+    let product := field table "ProductAttributes";
+    let found   := match text_of (field product "ProductName") with
+      | none -> none
+      | some name -> (
+        let brand  := or_empty (text_of (field product "ManufacturerID"));
+        let letter := text_of (field product "AlphanumericSerialNumber");
+        let digits := match number_of (field product "SerialNumber") with
+          | some n -> some "${n}"
+          | none   -> none;
+        let serial := serial_of letter digits;
+        some (
+          who (
+            id   := joined name (text_of uuid) letter digits,
+            key  := key_of "${brand}\n${name}\n${serial}",
+            name := name,
+          )
+        )
+      );
+    let_go_of table;
+    let_go_of uuid;
+    found
+  )
+
+// The number only if there is no text. Some monitors say 0 for none.
+let serial_of :
+  ref (option string) -> ref (option string) -> string / alloc, fail oom :=
+  | (some said) _ when 0 < str.len (string.view said) -> "${said}"
+  | _ (some digits) -> match string.view digits with
+    | "0"  -> ""
+    | said -> "${said}"
+  | _ _ -> ""
+
+let or_empty : option string -> string :=
+  | (some said) -> said
+  | none        -> ""
+
+// What there is of these, with a slash between them.
+let joined :
+  ref string -> option string -> option string -> option string ->
+    string / alloc, fail oom :=
+  | name uuid letter digits ->
+    "${name}${behind_slash uuid}${behind_slash letter}${behind_slash digits}"
+
+let behind_slash : option string -> string / alloc, fail oom :=
+  | (some said) -> "/${said}"
+  | none        -> ""
+
+// The start of its SHA-256, as monitorKey in MonitorSettings.swift.
+let key_of : string -> string / unsafe, state, alloc, fail oom :=
+  | said -> (
+    let sum : array u8 32 := mut [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0,
+    ];
+    let _ := sha256 (str.bytes (string.view said)) sum[0..32];
+    hex.encode hex.lower sum[0..8]
+  )
+
+// The displays that have a connection, in their order. The others are let go.
+let pair :
+  mut (vec monitor) -> mut (vec wire) -> mut (vec monitor) ->
+    () / unsafe, state, alloc, fail oom, diverge :=
+  | shown wired found -> match vec.pop shown with
+    | none   -> let_go_rest wired
+    | some m -> (
+      match proxy_at wired (string.view m.port) 0 with
+        | none -> (
+          let _ := let_go m.entry;
+          ()
+        )
+        | some proxy -> (
+          let made := monitor (
+            id    := m.id,
+            key   := m.key,
+            name  := m.name,
+            port  := m.port,
+            entry := m.entry,
+            proxy := proxy,
+          );
+          match vec.insert (place_of made found 0) made found with
+            | ok _  -> ()
+            | err _ -> fail (oom ())
+        );
+      pair shown wired found
+    )
+
+let let_go_rest : mut (vec wire) -> () / unsafe, state, diverge :=
+  | wired -> match vec.pop wired with
+    | none   -> ()
+    | some w -> (
+      let _ := let_go w.proxy;
+      let_go_rest wired
+    )
+
+// Takes the connection of this port out of the list.
+let proxy_at : mut (vec wire) -> str -> u32 -> option u32 / state, diverge :=
+  | wired port n when n < vec.len wired ->
+    match text.equal (string.view wired[n].port) port with
+      | false -> proxy_at wired port (n + 1)
+      | true  -> match vec.remove n wired with
+        | some w -> some w.proxy
+        | none   -> none
+  | _ _ _ -> none
+
+let place_of : ref monitor -> ref (vec monitor) -> u32 -> u32 / diverge :=
+  | m found n when n < vec.len found -> match comes_first found[n] m with
+    | true  -> place_of m found (n + 1)
+    | false -> n
+  | _ _ n -> n
+
+let comes_first : ref monitor -> ref monitor -> bool :=
+  | a b -> match (is_known (string.view a.name), is_known (string.view b.name)) with
+    | (true, false) -> true
+    | (false, true) -> false
+    | _ -> match cmp.texts (string.view a.id) (string.view b.id) with
+      | cmp.less -> true
+      | _        -> false
+
+// The models whose rated maximum is known, which is 400 nits for both. percent.lyr has it.
+let {pub} is_known : str -> bool :=
+  | name -> match text.has "U2723QX" name with
+    | true  -> true
+    | false -> text.has "U2723QE" name
+
+// Whether this very monitor is still on the port that it was found on.
+let {pub} is_there : ref monitor -> bool / unsafe, state, alloc, fail oom, diverge :=
+  | m -> match identity_of m.entry with
+    | some who -> text.equal (string.view "${who.id}@${m.port}") (string.view m.id)
+    | none     -> false
+
+// Finds its connection again, since macOS may have made a new one for the same display.
+let {pub} find_proxy : mut monitor -> () / unsafe, state, alloc, fail oom, diverge :=
+  | m -> (
+    let wired := mut (vec.empty ());
+    add_wired wired (all_of "DCPAVServiceProxy");
+    match proxy_at wired (string.view m.port) 0 with
+      | none       -> ()
+      | some proxy -> (
+        let _ := let_go m.proxy;
+        m.proxy := proxy;
+      );
+    let_go_rest wired
+  )
+
+let {pub} let_go_monitor : monitor -> () / unsafe :=
+  | m -> (
+    let _ := let_go m.entry;
+    let _ := let_go m.proxy;
+    ()
+  )

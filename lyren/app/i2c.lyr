@@ -1,0 +1,134 @@
+// The gate in front of the monitors, and the only file that names the functions of macOS that
+// read and write over I2C. Like ddc.c it knows two requests: one asks for the brightness, and
+// one sets it. Neither takes bytes from a caller. The first is always the same. The second is
+// built from a value and from the last reply of the same monitor, and ddc.lyr does that only
+// with a proof that the value is within the maximum in that reply. Here the bytes are built a
+// second time and compared, and nothing is sent if they differ.
+//
+// The functions are private. Their types and the times are those of ExternalDisplay.swift.
+let env.core.(
+  array.(array, slice),
+  bool.(bool, false, true),
+  effect.(fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(i32, u16, u32, u64, u8),
+  option.(none, option, some),
+  ptr.(unsafe),
+  text.(str, string),
+  universe.(type),
+)
+let env.package.ddc
+let env.package.kit
+let env.std.(encoding.hex, num.u16, text)
+
+let mac := (
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+)
+
+let io_kit := (..mac, framework := "IOKit")
+
+let make_handle : u64 -> u32 -> u64 / unsafe := foreign (
+  symbol := "IOAVServiceCreateWithService",
+  ..io_kit
+)
+
+// Both give an IOReturn, a signed number. Beside a slice Lyren takes only u32 as a result
+// yet, and no error is the same 0 in both. The length of the slice goes along as the size.
+
+let write_bytes : u64 -> u32 -> u32 -> slice u8 -> u32 / unsafe := foreign (
+  symbol := "IOAVServiceWriteI2C",
+  ..io_kit
+)
+
+let read_bytes : u64 -> u32 -> u32 -> mut (slice u8) -> u32 / unsafe, state := foreign (
+  symbol := "IOAVServiceReadI2C",
+  ..io_kit
+)
+
+let usleep : u32 -> i32 / unsafe := foreign (symbol := "usleep", ..mac)
+
+let chip : u32 := 0x37
+
+let address : u32 := 0x51
+
+// The connection to one monitor, with what it replied last. Only this file makes one or puts
+// a reply in, so a value never goes to one monitor with the maximum of another.
+let {pub} connection : type := (
+  handle : u64,
+  reply  : string,
+)
+
+// For the entry of an external DCPAVServiceProxy in the I/O Registry. This sends nothing.
+let {pub} open : u32 -> option connection / unsafe :=
+  | entry -> match make_handle 0 entry with
+    | 0      -> none
+    | handle -> some (handle := handle, reply := "")
+
+// Nothing can use it afterwards.
+let {pub} close : mut (option connection) -> () / unsafe, state :=
+  | c -> (
+    match c with
+      | some (one : ref connection) -> kit.release one.handle
+      | none                        -> ();
+    c := none;
+  )
+
+// A request goes out twice, since a monitor sometimes misses the first one.
+let sent_twice : u64 -> slice u8 -> bool / unsafe :=
+  | handle data -> match sent_once handle data with
+    | true  -> sent_once handle data
+    | false -> false
+
+let sent_once : u64 -> slice u8 -> bool / unsafe :=
+  | handle data -> (
+    let _ := usleep 10000;
+    match write_bytes handle chip address data with
+      | 0 -> true
+      | _ -> false
+  )
+
+// Asks for the brightness once and gives the reply in hexadecimal digits, or nothing if a
+// transfer failed.
+let {pub} ask : mut connection -> option string / unsafe, state, alloc, fail oom :=
+  | c -> (
+    c.reply := "";
+    match asked c.handle with
+      | none -> none
+      | some said -> (
+        c.reply := "${said}";
+        some said
+      )
+  )
+
+let asked : u64 -> option string / unsafe, state, alloc, fail oom :=
+  | handle -> (
+    let request := ddc.read_request ();
+    match sent_twice handle request[0..4] with
+      | false -> none
+      | true  -> (
+        let _ := usleep 50000;
+        let reply : array u8 12 := mut [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        match read_bytes handle chip address reply[0..12] with
+          | 0 -> some (hex.encode hex.lower reply[0..12])
+          | _ -> none
+      )
+  )
+
+// CHANGES the brightness of the monitor. False if a transfer failed. Nothing is sent if the
+// monitor has not replied before or does not go that far.
+let {pub} set : ref connection -> u16 -> bool / unsafe, alloc, fail oom :=
+  | c value -> match ddc.order_after (string.view c.reply) value with
+    | none -> false
+    | some order -> (
+      let two := u16.bytes_be value;
+      let sum := 0x6E ^ 0x51 ^ 0x84 ^ 0x03 ^ 0x10 ^ two[0] ^ two[1];
+      let data : array u8 6 := [0x84, 0x03, 0x10, two[0], two[1], sum];
+      let here  := hex.encode hex.lower data[0..6];
+      let there := ddc.data_of order;
+      match text.equal (string.view here) (string.view there) with
+        | false -> false
+        | true  -> sent_twice c.handle data[0..6]
+    )

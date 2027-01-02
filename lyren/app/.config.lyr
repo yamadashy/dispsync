@@ -8,5 +8,6 @@ let {pub} app := package (
     binary (name := "headroom"),
     binary (name := "monitor"),
     binary (name := "follow"),
+    binary (name := "sync"),
   ],
 )
