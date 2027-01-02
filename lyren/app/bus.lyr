@@ -29,7 +29,7 @@ let find : str -> result ddc.monitor string / mac.run, alloc, fail oom :=
 
 // Asks the monitor on a port once, and gives what the helper said with its meaning.
 let exchange :
-  ref string -> result (string, ddc.reply) string / mac.run, async, alloc, fail oom :=
+  ref string -> result (string, ddc.reply) string / mac.run, alloc, fail oom :=
   | port -> match mac.output_of (mac.brightness "${port}") with
     | err what -> err what
     | ok ended -> match ddc.heard ended.status (string.view ended.text) with

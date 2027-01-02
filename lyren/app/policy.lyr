@@ -143,7 +143,7 @@ let {pub} facts : type := (
   last_event : u64,
   // The brightness that the monitor had first.
   start : option u16,
-  // The value that was sent last, if one ever was.
+  // The value that it last asked to send, if it ever did.
   last : option u16,
   // In a dry run, the one that was named last, until the monitor is where it should be.
   named : option u16,
@@ -543,7 +543,7 @@ let as_sent : mut facts -> () / state :=
     s.foreign := false;
   )
 
-// At the end the monitor gets its first brightness again, if anything was ever sent.
+// At the end the monitor gets its first brightness again, if anything was ever to be sent.
 let go_back : ref facts -> action :=
   | s -> match (s.last, s.start) with
     | (some _, some first) -> restore first

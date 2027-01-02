@@ -170,7 +170,7 @@ nobody_reads() {
 nobody_ever_reads() {
   : > busy
   perl -e 'setpgrp; exec @ARGV' bash -c 'follow 2>&1 | { exec < /dev/null; : > deaf; }' & follow=$!
-  until_ test -f deaf; until_ test -f waits; /bin/rm busy; until_ all_gone; [ ! -s sets ] || fail "it sent something"
+  until_ test -f deaf; until_ test -f waits; /bin/rm busy; until_ all_gone; [ -s asked ] || fail "it did not ask"; [ ! -s sets ] || fail "it sent something"
 }
 nobody_reads_and_it_is_stopped() {
   perl -e 'setpgrp; $SIG{INT} = "DEFAULT"; exec @ARGV' bash -c 'follow 2>&1 | sed "/ set /q"' > out & follow=$!

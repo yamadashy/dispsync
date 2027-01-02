@@ -51,7 +51,9 @@ change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order
 change dry_file follow follow.lyr N30 's/^  | (owed.write_old _ _ k) *-> k true$/  | (owed.write_old old lines k) -> (let _ := fs.write_text old lines; k true)/' "The body has an effect that its type does not name"
 change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with owed.on_disk/' "Calling mac.really has the effect change_brightness"
 # What only reads can start no command, so it cannot get around that, also not with the handler.
+# The restore can start none either, but for the change.
 change starts   follow follow.lyr N30 's/argument, exit,/argument, tool, exit,/; s/^      keep_answer d reply;$/      (let _ := process.output (tool "dispsync-ddc"); ()); keep_answer d reply;/' "Calling process.output has the effect process"
+change shows    monitor monitor.lyr N30 '/^let show /,/^$/s/^      success$/      let _ := process.output (tool "dispsync-ddc"); success/; s/^let env.std.(encoding.hex, host.(/let env.std.(process, encoding.hex, host.(tool, /' "Calling process.output has the effect process"
 change really   follow follow.lyr N30 's/^      keep_answer d reply;$/      (match ddc.order_after (string.view reply) 50 with | some o -> (with bus.really (let _ := bus.change_brightness (port_of d) o; ())) | none -> ()); keep_answer d reply;/' "Calling bus.really has the effect process"
 change restores follow owed.lyr N30 '/^let set_to /,/^$/s/^    | err what -> err what$/    | err what -> (let _ := process.output (tool "pkill"); err what)/; s/^let env.std.(fs, host.(/let env.std.(process, fs, host.(tool, /' "Calling process.output has the effect process"
 # After the first change there is no way out of follow that forgets the first brightness.
@@ -65,7 +67,7 @@ change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | anothe
 change endless  follow follow.lyr N30 's/^        put_back d first (left - 1)$/        put_back d first left/' "Nothing shows that the calls of put_back end"
 change no_turn  follow follow.lyr N30 's/^      | nobody -> went (rested d ms)$/      | nobody -> (let what := rested d ms; take_turn d s first what)/' "Nothing shows that the calls of take_turn end"
 # Nothing that follow says can end it before the brightness is back, as log does without a reader.
-change ends_there follow follow.lyr N30 's/fail, state),$/fail, log, state),/; /^let met /,/^$/s/^      say d /      log /' "Calling log has the effect"
+change ends_there follow follow.lyr N30 's/fail, state),$/fail, log, state),/; /^let sent /,/^$/s/^          say d "set /          log "set /' "Calling log has the effect"
 # What is read back is compared with what was sent.
 change other_value follow owed.lyr N30 's/a.found.current order$/a.found.current a.found.current order/' "Expected order, found u16"
 # follow sends nothing that is already there, too large or too soon, and nothing to a monitor above its maximum.
@@ -73,9 +75,9 @@ change same     follow policy.lyr N31 's/when ¬(from = to) ∧ /when /'
 change above    follow policy.lyr N31 's/when ¬(from = to) ∧ (from ≤ max) ∧/when ¬(from = to) ∧/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
 change too_soon follow policy.lyr N31 's/(150 ≤ ago) -> ($/(100 ≤ ago) -> (/'
-# follow cannot say when the last value was sent or what the monitor has, as the policy keeps that to itself.
-change hurries  follow follow.lyr N30 '/^let stepped /,/^$/s/^    let before := /    s.items[0].sent_ago := 1000000;\n    let before := /' "This type keeps its representation private to its module"
-# Without a light of the built-in display there is no value for the monitor, not even 0.
+# follow cannot write into what the policy knows, such as when the last value was sent.
+change hurries  follow follow.lyr N30 's/^let stepped :$/let hurry : mut policy.memory -> () \/ state :=\n  | m when 0 < vec.len m.items -> (m.items[0].sent_ago := 1000000;)\n  | _ -> ()\n\n&/' "This type keeps its representation private to its module"
+# Without a light of the built-in display no value for the monitor can be calculated, and the policy has to say what then.
 change unseen   follow policy.lyr N30 '/^let move /,/^$/{/^    | dark /d;}' "Some values match nothing here, such as dark"
 change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  -> resting s$/    | dark  -> changing s s.value (wanted s.aim s.max s.value) s.max s.sent_ago/' "Expected light, found aim"
 # The value for the monitor is the percentage of its maximum, to the nearest.

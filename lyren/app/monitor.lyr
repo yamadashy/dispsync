@@ -122,15 +122,12 @@ let reply_row : () -> str -> () / alloc, log, fail oom :=
 
 let chosen :
   str -> option string -> option string ->
-    exit / mac.run, async, process, alloc, io, log, state, fail oom :=
+    exit / bus.change_brightness, mac.run, async, alloc, io, log, state, fail oom :=
   | first second third -> match (first, second, third) with
-    | ("set", some value, none) -> with bus.really
-      set new (string.view value) ""
-    | ("set", some value, some name) -> with bus.really
-      set new (string.view value) (string.view name)
-    | ("put-back", some value, none) -> with bus.really
-      set back (string.view value) ""
-    | ("put-back", some value, some name) -> with bus.really
+    | ("set", some value, none)      -> set new (string.view value) ""
+    | ("set", some value, some name) -> set new (string.view value) (string.view name)
+    | ("put-back", some value, none) -> set back (string.view value) ""
+    | ("put-back", some value, some name) ->
       set back (string.view value) (string.view name)
     | ("would-set", some value, none)     -> would_set (string.view value) ""
     | ("would-set", some value, some name) ->
@@ -153,9 +150,11 @@ let chosen :
 
 let main : () -> exit / async, process, alloc, io, log, state, fail oom :=
   | () -> with mac.really
-    asked ()
+    with bus.really
+      asked ()
 
-let asked : () -> exit / mac.run, async, process, alloc, io, log, state, fail oom :=
+let asked :
+  () -> exit / bus.change_brightness, mac.run, async, alloc, io, log, state, fail oom :=
   | () -> match (argument 0, argument 1, argument 2, argument 3) with
     | (none, _, _, _) -> show ""
     | (some first, second, third, none) -> chosen (string.view first) second third
