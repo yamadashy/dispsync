@@ -2,13 +2,13 @@ let env.core.(
   effect.(fail),
   failure.(oom),
   mem.(alloc),
-  num.(f64, i64, u64),
+  num.(f64, i64, u32, u64),
   option.(none, some),
   result.(err, ok, result),
   text.(str, string),
 )
 let env.package.(percent.(bright, dark, line, line_of, reading), readings.(headroom_in))
-let env.std.(math, num.f64, parse, text,)
+let env.std.(math, num.f64, parse, text)
 
 // The two adjustments of the monitor in the app, in percent as "28.88", to the nearest
 // millionth. Values beyond the limits of the app count as the limits, as in Swift.
@@ -46,5 +46,5 @@ let {pub} row_in : str -> result (line, reading) string / alloc, fail oom :=
         | some (b, d) ->
           match (parse.natural 4294967295 first, headroom_in second, line_in b d) with
             | (ok n, ok h, ok l) when n ≤ 4294967295 ->
-              ok (l, (level := n, headroom := h))
+              ok (l, (level := u32 n, headroom := h))
             | _                                      -> err "bad row"

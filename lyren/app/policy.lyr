@@ -21,6 +21,7 @@ let env.core.(
   proof.(refine),
   universe.(type),
 )
+let env.package.percent.(line, source, value)
 let env.std.vec
 
 // How long a value has to stand before it is read back.
@@ -64,13 +65,15 @@ let {pub} aim := (
   | by_hand (option u16)
 )
 
-// The percentage for the monitor. If the display were a little darker it would be low, and
-// if it were a little brighter, high. White is the display's own light.
+// How bright white is on the built-in display, to notice that it changes, and what the value for
+// the monitor is calculated from, whatever maximum that has. With a margin, half a percent darker
+// and brighter still count as the same. The readings move by about that much while HDR content
+// comes or goes.
 let {pub} light := (
-  white : u32,
-  low   : u16,
-  best  : u16,
-  high  : u16,
+  white      : u32,
+  line       : line,
+  from       : source,
+  has_margin : bool,
 )
 
 let {pub} range := (
@@ -122,8 +125,9 @@ let {pub} facts : type := (
   // When something else keeps changing the brightness. A dry run does not, since it may run
   // beside the app.
   gives_way : bool,
-  // The last look at the displays.
-  aim : aim,
+  // The last look at the displays, and how bright white was then.
+  aim   : aim,
+  white : u32,
   // The monitor answers, and what follows is about it.
   known : bool,
   max   : u16,
@@ -161,6 +165,7 @@ let begin : bool -> u64 -> facts :=
   | gives_way now -> (
     gives_way  := gives_way,
     aim        := dark,
+    white      := 0,
     known      := false,
     max        := 0,
     value      := 0,
@@ -295,16 +300,8 @@ let longer : u32 -> u32 -> u32 :=
 // monitor, and it is read again afterwards. So it is after it was its owner's.
 let after_look : mut facts -> aim -> bool -> action / state :=
   | s aim there -> (
-    match white_of aim with
-      | same when same = white_of s.aim -> ()
-      | _ -> (
-        s.quick_for := quick_time;
-      );
-    match (s.aim, aim) with
-      | (by_hand _, lit _) -> (
-        s.known := false;
-      )
-      | _                  -> ();
+    see_white s (white_of aim);
+    see_kind  s (is_lit aim);
     s.aim := aim;
     match (there, aim) with
       | (false, _) -> (
@@ -320,8 +317,25 @@ let after_look : mut facts -> aim -> bool -> action / state :=
       | _          -> ask_or_move s
   )
 
-let white_of : aim -> u32 :=
-  | lit l -> l.white
+// It looks more often for a while after the built-in display has changed.
+let see_white : mut facts -> u32 -> () / state :=
+  | s white when white = s.white -> ()
+  | s white -> (
+    s.white := white;
+    s.quick_for := quick_time;
+  )
+
+// The monitor was its owner's until now.
+let see_kind : mut facts -> bool -> () / state :=
+  | s true when is_by_hand s = true -> (
+    s.known := false;
+  )
+  | _ _ -> ()
+
+// A light of 0 still is one: the display is on, with its slider at 0.
+let white_of : ref aim -> u32 :=
+  | lit l when 0 < l.white -> l.white
+  | lit _ -> 1
   | _     -> 0
 
 let ask_or_move : mut facts -> action / state :=
@@ -350,7 +364,7 @@ let check_after : ref facts -> u32 :=
 
 // How long to wait until the next look, as in Swift.
 let resting : ref facts -> action :=
-  | s when white_of s.aim = 0 -> rest 1000
+  | s when s.white = 0 -> rest 1000
   | s when 0 < s.quick_for -> rest 100
   | _                      -> rest 250
 
@@ -360,7 +374,10 @@ let move : mut facts -> action / state :=
     | dark              -> resting s
     | by_hand none      -> resting s
     | by_hand (some to) -> changing s s.value to s.max s.sent_ago
-    | lit l             -> match wanted l s.max s.value with
+    | lit l             -> match_light s (wanted l s.max s.value)
+
+let match_light : mut facts -> u16 -> action / state :=
+  | s to -> match to with
       | to when to = s.value -> (
         at_rest s;
         resting s
@@ -402,36 +419,28 @@ let taken : mut facts -> () / state :=
     )
     | _         -> ()
 
-// The value for the monitor. It stays where it is if a slightly darker or brighter display
-// would ask for that, so that a reading at an edge does not make it go back and forth.
+// The value for the monitor. With a margin it stays where it is if a slightly darker or brighter
+// display would ask for that, so that a reading at an edge does not make it go back and forth.
 let {pub} wanted : light -> u16 -> u16 -> u16 :=
-  | l max now when (scaled l.low max ≤ now) ∧ (now ≤ scaled l.high max) -> now
-  | l max _ -> scaled l.best max
+  | l max now when is_near l max now = true -> now
+  | l max _ -> value l.line l.from max
 
-// A percentage, a maximum, and what the first is of the second, to the nearest. The build
-// refuses whatever makes one with another number.
-let share := refine (u32, u32, u32) (
-  | (p, max, n) ->
-    (p ≤ 100)
-      ∧ (max ≤ 65535)
-      ∧ (n ≤ max)
-      ∧ (100 * n ≤ p * max + 50)
-      ∧ (p * max + 50 < 100 * (n + 1))
-)
+let is_near : light -> u16 -> u16 -> bool :=
+  | l max now
+    when (l.has_margin = true)
+      ∧ (value l.line (darker l.from) max ≤ now)
+      ∧ (now ≤ value l.line (brighter l.from) max) -> true
+  | _ _ _ -> false
 
-let share_of :=
-  | (p : u32) (max : u32) {h @ 0 : (p ≤ 100) ∧ (max ≤ 65535)} : share -> (
-    p,
-    max,
-    div (p * max + 50) 100
-  )
+let darker : source -> source :=
+  | from when div from.level 200 ≤ from.level ->
+    source (level := from.level - div from.level 200, full := from.full)
+  | from -> from
 
-let scaled : u16 -> u16 -> u16 :=
-  | p max when p ≤ 100 -> (
-    let (_, _, n) := share_of (u32 p) (u32 max);
-    u16 n
-  )
-  | _ max -> max
+let brighter : source -> source :=
+  | from when div from.level 200 ≤ 4294967295 - from.level ->
+    source (level := from.level + div from.level 200, full := from.full)
+  | from -> from
 
 let after_answer : mut facts -> option range -> action / state :=
   | s none -> (
@@ -595,7 +604,7 @@ let check : mut facts -> u16 -> action / state :=
         move s
       )
   // The owner may have used the buttons of the monitor, and nobody has to give way.
-  | s shown when is_by_hand s.aim = true -> (
+  | s shown when is_by_hand s = true -> (
     observe s shown;
     move s
   )
@@ -623,9 +632,14 @@ let check : mut facts -> u16 -> action / state :=
     move s
   )
 
-let is_by_hand : aim -> bool :=
-  | by_hand _ -> true
-  | _         -> false
+let is_by_hand : ref facts -> bool :=
+  | s -> match s.aim with
+    | by_hand _ -> true
+    | _         -> false
+
+let is_lit : ref aim -> bool :=
+  | lit _ -> true
+  | _     -> false
 
 // While values are still changing, the right one is no proof that the last one arrived.
 let as_sent : mut facts -> () / state :=

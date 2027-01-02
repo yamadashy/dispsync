@@ -13,11 +13,11 @@ let env.core.(
 let {pub} now : () -> u64 / now
 
 // The built-in display. First its light, or nothing if it gives none: its level and its
-// headroom, as in percent.lyr. Then its brightness slider in parts of 2^24, or nothing if the
+// headroom, as in percent.lyr. Then its brightness slider in parts of 2^31, or nothing if the
 // display is off or gone. Without light the slider tells a display at 0 from one that is off.
 // Reading it costs more than all the rest, so with light it is only read if asked for. The
 // answer to a request holds only numbers and texts.
-let {pub} light : bool -> (option (u64, u64), option u32) / light
+let {pub} light : bool -> (option (u32, u64), option u32) / light
 
 // A part of 10,000. Only share_of makes one, and it asks for the proof that there are no more.
 // A request cannot have a refined type in it, as the changes in policy.lyr have.
