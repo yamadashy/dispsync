@@ -73,7 +73,7 @@ variant wary follow.lyr 's/^let looks_between : u32 := 1000$/let looks_between :
 # monitor is then read again as if nothing had been sent. policy.lyr has the tests of sleep.
 variant awake policy.lyr 's/^let asleep : u32 := 5000$/let asleep : u32 := 1000000/' 1
 # It runs out of memory at the first look after a change.
-variant greedy follow.lyr 's/^      | nobody -> went (rested d ms)$/      | nobody -> (eat "greedy"; went (rested d ms))/; s/^let rested :/let eat : string -> () \/ alloc, fail oom, diverge := | s -> eat "${s}${s}"\
+variant greedy follow.lyr 's/^      | nobody -> went (rested d ms)$/      | nobody -> (eat "greedy" 64; went (rested d ms))/; s/^let rested :/let eat : string -> u32 -> () \/ alloc, fail oom := | _ 0 -> () | s n -> eat "${s}${s}" (n - 1)\
 &/' 2
 use() { /bin/cp -f "$dir/$1/program" bin/dispsync-follow; }
 

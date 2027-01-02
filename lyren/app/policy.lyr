@@ -73,7 +73,7 @@ let {pub} range := (
 )
 
 // looked says whether the monitor is connected. only_said comes in place of sent in a dry
-// run. put_back is about the first brightness.
+// run.
 let {pub} event := (
   | looked    (aim, bool)
   | heard     (option range)
@@ -81,8 +81,6 @@ let {pub} event := (
   | only_said u16
   | not_sent
   | stopped
-  | put_back
-  | not_put_back
 )
 
 // A change of the monitor: from the value that it should show now to another one, with its
@@ -92,6 +90,7 @@ let {pub} change := refine (u16, u16, u16, u32) (
   | (from, to, max, ago) -> ¬(from = to) ∧ (from ≤ max) ∧ (to ≤ max) ∧ (150 ≤ ago)
 )
 
+// restore and finish are the last of these.
 let {pub} action := (
   | rest    u32
   | ask
@@ -102,8 +101,6 @@ let {pub} action := (
 
 let {pub} ending := (
   | untouched
-  | restored
-  | not_restored
   | gave_way
 )
 
@@ -150,8 +147,6 @@ let {pub} facts : type := (
   last : option u16,
   // In a dry run, the one that was named last, until the monitor is where it should be.
   named : option u16,
-  // How often the first brightness may still be sent.
-  tries : u32,
 )
 
 let begin : bool -> u64 -> facts :=
@@ -177,7 +172,6 @@ let begin : bool -> u64 -> facts :=
     start      := none,
     last       := none,
     named      := none,
-    tries      := 3,
   )
 
 // The state in storage that can be handed on in one word: a vec with one item. Other files can
@@ -218,12 +212,7 @@ let step : mut facts -> u64 -> event -> action / state :=
         lose s;
         resting s
       )
-      | stopped  -> go_back s
-      | put_back -> finish restored
-      | not_put_back -> (
-        s.tries := minus s.tries 1;
-        go_back s
-      )
+      | stopped -> go_back s
   )
 
 let minus : u32 -> u32 -> u32 :=
@@ -556,7 +545,6 @@ let as_sent : mut facts -> () / state :=
 
 // At the end the monitor gets its first brightness again, if anything was ever sent.
 let go_back : ref facts -> action :=
-  | s -> match (s.last, s.start, s.tries) with
-    | (some _, some _,     0) -> finish not_restored
-    | (some _, some first, _) -> restore first
-    | _                       -> finish untouched
+  | s -> match (s.last, s.start) with
+    | (some _, some first) -> restore first
+    | _                    -> finish untouched

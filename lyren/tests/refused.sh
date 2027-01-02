@@ -55,12 +55,15 @@ change starts   follow follow.lyr N30 's/argument, exit,/argument, tool, exit,/;
 change really   follow follow.lyr N30 's/^      keep_answer d reply;$/      (match ddc.order_after (string.view reply) 50 with | some o -> (with bus.really (let _ := bus.change_brightness (port_of d) o; ())) | none -> ()); keep_answer d reply;/' "Calling bus.really has the effect process"
 change restores follow owed.lyr N30 '/^let set_to /,/^$/s/^    | err what -> err what$/    | err what -> (let _ := process.output (tool "pkill"); err what)/; s/^let env.std.(fs, host.(/let env.std.(process, fs, host.(tool, /' "Calling process.output has the effect process"
 # After the first change there is no way out of follow that forgets the first brightness.
-change forgets  follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over (failure 1)/' "Expected settled"
-change made_end follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over owed.is_back/' "owed has no public name is_back"
+change forgets  follow follow.lyr N30 's/^    | policy.restore _ *-> over (put_back d first owed.tries)$/    | policy.restore _ -> over (failure 1)/' "Expected settled"
+change made_end follow follow.lyr N30 's/^    | policy.restore _ *-> over (put_back d first owed.tries)$/    | policy.restore _ -> over owed.is_back/' "owed has no public name is_back"
 change no_room  follow follow.lyr N30 's/match turned d s first what with$/match (ok (take_turn d s first what) : result turn oom) with/' "Calling take_turn can raise oom"
 change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/went (sent (owed.first (old := "", name := "", value := 50)) d 0 0 0)/' "This type keeps its representation private to its module"
-change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.write_old "" ""; put_back d first)/' "Calling owed.write_old has the effect write_old"
+change rewrites follow follow.lyr N30 's/-> over (put_back d first owed.tries)$/-> (let _ := owed.write_old "" ""; over (put_back d first owed.tries))/' "Calling owed.write_old has the effect write_old"
 change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | another/' "Some values match nothing here, such as finish another"
+# The tries to put the brightness back come to an end, and so does the way to them.
+change endless  follow follow.lyr N30 's/^        put_back d first (left - 1)$/        put_back d first left/' "Nothing shows that the calls of put_back end"
+change no_turn  follow follow.lyr N30 's/^      | nobody -> went (rested d ms)$/      | nobody -> (let what := rested d ms; take_turn d s first what)/' "Nothing shows that the calls of take_turn end"
 # Nothing that follow says can end it before the brightness is back, as log does without a reader.
 change ends_there follow follow.lyr N30 's/fail, state),$/fail, log, state),/; /^let met /,/^$/s/^      say d /      log /' "Calling log has the effect"
 # What is read back is compared with what was sent.
