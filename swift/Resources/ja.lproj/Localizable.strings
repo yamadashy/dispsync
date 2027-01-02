@@ -119,7 +119,7 @@
 "Do they look the same?" = "同じ色に見えますか？";
 "Choose Again" = "選び直す";
 "%@ shows the same six colors." = "%@ にも、同じ6色が出ています。";
-"The Lyren engine is on. It syncs one monitor, by brightness in nits, and always follows automatic brightness. The brightness sliders, syncing by percentage and Match Color & Brightness are not available with it yet." = "Lyren エンジンで動いています。同期できるのは、明るさ（nits）を基準にしたモニター1台だけで、自動の明るさ調節には常に追従します。明るさのスライダー、割合での同期、「色味と明るさを合わせる」はまだ使えません。";
+"The Lyren engine is on. It syncs and adjusts only one monitor, by brightness in nits. Syncing by percentage and Match Color & Brightness are not available with it yet." = "Lyren エンジンで動いています。同期と明るさの調節ができるのは、明るさ（nits）を基準にしたモニター1台だけです。割合での同期と「色味と明るさを合わせる」はまだ使えません。";
 "Not available with the Lyren engine yet." = "Lyren エンジンではまだ使えません。";
 "%@ isn’t synced. The Lyren engine can’t sync by percentage yet." = "%@ は同期していません。Lyren エンジンは、まだ割合では同期できません。";
 "%@ isn’t synced. The Lyren engine can only sync one monitor for now." = "%@ は同期していません。Lyren エンジンが同期できるモニターは、まだ1台だけです。";

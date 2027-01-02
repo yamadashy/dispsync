@@ -66,6 +66,7 @@ func renderPanel(into folder: URL) throws {
         ("notes", status([monitor(93)], on: false)),
         ("lyren", status([synced()])),
         ("lyren-off", status([monitor(93)], on: false)),
+        ("lyren-above-maximum", status([monitor(101, problem: .aboveMaximum)], on: false)),
         ("lyren-percent", status([monitor(nil, mode: .percent, problem: .notYet)])),
         ("lyren-two", status([synced(), monitor(nil, "DELL U2723QE", problem: .notYet), monitor(nil, "LG ULTRAFINE", unknown: true, problem: .notYet)])),
         ("lyren-stopped", status([], nits: nil, problem: .engineStopped)),
@@ -76,7 +77,6 @@ func renderPanel(into folder: URL) throws {
             model.startGuidedSetup = { _ in }
             if name == "built-in-off" { model.whitePickerProblem = { _ in .builtInOff } }
             model.status = status
-            if model.usesLyren { model.status.builtInPercent = nil }  // It does not read the slider yet.
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.controlActiveState, .key))

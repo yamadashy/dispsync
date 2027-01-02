@@ -1,4 +1,5 @@
 import Foundation
+import NitsCore
 
 @objc private protocol BrightnessClient {
     @objc(registerDisplayNotificationCallbackBlock:)
@@ -10,15 +11,7 @@ import Foundation
 /// Hears from macOS when the built-in brightness changes, and whether the owner changed it:
 /// with the keys, in Control Center or in System Settings. Needs no permission. Changes nothing.
 public final class UserBrightnessWatcher {
-    public enum Event {
-        /// Any change, also by the light sensor.
-        case changed
-        case changedByUser
-        /// About a second after the last change by the owner.
-        case userFinished
-    }
-
-    private static let events: [String: Event] = [
+    private static let events: [String: BrightnessEvent] = [
         "DisplayServicesBrightness": .changed,
         "DisplayServicesUserBrightness": .changedByUser,
         "DisplayServicesUserBrightnessCommit": .userFinished,
@@ -40,7 +33,7 @@ public final class UserBrightnessWatcher {
     private let client: NSObject
 
     /// Nil if the built-in display is off or this is not available. `onEvent` is called on any thread.
-    public init?(onEvent: @escaping (Event) -> Void) {
+    public init?(onEvent: @escaping (BrightnessEvent) -> Void) {
         guard let type = Self.clientClass, let display = BuiltInDisplay.onlineID else { return nil }
         client = type.init()
         let calls = unsafeBitCast(client, to: BrightnessClient.self)

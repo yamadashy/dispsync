@@ -20,7 +20,7 @@ final class SyncProgramTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
     }
 
-    /// `script` can use $LOG for the log, and `say N ON PROBLEM` for a status with one monitor after N lines.
+    /// `script` can use $LOG for the log, and `say N ON PROBLEM TELLS` for a status with one monitor after N lines.
     private func start(
         _ script: String, settings: @escaping (String, Bool) -> MonitorSettings = { _, _ in MonitorSettings() }
     ) throws {
@@ -29,7 +29,7 @@ final class SyncProgramTests: XCTestCase {
             #!/bin/sh
             LOG='\(log.path)'
             say() {
-              echo 'status {"lines":'$1',"syncOn":'$2',"nits":200,"monitors":[{"id":"a","settingsKey":"k","name":"DELL U2723QX","value":50,"maxValue":100'${3:+',"problem":"'$3'"'}'}]}'
+              echo 'status {"lines":'$1',"syncOn":'$2',"canTellUserChanges":'${4:-true}',"nits":200,"builtInPercent":50,"monitors":[{"id":"a","settingsKey":"k","name":"DELL U2723QX","value":50,"maxValue":100'${3:+',"problem":"'$3'"'}'}]}'
             }
             echo start >> "$LOG"
             \(script)
@@ -41,10 +41,35 @@ final class SyncProgramTests: XCTestCase {
     private func make(
         _ program: URL, settings: @escaping (String, Bool) -> MonitorSettings = { _, _ in MonitorSettings() }
     ) {
-        engine = SyncProgram(program: program, loadSettings: settings, secondsUntilStart: { _ in 0.01 }) { [weak self] in
+        let watch: (@escaping (BrightnessEvent) -> Void) -> AnyObject? = { [weak self] onEvent in
+            guard let self else { return nil }
+            lock.lock()  // This is not on the main thread.
+            defer { lock.unlock() }
+            guard builtInIsOn else { return nil }
+            let watcher = Watcher(onEvent)
+            made.append(Weak(watcher))
+            return watcher
+        }
+        engine = SyncProgram(program: program, loadSettings: settings, watch: watch, secondsUntilStart: { _ in 0.01 }) { [weak self] in
             self?.statuses.append($0)
         }
     }
+
+    /// Stands in for what listens to macOS.
+    private final class Watcher {
+        let onEvent: (BrightnessEvent) -> Void
+        init(_ onEvent: @escaping (BrightnessEvent) -> Void) { self.onEvent = onEvent }
+    }
+    private struct Weak {
+        weak var watcher: Watcher?
+        init(_ watcher: Watcher) { self.watcher = watcher }
+    }
+    private let lock = NSLock()
+    private var builtInIsOn = true
+    private var made: [Weak] = []
+    /// All that were made so far.
+    private var watchers: [Weak] { lock.withLock { made } }
+    private func hear(_ event: BrightnessEvent) { watchers.last?.watcher?.onEvent(event) }
 
     private var logged: [String] {
         ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
@@ -82,6 +107,8 @@ final class SyncProgramTests: XCTestCase {
         let status = statuses[0]
         XCTAssertTrue(status.syncOn)
         XCTAssertEqual(status.nits, 200)
+        XCTAssertEqual(status.builtInPercent, 50)
+        XCTAssertTrue(status.canTellUserChanges)
         XCTAssertNil(status.problem)
         let monitor = try XCTUnwrap(status.monitors.first)
         XCTAssertEqual([monitor.id, monitor.settingsKey, monitor.name], ["a", "k", "DELL U2723QX"])
@@ -104,15 +131,16 @@ final class SyncProgramTests: XCTestCase {
             while read -r line; do
               echo "$line" >> "$LOG"
               case $line in
-                'sync on') [ "$(grep -c start "$LOG")" = 1 ] && exit 142; say 3 true;;
+                'sync on') [ "$(grep -c start "$LOG")" = 1 ] && exit 142; say 4 true;;
               esac
             done
             """)
         engine.willSleep()
         engine.setPanelOpen(true)
+        engine.setFollowsSensor(false)
         engine.setSync(true)
         wait("a status") { !self.statuses.isEmpty }
-        let all = ["start", "sleep", "panel on", "sync on"]
+        let all = ["start", "sleep", "panel on", "sensor off", "sync on"]
         XCTAssertEqual(logged, all + all)
         XCTAssertNil(statuses[0].problem)
     }
@@ -186,8 +214,8 @@ final class SyncProgramTests: XCTestCase {
         engine.setSync(true)
         wait("the next start") { self.logged.count == 2 }
         engine.setPanelOpen(true)
-        wait("its line") { self.logged.count == 3 }
-        XCTAssertEqual(logged, ["start", "start", "panel on"])
+        wait("its line") { self.logged.count >= 3 }
+        XCTAssertEqual(logged.prefix(3), ["start", "start", "panel on"])  // It may have been started again by now.
         XCTAssertTrue(statuses.contains { $0.monitors.first?.problem == .conflict && !$0.syncOn })
     }
 
@@ -198,6 +226,83 @@ final class SyncProgramTests: XCTestCase {
         for _ in 0..<2000 { engine.setSettings(MonitorSettings(), for: "k") }  // More than a pipe holds.
         wait("a status of the next one") { self.statuses.last?.monitors.isEmpty == false }
         XCTAssertEqual(logged, ["start", "start"])
+    }
+
+    private let logsAll = "while read -r line; do echo \"$line\" >> \"$LOG\"; done"
+
+    func testSaysWhereTheSlidersArePut() throws {
+        try start(logsAll)
+        engine.setBrightness(33.333, of: .builtIn)
+        engine.setBrightness(61.5, of: .monitor("DELL U2723QX/1@dispext0"))
+        engine.setBrightness(.nan, of: .builtIn)
+        wait("the lines") { self.logged.count == 3 }
+        XCTAssertEqual(logged, ["start", "slide built-in 3333", "slide monitor 62 DELL U2723QX/1@dispext0"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        engine.setBrightness(120, of: .builtIn)
+        wait("its line") { self.logged.last == "slide built-in 10000" }
+    }
+
+    /// The first value goes out at once and the last one always, but not all between them.
+    func testADragDoesNotPileUp() throws {
+        try start(logsAll)
+        for n in 0...5000 { engine.setBrightness(Double(n) / 100, of: .builtIn) }
+        wait("the last value") { self.logged.last == "slide built-in 5000" }
+        XCTAssertEqual(logged[1], "slide built-in 0")
+        XCTAssertLessThan(logged.count, 1000)
+    }
+
+    func testListensToMacOSOnlyWhileTheSensorIsNotFollowed() throws {
+        try start(logsAll)
+        engine.setSync(true)
+        wait("its line") { self.logged.last == "sync on" }
+        XCTAssertEqual(watchers.count, 0)
+        engine.setFollowsSensor(false)
+        wait("its line") { self.logged.last == "sensor off" && self.watchers.count == 1 }
+        hear(.changedByUser)
+        wait("its line") { self.logged.last == "owner moves" }
+        hear(.changed)
+        wait("its line") { self.logged.last == "reported" }
+        for _ in 0..<100 { hear(.changedByUser) }
+        hear(.userFinished)
+        wait("its line") { self.logged.last == "owner done" }
+        XCTAssertLessThan(logged.count, 20)
+        for (count, change) in [(2, engine.displaysChanged), (3, engine.didWake)] {
+            change()
+            wait("another one") { self.watchers.count == count && self.watchers[count - 2].watcher == nil }
+        }
+        engine.setFollowsSensor(true)
+        wait("none") { self.logged.last == "sensor on" && self.watchers.allSatisfy { $0.watcher == nil } }
+    }
+
+    func testListensOnceTheBuiltInDisplayIsBack() throws {
+        builtInIsOn = false
+        try start("read -r line; echo \"$line\" >> \"$LOG\"; read -r line; say 2 true; read -r line")
+        engine.setFollowsSensor(false)
+        wait("its line") { self.logged.last == "sensor off" }
+        XCTAssertEqual(watchers.count, 0)
+        lock.withLock { builtInIsOn = true }
+        engine.setSync(true)
+        wait("a status") { !self.statuses.isEmpty }
+        wait("one that listens") { self.watchers.count == 1 && self.watchers[0].watcher != nil }
+    }
+
+    /// Once macOS has kept quiet about changes, the sensor is followed for as long as the app runs.
+    func testRemembersThatMacOSReportsNothing() throws {
+        try start(
+            """
+            while read -r line; do
+              echo "$line" >> "$LOG"
+              case $line in
+                'sync on') say 2 true '' false; [ "$(grep -c start "$LOG")" = 1 ] && exit 1; say 1 true;;
+              esac
+            done
+            """)
+        engine.setFollowsSensor(false)
+        engine.setSync(true)
+        wait("the next start") { self.logged.count == 5 && self.statuses.count >= 2 }
+        XCTAssertEqual(logged, ["start", "sensor off", "sync on", "start", "sync on"])
+        XCTAssertTrue(statuses.allSatisfy { !$0.canTellUserChanges })
+        XCTAssertTrue(watchers.allSatisfy { $0.watcher == nil })
     }
 
     func testStopWaitsForTheEnd() throws {
@@ -214,7 +319,7 @@ final class SyncProgramTests: XCTestCase {
         try start(
             """
             read -r line
-            echo 'status {"lines":1,"syncOn":true,"problem":"builtInOff","monitors":[{"id":"a","settingsKey":"k","name":"LG"},{"id":"b","settingsKey":"k","name":"LG","problem":"notYet"}]}'
+            echo 'status {"lines":1,"syncOn":true,"canTellUserChanges":true,"problem":"builtInOff","monitors":[{"id":"a","settingsKey":"k","name":"LG"},{"id":"b","settingsKey":"k","name":"LG","problem":"notYet"}]}'
             read -r line
             """)
         engine.setSync(true)
