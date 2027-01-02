@@ -66,13 +66,13 @@ With `--verbose`, `follow` also says what it reads.
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 37 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 40 changes.
 
 - The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
 - It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
 - A value in a request to set the brightness is at most the maximum given with it, and the retries end ([ddc.lyr](app/ddc.lyr), [bus.lyr](app/bus.lyr)).
-- `follow` sends no value that the monitor should have already, none above the maximum, none while that value is above it, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
-- The value for the monitor is the percentage of its maximum, to the nearest ([policy.lyr](app/policy.lyr)). That these two are the right ones is only tested.
+- `follow` sends no value that the monitor should have already, none above the maximum, none while that value is above it, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time since the last value come from the state, which no other file can read or change. `follow` can only tell it what happened, or start again with a new one. That it does this rightly is only tested.
+- The value for the monitor is the percentage of its maximum, to the nearest ([policy.lyr](app/policy.lyr)). That these two are the right ones is only tested. While the built-in display is off, and before it was seen at all, there is no percentage, so none can be calculated from it.
 - What only reads does not change the monitor by mistake. A change is an effect of its own, `change_brightness`, which stands in the type of each function that makes one, also through others ([bus.lyr](app/bus.lyr)). `monitor`, `monitor would-set` and the looks of `follow` do not have it.
 - What only reads can start no other command either. `monitor` and the whole loop of `follow` ask for one of five reading commands by its name. They have no `process` in their type, with which they could start any ([mac.lyr](app/mac.lyr)).
 - `follow --dry-run` is the same program with other answers to three requests: to change the brightness, and to write and to remove the file with the first one. So a new change in `follow` is not sent in a dry run either, without asking whether it is one ([follow.lyr](app/follow.lyr)).

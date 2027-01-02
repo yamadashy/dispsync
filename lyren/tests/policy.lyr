@@ -24,7 +24,7 @@ let told : bool -> str -> string / alloc, fail oom, state :=
   )
 
 let one :
-  mut (vec policy.facts) -> (u64, string) -> str ->
+  mut policy.memory -> (u64, string) -> str ->
     (u64, string) / state, alloc, fail oom :=
   | s (now, said) word -> match text.cut ":" word with
     | none -> (now, "${said} ?")
@@ -49,7 +49,7 @@ let value : str -> u16 :=
     | _                   -> 0
 
 let at : u16 -> policy.aim :=
-  | p -> (white := u32 p + 1, low := p, best := p, high := p)
+  | p -> policy.lit (white := u32 p + 1, low := p, best := p, high := p)
 
 let event_of : str -> policy.event :=
   | "off"    -> policy.looked (policy.dark, true)
@@ -93,7 +93,7 @@ let told_long : str -> str -> u32 -> str -> string / alloc, fail oom, state :=
   )
 
 let repeat :
-  mut (vec policy.facts) -> u64 -> str -> u32 -> u64 / state, alloc, fail oom :=
+  mut policy.memory -> u64 -> str -> u32 -> u64 / state, alloc, fail oom :=
   | _ now _ 0     -> now
   | s now story n -> (
     let (now, _) := text.split ", " (one s) (now, "") story;
@@ -118,6 +118,9 @@ let following : () -> () / ended, log, alloc, fail oom, state :=
       expect (
         live "0:at 50, 70:heard 50, 100:at 50, 2000:at 50, 250:at 50"
       ) "ask 100 100 250 250";
+    with it "sends nothing before it has seen the built-in display"
+      expect (live "0:heard 93, 1000:at 50") "1000 93>50/100"
+      expect (live "0:at 50, 0:off, 0:heard 93, 1000:at 50") "ask 1000 1000 93>50/100";
     with it "sends nothing again for the same value"
       expect (
         live "0:at 50, 0:heard 93, 0:sent 50, 100:at 50, 100:at 50"

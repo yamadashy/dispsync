@@ -39,8 +39,8 @@ let env.std.(
   process, process.signal, text, time, vec,
 )
 
-// What it was asked to do and what it found out. This and the state of the policy are handed
-// on as a vec with one item, since that takes one word of the 57 that a function has.
+// What it was asked to do and what it found out. This is handed on as a vec with one item,
+// since that takes one word of the 57 that a function has.
 let desk := (
   old     : string,
   parent  : string,
@@ -247,7 +247,7 @@ let show_white : mut (vec desk) -> string -> () / io, clock, state, alloc, fail 
 
 // Takes in what happened, and says so if it changes how the monitor is doing.
 let stepped :
-  mut (vec desk) -> mut (vec policy.facts) -> policy.event ->
+  mut (vec desk) -> mut policy.memory -> policy.event ->
     policy.action / io, clock, state, alloc, fail oom :=
   | d s what -> (
     let before := policy.problem_of s;
@@ -267,7 +267,7 @@ let stepped :
 
 // Does what the policy says, as long as nothing was changed.
 let go :
-  mut (vec desk) -> mut (vec policy.facts) -> policy.action -> exit / changes, row :=
+  mut (vec desk) -> mut policy.memory -> policy.action -> exit / changes, row :=
   | d s next -> match next with
     | policy.finish how -> finished d how
     | policy.rest   ms  -> match still_alone d with
@@ -310,7 +310,7 @@ let turn := (
 // The same after the first change. Its type has no fail, so that running out of memory
 // cannot be a way out either.
 let owing :
-  mut (vec desk) -> mut (vec policy.facts) -> owed.first -> policy.event ->
+  mut (vec desk) -> mut policy.memory -> owed.first -> policy.event ->
     owed.settled / later, calm :=
   | d s first what -> match turned d s first what with
     | ok (went what) -> owing d s first what
@@ -321,13 +321,13 @@ let owing :
     )
 
 let turned :
-  mut (vec desk) -> mut (vec policy.facts) -> ref owed.first -> policy.event ->
+  mut (vec desk) -> mut policy.memory -> ref owed.first -> policy.event ->
     result turn oom / later, calm :=
   | d s first what -> with attempt
     take_turn d s first what
 
 let take_turn :
-  mut (vec desk) -> mut (vec policy.facts) -> ref owed.first -> policy.event ->
+  mut (vec desk) -> mut policy.memory -> ref owed.first -> policy.event ->
     turn / later, row :=
   | d s first what -> match stepped d s what with
     | policy.rest ms -> match still_alone d with

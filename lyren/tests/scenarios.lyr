@@ -73,8 +73,8 @@ let main : () -> exit / io, log, fs.read, alloc, fail oom, state, diverge :=
     | (some file, some _) -> all_of file true
     | _                   -> failure 2
 
-// The state of the policy and the displays are the one item of a vec each, so that they can
-// be changed in their place. on_way has the values on their way, with their times of arrival.
+// The displays are the one item of a vec, so that they can be changed in their place. on_way
+// has the values on their way, with their times of arrival.
 let all_of : string -> bool -> exit / log, fs.read, alloc, fail oom, state, diverge :=
   | file exact -> match fs.read_to_string file with
     | err _   -> failure 1
@@ -87,7 +87,7 @@ let all_of : string -> bool -> exit / log, fs.read, alloc, fail oom, state, dive
     )
 
 let one_line :
-  bool -> mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> str ->
+  bool -> mut policy.memory -> mut (vec world) -> mut (vec (u64, u16)) -> str ->
     () / log, alloc, fail oom, state, diverge :=
   | exact s w on_way line -> match text.cut " " line with
     | none          -> ()
@@ -113,7 +113,7 @@ let begin_world : bool -> mut (vec world) -> () / alloc, fail oom, state :=
   )
 
 let happens :
-  ref (vec policy.facts) -> mut (vec world) -> str -> str ->
+  ref policy.memory -> mut (vec world) -> str -> str ->
     () / log, state, alloc, fail oom :=
   | s w "end" _ when 0 < vec.len w    -> tell_end w[0] (ended s)
   | _ w what value when 0 < vec.len w -> change w[0] what value
@@ -123,7 +123,7 @@ let tell_end : ref world -> str -> () / log, alloc, fail oom :=
   | w _ when w.over = true -> log "${w.time - 1000000} ends at ${w.value}, gave way"
   | w how -> log "${w.time - 1000000} ends at ${w.value}${how}"
 
-let ended : ref (vec policy.facts) -> str :=
+let ended : ref policy.memory -> str :=
   | s -> match policy.problem_of s with
     | policy.no_answer -> ", no answer"
     | policy.not_taken -> ", not taken"
@@ -200,7 +200,7 @@ let pass : mut (vec world) -> u64 -> () / state :=
 
 // Looks at the displays again and again until the time has come.
 let until :
-  mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> u64 ->
+  mut policy.memory -> mut (vec world) -> mut (vec (u64, u16)) -> u64 ->
     () / log, alloc, fail oom, state, diverge :=
   | s w on_way end -> match time_of w with
     | now when now < end -> (
@@ -244,14 +244,15 @@ let lowered : u64 -> u64 -> u64 :=
 let aim_at : bool -> u64 -> policy.aim :=
   | exact n when (0 < n) ∧ (n < 65536) -> (
     let a := aim_of (line_of 0 0) (level := n * 65536, headroom := 8388608);
-    match exact with
-      | true  -> (white := a.white, low := a.best, best := a.best, high := a.best)
-      | false -> a
+    match (exact, a) with
+      | (true, policy.lit l) ->
+        policy.lit (white := l.white, low := l.best, best := l.best, high := l.best)
+      | _                    -> a
   )
   | _ _ -> policy.dark
 
 let after :
-  mut (vec policy.facts) -> mut (vec world) -> mut (vec (u64, u16)) -> policy.event ->
+  mut policy.memory -> mut (vec world) -> mut (vec (u64, u16)) -> policy.event ->
     () / log, alloc, fail oom, state, diverge :=
   | s w on_way what -> match policy.next s (time_of w) what with
     | policy.rest ms -> pass w (u64 ms)
