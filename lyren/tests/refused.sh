@@ -70,6 +70,11 @@ change same     follow policy.lyr N31 's/when ¬(from = to) ∧ /when /'
 change above    follow policy.lyr N31 's/when ¬(from = to) ∧ (from ≤ max) ∧/when ¬(from = to) ∧/'
 change too_much follow policy.lyr N31 's/ ∧ (to ≤ max) ∧ (150 ≤ ago) -> ($/ ∧ (150 ≤ ago) -> (/'
 change too_soon follow policy.lyr N31 's/(150 ≤ ago) -> ($/(100 ≤ ago) -> (/'
+# follow cannot say when the last value was sent or what the monitor has, as the policy keeps that to itself.
+change hurries  follow follow.lyr N30 '/^let stepped /,/^$/s/^    let before := /    s.items[0].sent_ago := 1000000;\n    let before := /' "This type keeps its representation private to its module"
+# Without a light of the built-in display there is no value for the monitor, not even 0.
+change unseen   follow policy.lyr N30 '/^let move /,/^$/{/^    | dark /d;}' "Some values match nothing here, such as dark"
+change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  -> resting s$/    | dark  -> changing s s.value (wanted s.aim s.max s.value) s.max s.sent_ago/' "Expected light, found aim"
 # The value for the monitor is the percentage of its maximum, to the nearest.
 change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (p * max + 49) 100/'
 change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'

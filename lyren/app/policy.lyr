@@ -8,7 +8,7 @@
 // they differ. All times are in milliseconds.
 //
 // step changes the state in its place, since the generator allows a function only 57 words
-// of 32 bits, and an old and a new state do not fit.
+// of 32 bits, and an old and a new state do not fit. No other file can change it.
 let env.core.(
   arith.(div, mod),
   array.(vec),
@@ -19,6 +19,7 @@ let env.core.(
   num.(u16, u32, u64),
   option.(none, option, some),
   proof.(refine),
+  universe.(type),
 )
 let env.std.vec
 
@@ -50,21 +51,20 @@ let quick_time : u32 := 2000
 // Longer than all of these. Times that count up stop here.
 let long_ago : u32 := 1000000
 
-// The percentage for the monitor. If the display were a little darker it would be low, and
-// if it were a little brighter, high. White is the display's own light, and 0 while it is off
-// or closed.
+// What the built-in display asks for. While it is off or closed, and before the first look,
+// that is nothing, and not a percentage of 0. So a value for the monitor needs a light.
 let {pub} aim := (
+  | dark
+  | lit light
+)
+
+// The percentage for the monitor. If the display were a little darker it would be low, and
+// if it were a little brighter, high. White is the display's own light.
+let {pub} light := (
   white : u32,
   low   : u16,
   best  : u16,
   high  : u16,
-)
-
-let {pub} dark : aim := (
-  white := 0,
-  low   := 0,
-  best  := 0,
-  high  := 0
 )
 
 let {pub} range := (
@@ -115,7 +115,7 @@ let {pub} problem := (
   | above
 )
 
-let {pub} facts := (
+let {pub} facts : type := (
   // When something else keeps changing the brightness. A dry run does not, since it may run
   // beside the app.
   gives_way : bool,
@@ -154,7 +154,7 @@ let {pub} facts := (
   tries : u32,
 )
 
-let {pub} begin : bool -> u64 -> facts :=
+let begin : bool -> u64 -> facts :=
   | gives_way now -> (
     gives_way  := gives_way,
     aim        := dark,
@@ -180,29 +180,32 @@ let {pub} begin : bool -> u64 -> facts :=
     tries      := 3,
   )
 
-// The state on its own, in storage that can be handed on in one word: a vec with one item.
-let {pub} fresh : bool -> u64 -> vec facts / alloc, fail oom, state :=
+// The state in storage that can be handed on in one word: a vec with one item. Other files can
+// hand it on and ask with the functions below, but not look into it, change it or make one.
+let {pub} memory : type := (items : vec facts,)
+
+let {pub} fresh : bool -> u64 -> memory / alloc, fail oom, state :=
   | gives_way now -> (
-    let s := mut (vec.empty ());
-    let _ := vec.push (begin gives_way now) s;
-    s
+    let items := mut (vec.empty ());
+    let _     := vec.push (begin gives_way now) items;
+    (items := items,)
   )
 
 // The same as step. A vec without its item cannot come from fresh, and would do nothing.
-let {pub} next : mut (vec facts) -> u64 -> event -> action / state :=
-  | s now what when 0 < vec.len s -> step s[0] now what
+let {pub} next : mut memory -> u64 -> event -> action / state :=
+  | m now what when 0 < vec.len m.items -> step m.items[0] now what
   | _ _ _ -> rest 1000
 
-let {pub} problem_of : ref (vec facts) -> problem :=
-  | s when 0 < vec.len s -> s[0].problem
-  | _                    -> fine
+let {pub} problem_of : ref memory -> problem :=
+  | m when 0 < vec.len m.items -> m.items[0].problem
+  | _                          -> fine
 
 // The first brightness of the monitor. Whatever is sent comes after its first answer.
-let {pub} start_of : ref (vec facts) -> option u16 :=
-  | s when 0 < vec.len s -> s[0].start
-  | _                    -> none
+let {pub} start_of : ref memory -> option u16 :=
+  | m when 0 < vec.len m.items -> m.items[0].start
+  | _                          -> none
 
-let {pub} step : mut facts -> u64 -> event -> action / state :=
+let step : mut facts -> u64 -> event -> action / state :=
   | s now what -> (
     pass_time s (time_since now s.last_event);
     s.last_event := now;
@@ -261,25 +264,29 @@ let longer : u32 -> u32 -> u32 :=
 // monitor, and it is read again afterwards.
 let after_look : mut facts -> aim -> bool -> action / state :=
   | s aim there -> (
-    match aim.white with
-      | same when same = s.aim.white -> ()
+    match white_of aim with
+      | same when same = white_of s.aim -> ()
       | _ -> (
         s.quick_for := quick_time;
       );
     s.aim := aim;
-    match (there, aim.white) with
+    match (there, aim) with
       | (false, _) -> (
         s.known := false;
         s.retry_in := 0;
         s.delay := first_retry;
         resting s
       )
-      | (_, 0)     -> (
+      | (_, dark)  -> (
         s.known := false;
         resting s
       )
       | _          -> ask_or_move s
   )
+
+let white_of : aim -> u32 :=
+  | dark  -> 0
+  | lit l -> l.white
 
 let ask_or_move : mut facts -> action / state :=
   | s when (s.known = false) ∧ (0 < s.retry_in) -> resting s
@@ -297,20 +304,22 @@ let check_after : ref facts -> u32 :=
 
 // How long to wait until the next look, as in Swift.
 let resting : ref facts -> action :=
-  | s when s.aim.white = 0 -> rest 1000
+  | s when white_of s.aim = 0 -> rest 1000
   | s when 0 < s.quick_for -> rest 100
   | _                      -> rest 250
 
 // Changes the monitor if it should show something else.
 let move : mut facts -> action / state :=
-  | s -> match wanted s.aim s.max s.value with
-    | to when to = s.value -> (
-      at_rest s;
-      resting s
-    )
-    | _ when (0 < s.retry_in) ∧ (has_problem s.problem = true) -> resting s
-    | to when is_named s to = true -> resting s
-    | to -> changing s s.value to s.max s.sent_ago
+  | s -> match s.aim with
+    | dark  -> resting s
+    | lit l -> match wanted l s.max s.value with
+      | to when to = s.value -> (
+        at_rest s;
+        resting s
+      )
+      | _ when (0 < s.retry_in) ∧ (has_problem s.problem = true) -> resting s
+      | to when is_named s to = true -> resting s
+      | to -> changing s s.value to s.max s.sent_ago
 
 // The only place that makes a change.
 let changing : mut facts -> u16 -> u16 -> u16 -> u32 -> action / state :=
@@ -347,9 +356,9 @@ let taken : mut facts -> () / state :=
 
 // The value for the monitor. It stays where it is if a slightly darker or brighter display
 // would ask for that, so that a reading at an edge does not make it go back and forth.
-let {pub} wanted : aim -> u16 -> u16 -> u16 :=
-  | a max now when (scaled a.low max ≤ now) ∧ (now ≤ scaled a.high max) -> now
-  | a max _ -> scaled a.best max
+let {pub} wanted : light -> u16 -> u16 -> u16 :=
+  | l max now when (scaled l.low max ≤ now) ∧ (now ≤ scaled l.high max) -> now
+  | l max _ -> scaled l.best max
 
 // A percentage, a maximum, and what the first is of the second, to the nearest. The build
 // refuses whatever makes one with another number.

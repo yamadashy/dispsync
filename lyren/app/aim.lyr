@@ -9,12 +9,14 @@ let {pub} aim_of : line -> reading -> policy.aim :=
   | l r -> (
     let darker   := reading (level := lowered r.level, headroom := r.headroom);
     let brighter := reading (level := raised r.level,  headroom := r.headroom);
-    policy.aim (
-      white := fits (white r),
-      low   := small (value l darker),
-      best  := small (value l r),
-      high  := small (value l brighter),
-    )
+    match fits (white r) with
+      | 0     -> policy.dark
+      | white -> policy.lit (
+        white := white,
+        low   := small (value l darker),
+        best  := small (value l r),
+        high  := small (value l brighter),
+      )
   )
 
 let lowered : level -> level :=
