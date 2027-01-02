@@ -236,7 +236,8 @@ let show_white : mut (vec desk) -> string -> () / io, clock, state, alloc, fail 
 
 // What the policy says.
 
-// Takes in what happened, and says so if it changes how the monitor is doing.
+// Takes in what happened, and says so if it changes how the monitor is doing. Nothing more is
+// sent once nobody can read what it says.
 let stepped :
   mut (vec desk) -> mut policy.memory -> policy.event ->
     policy.action / io, clock, state, alloc, fail oom :=
@@ -253,7 +254,10 @@ let stepped :
       | (policy.above, policy.fine) -> say d "${name_of d} is within its maximum again"
       | (policy.not_taken, policy.fine) -> say d "${name_of d} takes what is sent again"
       | _                               -> ();
-    next
+    match next with
+      | policy.send _ when is_heard d = false ->
+        policy.next s (time_now ()) policy.stopped
+      | _                                     -> next
   )
 
 // Does what the policy says, as long as nothing was changed.

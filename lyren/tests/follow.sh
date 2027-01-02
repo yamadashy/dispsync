@@ -14,12 +14,12 @@ mkdir "$dir/bin"
 cp bin/follow bin/dispsync-follow bin/monitor "$dir/bin"
 # The level of the built-in display is in "nits". If that has two words, it changes between
 # them with every look. "monitors" has a port and a name in each line. A look takes as long as
-# there is a file "busy".
+# there is a file "busy", and makes a file "waits" then.
 cat > "$dir/bin/ioreg" <<'STUB'
 #!/bin/bash
 [ "$*" = "-w 2000 -rc IOMobileFramebufferShim" ] || exit 9
 echo look >> looks
-while [ -f busy ]; do sleep 0.05; done
+while [ -f busy ]; do : > waits; sleep 0.05; done
 read -r one two < nits
 [ -z "$two" ] || [ $(($(wc -l < looks) % 2)) = 0 ] || one=$two
 printf '+-o Shim\n  |   "IONameMatched" = "disp0,t"\n  |   "IOMFBBrightnessLevel" = %s\n' $((one * 65536))
@@ -139,8 +139,8 @@ program_gets_INT() { start; until_ shows 50; kill -INT "$(program)"; ends 0 "50 
 program_gets_TERM() { start; until_ shows 50; kill -TERM "$(program)"; ends 0 "50 89" 89; }
 program_gets_HUP() { start; until_ shows 50; kill -HUP "$(program)"; ends 0 "50 89" 89; }
 terminal_closes() { in_terminal follow; closes "50 89"; }
-# It gets to know that when it says the next thing.
-terminal_closes_as_it_speaks() { in_terminal follow --verbose; : > busy; looked 1; put 100 nits; closes "50 25 89"; }
+# It gets to know that when it says the next thing, and then sends nothing else before.
+terminal_closes_as_it_speaks() { in_terminal follow --verbose; : > busy; until_ test -f waits; put 100 nits; closes "50 89"; }
 terminal_closes_without_the_script() { in_terminal dispsync-follow "$PWD/tmp/follow.old" $$; closes "50 89"; }
 stops_on_HUP() { start; until_ shows 50; interrupt HUP; ends 0 "50 89" 89; }
 stops_on_QUIT() { start; until_ shows 50; interrupt QUIT; ends 0 "50 89" 89; }
@@ -166,6 +166,11 @@ script_is_killed() { start; until_ shows 50; kill -9 $follow; until_ shows 89; u
 nobody_reads() {
   perl -e 'setpgrp; exec @ARGV' bash -c 'follow 2>&1 | sed "/ set /q"' > out & follow=$!
   until_ shows 50; put 100 nits; until_ shows 89; until_ all_gone; [ "$(tail -1 sets)" = 89 ] || fail; no_files || fail "it leaves files behind"
+}
+nobody_ever_reads() {
+  : > busy
+  perl -e 'setpgrp; exec @ARGV' bash -c 'follow 2>&1 | { exec < /dev/null; : > deaf; }' & follow=$!
+  until_ test -f deaf; until_ test -f waits; /bin/rm busy; until_ all_gone; [ ! -s sets ] || fail "it sent something"
 }
 nobody_reads_and_it_is_stopped() {
   perl -e 'setpgrp; $SIG{INT} = "DEFAULT"; exec @ARGV' bash -c 'follow 2>&1 | sed "/ set /q"' > out & follow=$!
@@ -228,7 +233,7 @@ all="follows_and_puts_back stops_on_TERM program_gets_INT program_gets_TERM prog
   terminal_closes terminal_closes_as_it_speaks terminal_closes_without_the_script stops_on_HUP stops_on_QUIT stops_on_many stops_at_once
   stops_with_the_program stops_after_the_first_look stops_after_the_first_answer
   stops_during_a_send stops_during_a_restore stops_during_the_last_restore
-  program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
+  program_is_killed runs_out_of_memory script_is_killed nobody_reads nobody_ever_reads nobody_reads_and_it_is_stopped app_runs pgrep_fails
   dry_run wavering no_change failed_send half_a_send ignored_send failed_restore restore_by_script
   no_way_back silent_monitor silent_for_a_while unplugged another_monitor two_monitors the_second lid
   adjustments adjustments_and_name maximum above_at_first above_in_a_dry_run above_and_then_not above_later
