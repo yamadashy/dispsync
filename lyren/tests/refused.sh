@@ -88,9 +88,9 @@ change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  *-> resti
 change slid     follow policy.lyr N31 's/^    | by_hand (some to) -> changing s s.value to s.max s.sent_ago$/    | by_hand (some to) -> send (s.value, to, s.max, s.sent_ago)/'
 # The engine of the app: what only reads cannot change a monitor, and nothing but i2c.lyr can make
 # a connection, a reply or an order.
-change watches  sync syncing.lyr N30 's/^      world.pause 50;$/      let _ := world.change (place, 50);/' "Calling world.change has the effect change"
+change watches  sync syncing.lyr N30 's/^    d.slider := slider;$/    let _ := world.change (0, 50);/' "Calling world.change has the effect change"
 # A line of the app is no way around the policy, and following does not move the built-in display.
-change at_once  sync syncing.lyr N30 's/^            d.seats\[at\].wish := some (u16_within n r.max);$/            let _ := world.change (at, u16_within n r.max);/' "Calling world.change has the effect change"
+change at_once  sync syncing.lyr N30 's/^        d.seats\[at\].wish := wish;$/        let _ := world.change (at, 50);/' "Calling world.change has the effect change"
 change moves    sync syncing.lyr N30 's/^    s.wish := waiting s;$/    let _ := world.slide (world.share_of 50);/' "Calling world.slide has the effect slide"
 # The slider of the built-in display ends at 100 %.
 change too_far  sync syncing.lyr N31 's/ ∧ (n ≤ 10000) -> ($/ ∧ (n ≤ 20000) -> (/'

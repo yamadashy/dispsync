@@ -1,9 +1,13 @@
-// Keeps a monitor in step with the built-in display for the app, and says how it is doing.
+// Keeps the monitors in step with the built-in display for the app, and says how they are doing.
 // policy.lyr decides, and this asks the displays and the app through the requests of
 // world.lyr. README.md has the lines that the app and this exchange.
 //
-// This is a part of the engine in Lyren, see issue 3. It follows one monitor, the first that it
-// finds. All others are left alone, and the status says so.
+// This is a part of the engine in Lyren, see issue 3. The guided setup is missing.
+//
+// A program that calls C has one thread, and a request to a monitor takes up to 0.1 s of it. So
+// this goes round all monitors in one loop. After one was asked, and was sent what follows from
+// its answer, the app and the built-in display come first again. What follows one monitor gets
+// only its seat, and can neither see nor change what is known about another.
 let env.core.(
   arith.(div),
   array.(vec),
@@ -40,6 +44,9 @@ let keep_finding : u64 := 10000
 // Monitors need a moment after the Mac wakes up.
 let after_wake : u64 := 2000
 
+// Between two tries to ask a monitor, as in Swift.
+let between_tries : u32 := 50
+
 let forever : u32 := 86400000
 
 // What the app has said about a monitor with this key. A line that this cannot read gives no
@@ -70,8 +77,13 @@ let seat := (
   wish : option u16,
   // Something else kept changing it, so it is left alone until sync is turned on again.
   conflict : bool,
-  // When it was last asked.
+  // When it has last answered or not.
   asked_at : u64,
+  // It was not asked yet since it came or since it was forgotten.
+  is_new : bool,
+  // How many tries to ask it are left and when the next one is due, or 0 if it is not being asked.
+  tries    : u32,
+  again_at : u64,
 )
 
 let desk := (
@@ -84,6 +96,8 @@ let desk := (
   slider    : option u32,
   held      : held.memory,
   seats     : vec seat,
+  // The place of the monitor whose turn is next.
+  next : u32,
   // How many monitors there are now, and whether there is another screen. Both are only known
   // after a look for them.
   looked     : bool,
@@ -112,7 +126,6 @@ let {pub} calm : effect := (
   world.find,
   world.about,
   world.ask,
-  world.pause,
   world.listen,
   world.say,
   state,
@@ -133,6 +146,7 @@ let {pub} run : bool -> exit / world.change, world.slide, calm :=
         slider     := none,
         held       := held.fresh (),
         seats      := vec.empty (),
+        next       := 0,
         looked     := false,
         count      := 0,
         any_other  := false,
@@ -194,51 +208,69 @@ let has_wish : ref (vec seat) -> u32 -> bool / diverge :=
 // One look at the displays, with what follows from it. Gives the time until the next one.
 let turn : mut desk -> u32 / world.change, calm :=
   | d -> (
-    look d;
-    let level := held.look d.held (world.now ()) d.light d.slider d.on;
     match is_find_due d (world.now ()) with
       | true  -> find d
       | false -> ();
-    let ours := chosen d;
-    drop_wishes d.seats 0 ours;
-    match ours with
-      | none    -> pace d
-      | some at -> match tend d at level with
-        | rested ms -> least ms (pace d)
-        | gone     -> (
-          displays_changed d;
-          100
-        )
-        // With no monitor left to sync, the switch goes off as well.
-        | gave_way -> (
-          d.on := false;
-          0
-        )
+    look d;
+    let level := held.look d.held (world.now ()) d.light d.slider d.on;
+    let ms    := pace d;
+    go_round d level d.count ms
   )
+
+// Goes round so many monitors, from the one whose turn it is, until one was asked or changed.
+// Then the others wait for the next turn, which comes at once.
+let go_round :
+  mut desk -> option held.level -> u32 -> u32 -> u32 / world.change, calm :=
+  | _ _ 0 ms -> ms
+  | d level left ms -> (
+    let place := match d.next with
+      | n when n < d.count -> n
+      | _                  -> 0;
+    d.next := place + 1;
+    match tend d place level with
+      | idle rest               -> go_round d level (left - 1) (least ms rest)
+      | busy rest when left = 1 -> least ms rest
+      | busy _   -> 0
+      | gone     -> (
+        displays_changed d;
+        100
+      )
+      // With no monitor left to sync, the switch goes off as well.
+      | gave_way -> (
+        match have_all_given_way d 0 with
+          | true  -> (
+            d.on := false;
+          )
+          | false -> ();
+        // The app has to know this at once, in case this program is started again.
+        let _ := tell d;
+        0
+      )
+  )
+
+let have_all_given_way : ref desk -> u32 -> bool / diverge :=
+  | d n when n < vec.len d.seats -> match (d.seats[n].place, d.seats[n].conflict) with
+    | (some _, false) -> false
+    | _               -> have_all_given_way d (n + 1)
+  | _ _ -> true
 
 // Looks at the built-in display. Its slider is only needed to show it, to find out whether macOS
 // reports its changes, and for a monitor that goes by percentage.
 let look : mut desk -> () / world.light, state, diverge :=
   | d -> (
     let with_slider := match (d.panel, held.follows_all d.held) with
-      | (false, true) -> needs_slider d
+      | (false, true) -> needs_slider d 0
       | _             -> true;
     let (light, slider) := world.light with_slider;
     d.light := reading_in light;
     d.slider := slider;
   )
 
-// Whether the monitor that this follows goes by it. While there is none, one that was there
-// before counts, since it may be back in this turn.
-let needs_slider : ref desk -> bool / diverge :=
-  | d -> match chosen d with
-    | some at -> is_by_percent d at
-    | none    -> any_by_percent d 0
-
-let any_by_percent : ref desk -> u32 -> bool / diverge :=
-  | d at when at < vec.len d.seats -> match is_by_percent d at with
-    | true  -> true
-    | false -> any_by_percent d (at + 1)
+// Whether one of the monitors that are there goes by it.
+let needs_slider : ref desk -> u32 -> bool / diverge :=
+  | d n when n < vec.len d.seats -> match (d.seats[n].place, is_by_percent d n) with
+    | (some _, true) -> true
+    | _              -> needs_slider d (n + 1)
   | _ _ -> false
 
 // By nits takes a model whose maximum is known, as in Swift.
@@ -268,30 +300,39 @@ let least : u32 -> u32 -> u32 :=
   | a b when a ≤ b -> a
   | _ b            -> b
 
+// How it went with one monitor, and when to come back to it. Only a busy one took some time.
 let followed := (
-  | rested u32
+  | idle u32
+  | busy u32
   | gone
   | gave_way
 )
 
 // The monitor is matched to this. Without sync and after a conflict it is its owner's, and with
-// no-write it is only read.
+// no-write it is only read. One whose settings nobody knows is left alone.
 let tend : mut desk -> u32 -> option held.level -> followed / world.change, calm :=
-  | d at level when at < vec.len d.seats ->
-    match (d.seats[at].place, settings_of d (string.view d.seats[at].key)) with
-      | (some place, some s) -> (
-        let is_synced := match (d.on, d.may_write, d.seats[at].conflict) with
-          | (true, true, false) -> true
-          | _                   -> false;
-        let aim := match (is_synced, level) with
-          | (true, some l) -> aim_at s (is_by_percent d at) l
-          | (true, none)   -> policy.by_hand none
-          | _              -> policy.by_hand d.seats[at].wish;
-        let is_open := d.panel;
-        follow d.seats[at] place aim is_open
-      )
-      | _                    -> rested 250
-  | _ _ _ -> rested 250
+  | d place level -> match seat_at d.seats place 0 with
+    | some at when at < vec.len d.seats ->
+      match settings_of d (string.view d.seats[at].key) with
+        | some s -> (
+          let is_synced := match (d.on, d.may_write, d.seats[at].conflict) with
+            | (true, true, false) -> true
+            | _                   -> false;
+          let aim := match (is_synced, level) with
+            | (true, some l) -> aim_at s (is_by_percent d at) l
+            | (true, none)   -> policy.by_hand none
+            | _              -> policy.by_hand d.seats[at].wish;
+          let is_open := d.panel;
+          follow d.seats[at] place aim is_open
+        )
+        | none   -> (
+          let _ := policy.next d.seats[at].memory (world.now ()) (
+            policy.looked (policy.dark, true)
+          );
+          d.seats[at].wish := none;
+          idle 250
+        )
+    | _                                 -> idle 250
 
 // Without the slider there is nothing to go by.
 let aim_at : settings -> bool -> held.level -> policy.aim :=
@@ -302,23 +343,49 @@ let aim_at : settings -> bool -> held.level -> policy.aim :=
 
 let follow : mut seat -> u32 -> policy.aim -> bool -> followed / world.change, calm :=
   | s place aim is_open -> (
-    let first := policy.next s.memory (world.now ()) (policy.looked (aim, true));
-    let after := match do_all s place first with
-      | rested ms when is_open = true -> match is_check_due s (world.now ()) with
-        | true  -> do_all s place policy.ask
-        | false -> rested ms
-      | other -> other;
+    let now   := world.now ();
+    let first := policy.next s.memory now (policy.looked (aim, true));
+    let after := match s.tries with
+      | 0    -> match first with
+        | policy.rest ms when is_open = true -> match is_check_due s now with
+          | true  -> do_all s place policy.ask
+          | false -> idle ms
+        | policy.rest ms -> idle ms
+        | _              -> do_all s place first
+      // The policy only had to hear of the newest aim, for when the answer comes.
+      | left -> match time_until s.again_at now with
+        | 0  -> asked s place left
+        | ms -> idle ms;
     s.wish := waiting s;
     after
   )
 
+let time_until : u64 -> u64 -> u32 :=
+  | at now when (now < at) ∧ (at - now ≤ 1000) -> u32 (at - now)
+  | _ _ -> 0
+
 // What is still to be sent. That is over if the monitor shows it anyway, and if it cannot be
 // set any more.
 let waiting : ref seat -> option u16 :=
-  | s -> match (s.wish, policy.shown_of s.memory, policy.problem_of s.memory) with
-    | (_, _, policy.above) -> none
-    | (some to, some r, _) when ¬(to = r.shown) ∧ (to ≤ r.max) -> some to
-    | _                                                        -> none
+  | s -> match s.wish with
+    | none    -> none
+    | some to -> match wish_in s (u32 to) with
+      | some to when shows s to = true -> none
+      | wish -> wish
+
+let shows : ref seat -> u16 -> bool :=
+  | s to -> match policy.shown_of s.memory with
+    | some r when r.shown = to -> true
+    | _                        -> false
+
+// What can become of such a wish now. One for a monitor that has not been asked yet waits for
+// its answer, since the panel already shows the slider where it was before.
+let wish_in : ref seat -> u32 -> option u16 :=
+  | s n -> match (policy.shown_of s.memory, policy.problem_of s.memory, s.place) with
+    | (_, policy.above, _) -> none
+    | (some r, _, _)       -> some (u16_within n r.max)
+    | (none, _, some _) when s.is_new = true -> some (u16_within n 65535)
+    | _                                      -> none
 
 // The policy asks less often than somebody who looks at the panel would like. One above its
 // maximum is asked like a silent one.
@@ -328,16 +395,11 @@ let is_check_due : ref seat -> u64 -> bool :=
     | (some _, _) when s.asked_at + while_open ≤ now -> true
     | _                                              -> false
 
-// Does what the policy says until it wants to rest.
+// Does what the policy says until it wants to rest. That is at most to ask once and to send once.
 let do_all : mut seat -> u32 -> policy.action -> followed / world.change, calm :=
   | s place what -> match what with
-    | policy.rest ms -> rested ms
-    | policy.ask     -> match asked s place ddc.tries with
-      | answered range -> (
-        let next := policy.next s.memory (world.now ()) (policy.heard range);
-        do_all s place next
-      )
-      | away -> gone
+    | policy.rest ms -> busy ms
+    | policy.ask     -> asked s place ddc.tries
     | policy.send (_, to, _, _) -> match world.change (place, to) with
       | world.sent     -> (
         s.wish := none;
@@ -356,33 +418,35 @@ let do_all : mut seat -> u32 -> policy.action -> followed / world.change, calm :
     // This only comes after the event stopped, which is never told here.
     | policy.restore _ -> gave_way
 
-let reply := (
-  | answered (option policy.range)
-  | away
-)
-
-// Asks up to four times, as in Swift. The count falls with every try.
-let asked : mut seat -> u32 -> u32 -> reply / calm :=
-  | _ _ 0 -> answered none
+// One of up to four tries to ask it, as in Swift. The others have their turn between two.
+let asked : mut seat -> u32 -> u32 -> followed / world.change, calm :=
   | s place left -> match world.ask place with
-    | world.gone     -> away
-    | world.failed   -> again s place left (ddc.heard 1 "")
-    | world.said hex -> again s place left (ddc.heard 0 (string.view hex))
+    | world.gone     -> gone
+    | world.failed   -> after_try s place left (ddc.heard 1 "")
+    | world.said hex -> after_try s place left (ddc.heard 0 (string.view hex))
 
-let again : mut seat -> u32 -> u32 -> result ddc.reply string -> reply / calm :=
-  | s _     _    (err _)    -> ended s none
+let after_try :
+  mut seat -> u32 -> u32 -> result ddc.reply string -> followed / world.change, calm :=
+  | s place _    (err _)    -> answered s place none
   | s place left (ok  said) -> match ddc.after (left - 1) said with
-    | ddc.done (ok  found) -> ended s (some (shown := found.current, max := found.max))
-    | ddc.done (err _)     -> ended s none
+    | ddc.done (ok found) ->
+      answered s place (some (shown := found.current, max := found.max))
+    | ddc.done (err _)    -> answered s place none
     | ddc.again -> (
-      world.pause 50;
-      asked s place (left - 1)
+      s.tries := left - 1;
+      s.again_at := world.now () + u64 between_tries;
+      busy between_tries
     )
 
-let ended : mut seat -> option policy.range -> reply / world.now, state :=
-  | s range -> (
-    s.asked_at := world.now ();
-    answered range
+let answered :
+  mut seat -> u32 -> option policy.range -> followed / world.change, calm :=
+  | s place range -> (
+    let now := world.now ();
+    s.tries := 0;
+    s.asked_at := now;
+    s.is_new := false;
+    let next := policy.next s.memory now (policy.heard range);
+    do_all s place next
   )
 
 // Which monitors there are.
@@ -436,7 +500,7 @@ let miss_all : mut (vec seat) -> u32 -> u64 -> () / state, diverge :=
       | none   -> (
         let _ := policy.next seats[n].memory now (policy.looked (policy.dark, false));
         seats[n].wish := none;
-        seats[n].asked_at := 0;
+        ask_anew seats[n];
       );
     miss_all seats (n + 1) now
   )
@@ -452,23 +516,29 @@ let seat_all : mut (vec seat) -> u32 -> u32 -> u64 -> () / calm :=
         seats[at].name := "${m.name}";
       )
       | _ -> (
-        let _ := vec.push (
-          seat (
-            id       := "${m.id}",
-            key      := "${m.key}",
-            name     := "${m.name}",
-            place    := some n,
-            memory   := policy.fresh true now,
-            wish     := none,
-            conflict := false,
-            asked_at := 0,
-          )
-        ) seats;
+        let _ := vec.push (new_seat m (some n) false now) seats;
         ()
       );
     seat_all seats count (n + 1) now
   )
   | _ _ _ _ -> ()
+
+let new_seat :
+  world.monitor -> option u32 -> bool -> u64 -> seat / alloc, fail oom, state :=
+  | m place conflict now ->
+    seat (
+      id       := m.id,
+      key      := m.key,
+      name     := m.name,
+      place    := place,
+      memory   := policy.fresh true now,
+      wish     := none,
+      conflict := conflict,
+      asked_at := 0,
+      is_new   := true,
+      tries    := 0,
+      again_at := 0,
+    )
 
 let seat_of : ref (vec seat) -> str -> u32 -> option u32 / diverge :=
   | seats id n when n < vec.len seats ->
@@ -483,16 +553,6 @@ let seat_at : ref (vec seat) -> u32 -> u32 -> option u32 / diverge :=
     | some p when p = place -> some n
     | _                     -> seat_at seats place (n + 1)
   | _ _ _ -> none
-
-// The first monitor in the list, once the app has said its settings. This follows no other yet.
-let chosen : ref desk -> option u32 / diverge :=
-  | d when 0 < d.count -> match seat_at d.seats 0 0 with
-    | some at when at < vec.len d.seats ->
-      match settings_of d (string.view d.seats[at].key) with
-        | some _ -> some at
-        | none   -> none
-    | _                                 -> none
-  | _                  -> none
 
 let settings_of : ref desk -> str -> option settings / diverge :=
   | d key -> match page_of d.pages key 0 with
@@ -513,6 +573,9 @@ let obey : mut desk -> str -> () / world.slide, calm :=
   | d "sync off"  -> start_again d false
   | d "panel on"  -> (
     d.panel := true;
+    match d.on with
+      | true  -> ()
+      | false -> find_soon d;
     look_soon d.seats 0 (world.now ()) d.on
   )
   | d "panel off" -> (
@@ -536,6 +599,7 @@ let obey : mut desk -> str -> () / world.slide, calm :=
   | d "owner done"  -> owner_moves d true
   | d "reported"    -> held.reported d.held
   | d said -> match text.cut " " said with
+    | some ("left",     id)   -> leave d id
     | some ("settings", rest) -> match text.cut " " rest with
       | some (key, what) -> write_page d key (settings_in what)
       | none             -> write_page d rest none
@@ -554,18 +618,55 @@ let start_again : mut desk -> bool -> () / calm :=
     d.on := on;
     d.synced_at := d.lines;
     held.start_over d.held;
+    find_soon d;
     forget_all d.seats 0 (world.now ())
+  )
+
+// Before this program was started again, something else kept changing this monitor.
+let leave : mut desk -> str -> () / calm :=
+  | d id -> match seat_of d.seats id 0 with
+    | some at when at < vec.len d.seats -> (
+      d.seats[at].conflict := true;
+    )
+    | _ -> (
+      let who := world.monitor (id := "${id}", key := "", name := "");
+      let _   := vec.push (new_seat who none true (world.now ())) d.seats;
+      ()
+    )
+
+// Looks for monitors once more, also if there are some, as in Swift.
+let find_soon : mut desk -> () / world.now, state :=
+  | d -> (
+    let soon := world.now () + 1000;
+    d.find_at := 0;
+    match d.find_until with
+      | until when until < soon -> (
+        d.find_until := soon;
+      )
+      | _                       -> ()
   )
 
 let forget_all : mut (vec seat) -> u32 -> u64 -> () / state, diverge :=
   | seats n now when n < vec.len seats -> (
-    policy.start_over seats[n].memory now;
     seats[n].wish := none;
     seats[n].conflict := false;
-    seats[n].asked_at := 0;
+    start_over seats[n] now;
     forget_all seats (n + 1) now
   )
   | _ _ _ -> ()
+
+let start_over : mut seat -> u64 -> () / state :=
+  | s now -> (
+    policy.start_over s.memory now;
+    ask_anew s
+  )
+
+let ask_anew : mut seat -> () / state :=
+  | s -> (
+    s.asked_at := 0;
+    s.is_new := true;
+    s.tries := 0;
+  )
 
 // Somebody looks at the monitors now. Without sync, nothing kept track of them until then.
 let look_soon : mut (vec seat) -> u32 -> u64 -> bool -> () / state, diverge :=
@@ -573,7 +674,7 @@ let look_soon : mut (vec seat) -> u32 -> u64 -> bool -> () / state, diverge :=
     seats[n].asked_at := 0;
     match is_on with
       | true  -> ()
-      | false -> policy.start_over seats[n].memory now;
+      | false -> start_over seats[n] now;
     look_soon seats (n + 1) now is_on
   )
   | _ _ _ _ -> ()
@@ -605,38 +706,20 @@ let is_adjustable : option reading -> option u32 -> bool :=
   | _ (some 0)        -> true
   | _ _               -> false
 
-// Takes a value for the monitor that this follows, for when nothing else decides over it.
+// Takes a value for a monitor, for when nothing else decides over it.
 let slide_monitor : mut desk -> option u32 -> str -> () / state, diverge :=
   | d (some n) id when (d.may_write = true) ∧ (d.on = false) ->
-    match (chosen d, seat_of d.seats id 0) with
-      | (some ours, some at) when (ours = at) ∧ (at < vec.len d.seats) ->
-        match (
-          policy.shown_of   d.seats[at].memory,
-          policy.problem_of d.seats[at].memory,
-        ) with
-          | (_, policy.above) -> ()
-          | (some r, _) -> (
-            d.seats[at].wish := some (u16_within n r.max);
-          )
-          | _           -> ()
-      | _                                                              -> ()
+    match seat_of d.seats id 0 with
+      | some at when at < vec.len d.seats -> (
+        let wish := wish_in d.seats[at] n;
+        d.seats[at].wish := wish;
+      )
+      | _                                 -> ()
   | _ _ _ -> ()
 
 let u16_within : u32 -> u16 -> u16 :=
   | n max when n ≤ u32 max -> u16 n
   | _ max -> max
-
-// Only the monitor that this follows can have one.
-let drop_wishes : mut (vec seat) -> u32 -> option u32 -> () / state, diverge :=
-  | seats n ours when n < vec.len seats -> (
-    match ours with
-      | some at when at = n -> ()
-      | _ -> (
-        seats[n].wish := none;
-      );
-    drop_wishes seats (n + 1) ours
-  )
-  | _ _ _ -> ()
 
 let number_in : str -> option u32 :=
   | said -> match parse.natural 65535 said with
@@ -685,12 +768,14 @@ let report : mut desk -> bool / calm :=
   | d -> match unknown d 0 with
     // Its settings are on their way, and there will be more to say then.
     | some who -> world.say "settings ${who}"
-    | none     -> match d.panel with
-      | true  -> (
+    | none     -> match (d.panel, is_needed d, is_any_new d 0) with
+      // Soon they have all been asked. Until then the panel would show some without a value.
+      | (_, true, true) -> true
+      | (true, _, _)    -> (
         d.gist := "";
         tell d
       )
-      | false -> (
+      | _ -> (
         let gist := status_of d false;
         match text.equal (string.view gist) (string.view d.gist) with
           | true  -> true
@@ -699,6 +784,18 @@ let report : mut desk -> bool / calm :=
             tell d
           )
       )
+
+// Without its settings it is not asked at all.
+let is_any_new : ref desk -> u32 -> bool / diverge :=
+  | d n when n < vec.len d.seats ->
+    match (
+      d.seats[n].place,
+      d.seats[n].is_new,
+      settings_of d (string.view d.seats[n].key),
+    ) with
+      | (some _, true, some _) -> true
+      | _                      -> is_any_new d (n + 1)
+  | _ _ -> false
 
 let tell : mut desk -> bool / calm :=
   | d -> (
@@ -745,43 +842,39 @@ let status_of : ref desk -> bool -> string / alloc, fail oom, diverge :=
       | (true, 0, _,    _)    -> "\"problem\":\"notConnected\","
       | (true, _, _,    true) -> "\"problem\":\"builtInOff\","
       | _                     -> "";
-    "{\"lines\":${lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d has_numbers (chosen d) 0}]}"
+    "{\"lines\":${lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d has_numbers 0}]}"
   )
 
 let shown : bool -> u64 -> u64 :=
   | true n -> n
   | _ _    -> 0
 
-// Whether what the monitor goes by is missing.
+// Whether something is missing that a monitor goes by.
 let is_lost : ref desk -> bool / diverge :=
-  | d -> match (d.light, d.slider, chosen d) with
-    | (none, _, _)       -> true
-    | (_, none, some at) -> is_by_percent d at
-    | _                  -> false
+  | d -> match (d.light, d.slider) with
+    | (none, _) -> true
+    | (_, none) -> needs_slider d 0
+    | _         -> false
 
-let monitors_of :
-  ref desk -> bool -> option u32 -> u32 -> string / alloc, fail oom, diverge :=
-  | d has_numbers ours place when place < d.count -> match seat_at d.seats place 0 with
+let monitors_of : ref desk -> bool -> u32 -> string / alloc, fail oom, diverge :=
+  | d has_numbers place when place < d.count -> match seat_at d.seats place 0 with
     | some at when at < vec.len d.seats -> (
       let comma := match place with
         | 0 -> ""
         | _ -> ",";
-      let is_ours := match ours with
-        | some ours when ours = at -> true
-        | _                        -> false;
-      "${comma}${monitor_of d.seats[at] has_numbers is_ours}${monitors_of d has_numbers ours (place + 1)}"
+      "${comma}${monitor_of d.seats[at] has_numbers}${monitors_of d has_numbers (place + 1)}"
     )
-    | _                                 -> monitors_of d has_numbers ours (place + 1)
-  | _ _ _ _ -> ""
+    | _                                 -> monitors_of d has_numbers (place + 1)
+  | _ _ _ -> ""
 
-let monitor_of : ref seat -> bool -> bool -> string / alloc, fail oom :=
-  | s has_numbers is_ours -> (
-    // What another one showed once is old. What its slider asks for counts at once.
-    let value := match (is_ours, s.wish, policy.shown_of s.memory) with
-      | (true, some to, some r) -> value_of has_numbers to r.max
-      | (true, none, some r)    -> value_of has_numbers r.shown r.max
-      | _                       -> "";
-    let problem := match problem_of s is_ours with
+let monitor_of : ref seat -> bool -> string / alloc, fail oom :=
+  | s has_numbers -> (
+    // What its slider asks for counts at once.
+    let value := match (s.wish, policy.shown_of s.memory) with
+      | (some to, some r) -> value_of has_numbers to r.max
+      | (_, some r)       -> value_of has_numbers r.shown r.max
+      | _                 -> "";
+    let problem := match problem_of s with
       | ""   -> ""
       | word -> ",\"problem\":\"${word}\"";
     "{\"id\":${quoted s.id},\"settingsKey\":${quoted s.key},\"name\":${quoted s.name}${value}${problem}}"
@@ -795,10 +888,9 @@ let quoted : ref string -> string / alloc, fail oom :=
   | said -> json.encode (json.text "${said}")
 
 // The names of SyncStatus.Problem in the app.
-let problem_of : ref seat -> bool -> str :=
-  | _ false -> "notYet"
-  | s _ when s.conflict = true -> "conflict"
-  | s _ -> match policy.problem_of s.memory with
+let problem_of : ref seat -> str :=
+  | s when s.conflict = true -> "conflict"
+  | s -> match policy.problem_of s.memory with
     | policy.fine      -> ""
     | policy.no_answer -> "noAnswer"
     | policy.not_taken -> "notTaken"
