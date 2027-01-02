@@ -49,11 +49,15 @@ change looks    follow follow.lyr N30 's/^      keep_answer d reply;$/      (mat
 change would    monitor monitor.lyr N30 '/^let would_set /,/^$/s/^      success$/      let _ := bus.change_brightness "" p.order; success/' "Calling bus.change_brightness has the effect"
 change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order with/bus.carried (port_of d) order with/' "bus has no public name carried"
 change dry_file follow follow.lyr N30 's/^  | (owed.write_old _ _ k) *-> k true$/  | (owed.write_old old lines k) -> (let _ := fs.write_text old lines; k true)/' "The body has an effect that its type does not name"
-change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with owed.on_disk/' "Calling owed.on_disk has the effect change_brightness"
+change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with owed.on_disk/' "Calling mac.really has the effect change_brightness"
+# What only reads can start no command, so it cannot get around that, also not with the handler.
+change starts   follow follow.lyr N30 's/argument, exit,/argument, tool, exit,/; s/^      keep_answer d reply;$/      (let _ := process.output (tool "dispsync-ddc"); ()); keep_answer d reply;/' "Calling process.output has the effect process"
+change really   follow follow.lyr N30 's/^      keep_answer d reply;$/      (match ddc.order_after (string.view reply) 50 with | some o -> (with bus.really (let _ := bus.change_brightness (port_of d) o; ())) | none -> ()); keep_answer d reply;/' "Calling bus.really has the effect process"
+change restores follow owed.lyr N30 '/^let set_to /,/^$/s/^    | err what -> err what$/    | err what -> (let _ := process.output (tool "pkill"); err what)/; s/^let env.std.(fs, host.(/let env.std.(process, fs, host.(tool, /' "Calling process.output has the effect process"
 # After the first change there is no way out of follow that forgets the first brightness.
 change forgets  follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over (failure 1)/' "Expected settled"
 change made_end follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over owed.is_back/' "owed has no public name is_back"
-change no_room  follow follow.lyr N30 's/match turned signals d s first what with$/match (ok (take_turn signals d s first what) : result turn oom) with/' "Calling take_turn can raise oom"
+change no_room  follow follow.lyr N30 's/match turned d s first what with$/match (ok (take_turn d s first what) : result turn oom) with/' "Calling take_turn can raise oom"
 change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/went (sent (owed.first (old := "", name := "", value := 50)) d 0 0 0)/' "This type keeps its representation private to its module"
 change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.write_old "" ""; put_back d first)/' "Calling owed.write_old has the effect write_old"
 change unnamed  follow policy.lyr N30 's/^  | gave_way$/  | gave_way\n  | another/' "Some values match nothing here, such as finish another"
@@ -71,6 +75,6 @@ change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (
 change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
 for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
 [ -z "${bad:-}" ] || exit 1
-# Only bus.lyr starts the helper. No type says this, see README.md.
-[ "$(grep -l '"dispsync-ddc"' app/*.lyr)" = app/bus.lyr ] || { echo "FAIL another file starts dispsync-ddc"; exit 1; }
+# Only these start the helper. No type says this for nits and for what is outside of the handlers.
+[ "$(grep -l '"dispsync-ddc"' app/*.lyr | xargs)" = "app/bus.lyr app/mac.lyr" ] || { echo "FAIL another file starts dispsync-ddc"; exit 1; }
 echo "${#changes[@]} changes refused"
