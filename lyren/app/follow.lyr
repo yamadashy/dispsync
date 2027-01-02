@@ -184,16 +184,15 @@ let found : mut (vec desk) -> string -> string -> () / state :=
   )
   | _ _ _ -> ()
 
-// Says what keeps it from following, once. After "true -> ()" the checker would no longer know
-// that there is a d[0] to write to, so that stands last, here and in show_white.
+// Says what keeps it from following, once.
 let trouble : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
   | d what when 0 < vec.len d -> (
     match text.equal (string.view d[0].trouble) (string.view what) with
+      | true  -> ()
       | false -> (
         say d what;
         d[0].trouble := what;
       )
-      | true  -> ()
   )
   | _ _ -> ()
 
@@ -212,11 +211,11 @@ let aim_on : ref (vec desk) -> reading -> policy.aim :=
 let show_white : mut (vec desk) -> string -> () / log, clock, state, alloc, fail oom :=
   | d white when 0 < vec.len d -> (
     match text.equal (string.view d[0].white) (string.view white) with
+      | true  -> ()
       | false -> (
         detail d white;
         d[0].white := white;
       )
-      | true  -> ()
   )
   | _ _ -> ()
 
