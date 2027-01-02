@@ -16,16 +16,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 program, names = os.path.abspath(sys.argv[1]), sys.argv[2:]
+# The real one would change the real displays. pretend_build.sh makes one that cannot reach them.
+needs = subprocess.run(["nm", "-u", program], capture_output=True, text=True, check=True).stdout
+if "IOAVService" in needs or "DisplayServices" in needs:
+    sys.exit("sync.py: this program could reach a real display")
 
 
-class Monitor(ctypes.Structure):  # as in pretend_mac.h
+class Sent(ctypes.Structure):  # as in pretend_mac.h
+    _fields_ = [("at", ctypes.c_double), ("value", ctypes.c_uint32)]
+
+
+class Monitor(ctypes.Structure):
     _fields_ = [(name, ctypes.c_uint32) for name in "is_there answers takes hangs value max reads sends era".split()]
-    _fields_ += [("name", ctypes.c_char * 32), ("sent", ctypes.c_double * 2 * 4096)]
+    _fields_ += [("name", ctypes.c_char * 32), ("sent", Sent * 4096)]
 
 
 class Mac(ctypes.Structure):
-    _fields_ = [("nits", ctypes.c_double), ("headroom", ctypes.c_double), ("is_lid_open", ctypes.c_uint32),
-                ("wrong", ctypes.c_uint32), ("monitors", Monitor * 2)]
+    _fields_ = [(name, ctypes.c_double) for name in "nits headroom slider".split()]
+    _fields_ += [(name, ctypes.c_uint32) for name in "slides is_lid_open wrong".split()] + [("monitors", Monitor * 2)]
 
 
 class Run:
@@ -35,7 +43,8 @@ class Run:
         self.file = tempfile.NamedTemporaryFile()
         self.file.truncate(ctypes.sizeof(Mac))
         self.mac = Mac.from_buffer(mmap.mmap(self.file.fileno(), ctypes.sizeof(Mac)))
-        self.mac.nits, self.mac.headroom, self.mac.is_lid_open = 200, 2, 1
+        self.mac.headroom, self.mac.is_lid_open = 2, 1
+        self.shines(0.5)
         self.dell, self.other = self.mac.monitors
         self.plug(self.dell, b"DELL U2723QX", 30)
         self.settings, self.status, self.ended = settings, {}, threading.Event()
@@ -63,6 +72,14 @@ class Run:
 
     def say(self, *lines):
         self.process.stdin.write("".join(line + "\n" for line in lines).encode())
+
+    def shines(self, slider):
+        """The built-in display is moved by something else than the program."""
+        self.mac.slider, self.mac.nits = slider, slider * 400
+
+    def slide(self, value, who=None):
+        who = who or self.status["monitors"][0]["id"]
+        self.say(f"slide monitor {value} {who}")
 
     def until(self, what, is_true):
         end = time.monotonic() + 60  # Only for a program that never does it.
@@ -353,6 +370,160 @@ def newcomer():
     return run
 
 
+def slides_built_in():
+    run = Run()
+    run.say("sync on")
+    run.settles(50)
+    assert "builtInPercent" not in run.status  # Nobody looks at it, and reading it costs.
+    run.say("panel on", "slide built-in 2500")
+    run.shows(25)
+    run.until("its percentage", lambda: run.status.get("builtInPercent") == 25)
+    assert run.mac.slides == 1 and run.mac.slider == 0.25
+    run.say(*[f"slide built-in {n}" for n in range(2500, 7500, 50)], "slide built-in 7530")
+    run.shows(75)
+    run.until("its percentage", lambda: run.status["builtInPercent"] == 75)
+    run.say("slide built-in 0")  # Dark, but not off.
+    run.until("it is dark", lambda: run.status["builtInPercent"] == 0 and run.status["problem"] == "builtInOff")
+    run.say("slide built-in 5000", "slide built-in 10001", "slide built-in -1", "slide built-in", "slide built-in x")
+    run.shows(50)
+    assert run.mac.slider == 0.5
+    return run
+
+
+def slides_nothing_that_is_off():
+    run = Run()
+    run.say("sync on", "panel on")
+    run.settles(50)
+    run.mac.is_lid_open = 0
+    run.say("slide built-in 2500")
+    run.until("it is off", lambda: run.status.get("problem") == "builtInOff" and "builtInPercent" not in run.status)
+    run.mac.is_lid_open = 1
+    run.until("it is back", lambda: run.status.get("builtInPercent") == 50)
+    run.say("sleep", "slide built-in 2500", "wake")
+    run.until("it has read them", lambda: run.status["lines"] == 7)
+    assert run.mac.slides == 0 and run.mac.slider == 0.5
+    return run
+
+
+def no_write_slides():
+    run = Run("no-write")
+    run.say("panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    run.slide(60)
+    run.say("slide built-in 2500")
+    run.until("it has read them", lambda: run.status["lines"] == 4)
+    time.sleep(0.5)
+    assert run.dell.sends == run.mac.slides == 0 and run.status["monitors"][0]["value"] == 30
+    return run
+
+
+def slides_monitor():
+    run = Run()
+    run.say("panel on")
+    run.tells("its value", lambda monitor: monitor.get("value") == 30)
+    run.slide(60)
+    run.shows(60)
+    for value in range(51, 91):  # A drag, and the panel closes before its end is sent.
+        run.slide(value)
+        time.sleep(0.02)
+    run.say("panel off")
+    run.shows(90)
+    values = [sent.value for sent in run.dell.sent[:run.dell.sends // 2]]
+    assert len(values) > 3 and values[1:] == sorted(values[1:]), f"the monitor does not follow the slider: {values}"
+    time.sleep(0.3)
+    run.quiet(1)
+    run.say("panel on")
+    run.dell.value = 20  # With its buttons, which is no conflict.
+    run.tells("its new value", lambda monitor: monitor["value"] == 20 and "problem" not in monitor)
+    run.slide(300)
+    run.settles(100)
+    before = run.dell.sends
+    lines = run.status["lines"]
+    run.slide(40, "another")
+    run.say("slide monitor 40", "slide monitor x y", "slide monitor", "slide")
+    run.until("it has read them", lambda: run.status["lines"] == lines + 5)
+    time.sleep(0.5)
+    assert run.dell.sends == before
+    run.say("sync on")
+    run.shows(50)
+    run.slide(40)  # With sync on, sync would undo it.
+    time.sleep(1)
+    assert run.dell.sends == before + 2 and run.dell.value == 50 and run.status["syncOn"]
+    return run
+
+
+def no_slider_above_its_maximum():
+    run = Run()
+    run.dell.value = 120
+    run.say("panel on")
+    run.problem("aboveMaximum")
+    assert run.status["monitors"][0]["value"] == 120
+    run.slide(40)
+    time.sleep(0.5)
+    assert run.dell.sends == 0
+    return run
+
+
+def owner_only():
+    """Without the light sensor, only what the owner does counts."""
+    run = Run()
+    run.say("sensor off", "sync on")
+    run.settles(50)
+    for n in range(20):  # The sensor, and macOS reports that.
+        run.shines(0.5 + n / 100)
+        run.say("reported")
+        time.sleep(0.15)
+    assert run.dell.value == 50 and run.status["nits"] > 250
+    run.say("owner moves")
+    run.shines(0.25)
+    run.shows(25)
+    run.say("reported", "owner done")
+    time.sleep(0.6)
+    run.shines(0.3)
+    run.say("reported")
+    time.sleep(1)
+    assert run.dell.value == 25
+    run.say("slide built-in 4000")
+    run.shows(40)
+    run.say("sensor on")
+    run.shines(0.6)
+    run.shows(60)
+    assert run.status["canTellUserChanges"]
+    return run
+
+
+def macos_keeps_quiet():
+    """It changes the brightness and does not say so, so all of it is followed."""
+    run = Run()
+    run.say("sensor off", "sync on")
+    run.settles(50)
+    run.shines(0.6)
+    time.sleep(3)
+    assert run.dell.value == 50 and run.status["canTellUserChanges"]
+    run.shines(0.7)
+    run.shows(70)
+    run.until("it says so", lambda: not run.status["canTellUserChanges"])
+    run.say("sensor off")
+    run.shines(0.2)
+    run.shows(20)
+    return run
+
+
+def comes_back():
+    """After wake it waits until the brightness of the built-in display stands still."""
+    run = Run()
+    run.say("sensor off", "sync on")
+    run.settles(50)
+    run.say("sleep", "wake")
+    for n in range(8):
+        run.shines(0.1 + n / 20)
+        run.say("reported")
+        time.sleep(0.5)
+    assert run.dell.value == 50
+    run.shows(45)
+    return run
+
+
 def nobody_reads():
     run = Run()
     run.say("sync on")
@@ -372,7 +543,7 @@ def check(test):
             run.ends(0)
         assert run.mac.wrong == 0, "it sent something that is no request for the brightness"
         for monitor in run.mac.monitors:
-            times = [at for at, _ in monitor.sent[:monitor.sends // 2]]
+            times = [sent.at for sent in monitor.sent[:monitor.sends // 2]]
             assert all(b - a >= 0.15 for a, b in zip(times, times[1:])), "less than 150 ms between two values"
         return True
     except Exception as error:
@@ -382,7 +553,8 @@ def check(test):
 
 tests = [follows, other_maximum, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
          connects_again, swapped, sleeps, lid_closed, gives_way, not_yet, first_of_two, newcomer, nobody_reads, app_dies,
-         app_dies_while_it_asks]
+         app_dies_while_it_asks, slides_built_in, slides_nothing_that_is_off, no_write_slides, slides_monitor,
+         no_slider_above_its_maximum, owner_only, macos_keeps_quiet, comes_back]
 tests = [test for test in tests if not names or test.__name__ in names]
 with ThreadPoolExecutor(len(tests)) as pool:
     fine = list(pool.map(check, tests))

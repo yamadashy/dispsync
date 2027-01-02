@@ -23,6 +23,7 @@ let main : () -> exit / io, state, alloc, fail oom, diverge :=
 let requests : effect := (
   world.now,
   world.light,
+  world.slide,
   world.find,
   world.about,
   world.ask,
@@ -36,10 +37,13 @@ let requests : effect := (
 // world with nothing in it.
 let pretended :
   u64 -> (() -> a / (requests, state, e)) -> a / io, state, alloc, diverge, e :=
-  | t (world.now   () k)   -> k t t
-  | t (world.light () k)   -> match with attempt (light ()) with
+  | t (world.now () k) -> k t t
+  | t (world.light with_slider k) -> match with attempt (light with_slider) with
     | ok (t, found) -> k t found
-    | err _         -> k t none
+    | err _         -> k t (none, none)
+  | t (world.slide to k)   -> match with attempt (slide (world.parts_of to)) with
+    | ok (t, went) -> k t went
+    | err _        -> k t false
   | t (world.find keeps k) -> match with attempt (find keeps) with
     | ok (t, found) -> k t found
     | err _         -> k t (0, false)
@@ -82,12 +86,26 @@ let number : str -> u64 :=
     | ok n  -> n
     | err _ -> 0
 
-let light : () -> (u64, option (u64, u64)) / io, state, alloc, fail oom :=
-  | () -> (
-    let (t, said) := asked "light";
+// The level and the slider, with a minus for what there is not.
+let light :
+  bool -> (u64, (option (u64, u64), option u32)) / io, state, alloc, fail oom :=
+  | with_slider -> (
+    let (t, said) := asked "light ${with_slider}";
     match text.cut " " (string.view said) with
-      | some (level, headroom) -> (t, some (number level, number headroom))
-      | none -> (t, none)
+      | some ("-",   slider) -> (t, (none, place slider))
+      | some (level, slider) -> (t, (some (number level, 8388608), place slider))
+      | none                 -> (t, (none, none))
+  )
+
+let place : str -> option u32 :=
+  | said -> match u64.parse said with
+    | ok n when n ≤ 4294967295 -> some (u32 n)
+    | _                        -> none
+
+let slide : u32 -> (u64, bool) / io, state, alloc, fail oom :=
+  | to -> (
+    let (t, _) := asked "slide ${to}";
+    (t, true)
   )
 
 let find : bool -> (u64, (u32, bool)) / io, state, alloc, fail oom :=

@@ -2,7 +2,8 @@
 // its own time, and compares what the monitor gets. No display is needed, and neither side can
 // reach one. scripts/lyren-compare.sh runs it.
 // Usage: stories PROGRAM COUNT        COUNT random stories
-//        stories PROGRAM COUNT SEED   one of them, with all that is sent
+//        stories PROGRAM COUNT SEED        one of them, with all that is sent
+//        stories PROGRAM COUNT SEED hand   the same of those by hand
 import Foundation
 
 struct Random: RandomNumberGenerator {
@@ -22,13 +23,71 @@ struct Story {
     enum Event {
         case shows(Int, UInt16), answers(Int, Bool), takes(Int, Bool), there(Int, Bool)
         case sleep(Double), settings(Int, MonitorSettings), panel(Bool), sync(Bool)
+        // Only by hand. The slider of the built-in display is moved by its keys or the sensor, or by the app in percent.
+        case slider(Double), lid(Bool), sensor(Bool), slides(Double), slidesMonitor(Int)
+        /// Whether macOS reports changes, and its reports. True once the owner is done.
+        case tells(Bool), reported, owner(Bool)
     }
     struct Kind { var name: String, max: UInt16, lag: Double, settings: MonitorSettings, value: UInt16 }
 
-    var nits: [(at: Double, nits: Double)] = [(0, 200)]
+    /// Nil in the stories by hand, where the light comes from the slider.
+    var nits: [(at: Double, nits: Double)]? = [(0, 200)]
     var events: [(at: Double, event: Event)] = []
     var kinds: [Kind] = []
     var end = 0.0
+
+    /// The owner uses the keys and the sliders, and mostly does not want the sensor to change the monitor.
+    init(byHandWith seed: UInt64) {
+        self.init(seed: seed, company: false)
+        var r = Random(state: seed &+ 1_000_000)
+        (nits, events) = (nil, [(1, .sensor(r.chance(0.2)))])
+        var time = 3.0, slider = 0.5, isOn = true
+        /// Moves something from one value to another in steps.
+        func move(from: Double, to: Double, for took: Double, every step: Double, _ add: (Double, Double) -> Void) {
+            let steps = max(1, Int(took / step))
+            for n in 1...steps { add(time + Double(n) * step, n == steps ? to : from + (to - from) * Double(n) / Double(steps)) }
+            time += Double(steps) * step
+        }
+        func percent() -> Double { r.chance(0.05) ? 0 : (.random(in: 0...1, using: &r) * 10000).rounded() / 10000 }
+        for _ in 0..<Int.random(in: 4...12, using: &r) {
+            time += [0.3, 1, 2, 5, 12, 40].randomElement(using: &r)!
+            let pause = Double.random(in: 1...15, using: &r), to = percent()
+            switch Double.random(in: 0..<1, using: &r) {
+            case ..<0.25:  // the keys
+                move(from: slider, to: to, for: .random(in: 0.1...2, using: &r), every: 0.1) { events += [($0, .slider($1)), ($0, .owner(false))] }
+                events.append((time + 1, .owner(true)))
+                slider = to
+            case ..<0.5:  // the sensor
+                move(from: slider, to: to, for: .random(in: 0.5...6, using: &r), every: 0.25) { events += [($0, .slider($1)), ($0, .reported)] }
+                slider = to
+            case ..<0.62:  // the slider of the built-in display
+                move(from: slider, to: to, for: .random(in: 0.05...1, using: &r), every: 0.05) { events.append(($0, .slides(($1 * 10000).rounded() / 100))) }
+                events.append((time + 1, .owner(true)))
+                slider = to
+            case ..<0.78:  // the slider of the monitor
+                events += [(time, .sync(false)), (time, .panel(true))]
+                time += Double.random(in: 0.5...3, using: &r)
+                let max = Double(kinds[0].max)
+                for _ in 0..<Int.random(in: 1...3, using: &r) {
+                    move(from: percent() * max, to: percent() * max, for: .random(in: 0.05...1, using: &r), every: 0.05) {
+                        events.append(($0, .slidesMonitor(Int($1.rounded()))))
+                    }
+                    time += Double.random(in: 0...3, using: &r)
+                }
+                events.append((time, .panel(false)))
+                isOn = r.chance(0.7)
+                if isOn { events.append((time + 0.5, .sync(true))) }
+            case ..<0.82: events += [(time, .tells(false)), (time + pause * 3, .tells(true))]
+            case ..<0.87: events += [(time, .lid(false)), (time + pause, .lid(true))]; time += pause
+            case ..<0.90: events.append((time, .sleep(pause * 10))); time += pause * 10
+            case ..<0.94: events.append((time, .sensor(r.chance(0.3))))
+            case ..<0.96: events.append((time, .shows(0, UInt16.random(in: 0...kinds[0].max, using: &r))))
+            case ..<0.98: events += [(time, .answers(0, false)), (time + pause, .answers(0, true))]; time += pause
+            default: events += [(time, .panel(true)), (time + pause, .panel(false))]; time += pause
+            }
+        }
+        end = time + 40
+    }
 
     /// With `company` there is a second monitor of a model that is not known.
     init(seed: UInt64, company: Bool) {
@@ -54,7 +113,7 @@ struct Story {
             case ..<0.5:  // the brightness moves, as macOS does it, or jumps
                 let to = r.chance(0.1) ? 0 : pow(600, Double.random(in: 0...1, using: &r))
                 let took = r.chance(0.3) ? 0.001 : Double.random(in: 0.3...4, using: &r)
-                nits += [(time, nits.last!.nits), (time + took, to)]
+                nits! += [(time, nits!.last!.nits), (time + took, to)]
                 time += took
             case ..<0.58: events.append((time, .shows(who, UInt16.random(in: 0...kinds[who].max, using: &r))))
             case ..<0.64: events += [(time, .answers(who, false)), (time + pause, .answers(who, true))]; time += pause
@@ -70,7 +129,8 @@ struct Story {
     }
 
     /// As the display gives it: a whole number of 1/65536 nits.
-    func level(at time: Double) -> UInt64 {
+    func level(at time: Double, slider: Double?) -> UInt64 {
+        guard let nits else { return UInt64((slider.map { pow($0, 1.5) } ?? 0) * 500 * 65536) }
         guard let next = nits.firstIndex(where: { $0.at > time }), next > 0 else { return UInt64(nits.last!.nits * 65536) }
         let (a, b) = (nits[next - 1], nits[next])
         return UInt64((a.nits + (b.nits - a.nits) * (time - a.at) / (b.at - a.at)) * 65536)
@@ -111,6 +171,11 @@ class World {
     /// What the app has saved.
     var settings: [MonitorSettings]
     private var events: ArraySlice<(at: Double, event: Story.Event)>
+    /// Where the slider of the built-in display is, if the story is by hand.
+    var place = 0.5
+    private var isLidOpen = true, macOSTells = true
+    var slider: Double? { story.nits == nil && isLidOpen ? place : nil }
+    var level: UInt64 { story.level(at: time, slider: slider) }
 
     init(_ story: Story, at start: Double) {
         (self.story, time, end, settings) = (story, start, story.end, story.kinds.map(\.settings))
@@ -127,9 +192,19 @@ class World {
             case .answers(let who, let yes): monitors[who].answers = yes
             case .takes(let who, let yes): monitors[who].takes = yes
             case .there(let who, let yes): monitors[who].isConnected = yes; tell(next.event)
+            case .slider(let new): place = new
+            case .lid(let open): isLidOpen = open
+            case .tells(let yes): macOSTells = yes
+            case .reported, .owner: if macOSTells { tell(next.event) }
             default: tell(next.event)
             }
         }
+    }
+
+    /// Until then, or to the next event by hand, which an engine hears of at once.
+    func pass(_ seconds: Double) {
+        let next = story.nits == nil ? events.first?.at ?? .infinity : .infinity
+        time = min(time + seconds, max(time + 0.001, next))
     }
 
     func tell(_ event: Story.Event) {}
@@ -146,7 +221,8 @@ final class SwiftWorld: World {
         super.init(story, at: start)
         engine = SyncEngine(
             writesAllowed: true,
-            readNits: { [unowned self] in story.level(at: time) > 0 ? Double(story.level(at: time)) / 65536 : nil },
+            readNits: { [unowned self] in level > 0 ? Double(level) / 65536 : nil },
+            readSlider: { [unowned self] in slider }, writeSlider: { [unowned self] in place = $0 },
             findDisplays: { [unowned self] in monitors.filter(\.isConnected) },
             loadSettings: { [unowned self] key, _ in settings[Int(key)!] },
             now: { [unowned self] in time })
@@ -157,7 +233,7 @@ final class SwiftWorld: World {
         while time < end {
             catchUp()
             engine.tick()
-            time += engine.nextTick ?? 0.25
+            pass(engine.nextTick ?? 0.25)
         }
         try super.run()
     }
@@ -175,6 +251,13 @@ final class SwiftWorld: World {
             engine.setSettings(new, for: "\(who)")
         case .panel(let open): engine.setPanelOpen(open)
         case .sync(let on): engine.setSync(on)
+        case .sensor(let follows): engine.setFollowsSensor(follows)
+        case .slides(let percent): engine.setBrightness(percent, of: .builtIn)
+        case .slidesMonitor(let value): engine.setBrightness(Double(value), of: .monitor(engine.status.monitors.first?.id ?? ""))
+        case .reported: engine.brightnessWasReported()
+        case .owner(let isDone):
+            engine.brightnessWasReported()
+            engine.userChangedBrightness(isFinished: isDone)
         default: break
         }
     }
@@ -191,7 +274,7 @@ final class LyrenWorld: World {
 
     private struct Status: Decodable {
         struct Monitor: Decodable { var id: String, settingsKey: String, name: String, value: Int?, maxValue: Int?, problem: String? }
-        var syncOn = false, nits: Double?, problem: String?, monitors: [Monitor] = []
+        var syncOn = false, nits: Double?, problem: String?, monitors: [Monitor] = [], builtInPercent: Int?, canTellUserChanges = true
     }
 
     init(_ story: Story, program url: URL) throws {
@@ -210,6 +293,7 @@ final class LyrenWorld: World {
     override var status: SyncStatus {
         var status = SyncStatus()
         (status.syncOn, status.nits) = (last.syncOn, last.nits)
+        (status.builtInPercent, status.canTellUserChanges) = (last.builtInPercent, last.canTellUserChanges)
         status.monitors = last.monitors.map {
             var monitor = MonitorStatus(id: $0.id, settingsKey: $0.settingsKey, name: $0.name)
             (monitor.value, monitor.maxValue) = ($0.value, $0.maxValue)
@@ -250,8 +334,11 @@ final class LyrenWorld: World {
         let words = line.split(separator: " ", maxSplits: 2).map(String.init)
         switch words[0] {
         case "light":
-            let level = story.level(at: time)
-            return level > 0 ? "\(level) 8388608" : ""
+            let level = level, place = slider.map { "\(Int(($0 * 16_777_216).rounded(.up)))" }
+            return (level > 0 ? "\(level) " : "- ") + (level > 0 && words[1] == "false" ? "-" : place ?? "-")
+        case "slide":
+            place = Double(words[1])! / 10000
+            return "true"
         case "find": return "\(found.count) \(!found.isEmpty)"
         case "about":
             let monitor = found[Int(words[1])!]
@@ -301,7 +388,7 @@ final class LyrenWorld: World {
             }
             guard time < end else { return "ended" }
             // With nothing to do it waits for a day.
-            time += min(seconds, 0.25)
+            pass(min(seconds, 0.25))
             catchUp()
             if seconds <= 0.25 || lines.isEmpty && seconds < 10 { break }
         }
@@ -323,39 +410,45 @@ final class LyrenWorld: World {
             write(who)
         case .panel(let open): lines.append("panel \(open ? "on" : "off")")
         case .sync(let on): lines.append("sync \(on ? "on" : "off")")
+        case .sensor(let follows): lines.append("sensor \(follows ? "on" : "off")")
+        case .slides(let percent): lines.append("slide built-in \(Int((percent * 100).rounded()))")
+        case .slidesMonitor(let value): if let id = last.monitors.first?.id { lines.append("slide monitor \(value) \(id)") }
+        case .reported: lines.append("reported")
+        case .owner(let isDone): lines += ["reported", "owner \(isDone ? "done" : "moves")"]
         default: break
         }
     }
 }
 
-func tell(_ seed: UInt64, _ program: URL) throws {
-    let story = Story(seed: seed, company: false)
+func tell(_ seed: UInt64, byHand: Bool, _ program: URL) throws {
+    let story = byHand ? Story(byHandWith: seed) : Story(seed: seed, company: false)
     for event in story.events.sorted(by: { $0.at < $1.at }) { print(event) }
-    print(story.nits, story.kinds, "until", story.end)
+    print(story.nits ?? [], story.kinds, "until", story.end)
     for world in [SwiftWorld(story), try LyrenWorld(story, program: program)] as [World] {
         try world.run()
         for monitor in world.monitors {
             print("\n\(monitor.name):", monitor.sends.map { String(format: "%.2f>%d", $0.at, $0.value) }.joined(separator: " "),
                   "| ends at \(monitor.value), \(monitor.reads) reads")
         }
-        print(world.status.syncOn, world.status.monitors.map { "\($0.value ?? -1) \($0.problem.map { "\($0)" } ?? "")" },
+        print(world.status.syncOn, world.status.canTellUserChanges, world.place, world.status.monitors.map { "\($0.value ?? -1) \($0.problem.map { "\($0)" } ?? "")" },
               (world as? LyrenWorld)?.problem(of: "0") ?? "")
     }
 }
 
 /// Swift beside a second one. One that only starts later shows how much comes from chance, since it then looks at other times.
 /// Returns false if a rule was broken that has no exceptions, if the program in Lyren ends at another value than Swift on a
-/// monitor that goes to 100, or if more than one story in a hundred ends with another problem or switch or shows another value
-/// than the monitor has, which happens to Swift as often.
-func compare(_ count: Int, _ program: URL?) throws -> Bool {
+/// monitor that goes to 100, or if more than one story in a hundred ends with another problem, switch or place of the slider,
+/// or if that many more show another value than the monitor has, which happens to Swift too.
+func compare(_ count: Int, byHand: Bool, _ program: URL?) throws -> Bool {
     struct Sum {
-        var sends = (0, 0), reads = (0, 0), same = 0, problems = [String: Int](), switches = 0, shown = 0
+        var sliders = 0, told = 0
+        var sends = (0, 0), reads = (0, 0), same = 0, problems = [String: Int](), switches = 0, shown = (0, 0)
         var ends = [Int: Int](), otherEnds = [Int: Int](), farthest: [Int] = [], broken: [String] = []
     }
     let lock = NSLock()
     var total = Sum()
     DispatchQueue.concurrentPerform(iterations: count) { seed in
-        let story = Story(seed: UInt64(seed), company: false)
+        let story = byHand ? Story(byHandWith: UInt64(seed)) : Story(seed: UInt64(seed), company: false)
         let swift = SwiftWorld(story)
         let other = program.map { try! LyrenWorld(story, program: $0) } ?? SwiftWorld(story, at: 0.071)
         try! swift.run()
@@ -374,12 +467,15 @@ func compare(_ count: Int, _ program: URL?) throws -> Bool {
             if ProcessInfo.processInfo.environment["WHICH"] != nil { print("story \(seed): \(problems)") }
         }
         if swift.status.syncOn != other.status.syncOn { total.switches += 1 }
+        if swift.status.canTellUserChanges != other.status.canTellUserChanges { total.told += 1 }
+        if abs(swift.place - other.place) > 1e-6 { total.sliders += 1 }
         // While the built-in display is off they keep what came last on its way down.
-        if problems == ["fine", "fine"], story.level(at: story.end) > 0 {
+        if problems == ["fine", "fine"], swift.level > 0, other.level > 0 {
             let apart = abs(Int(a.value) - Int(b.value))
             if a.kind.max == 100 { total.ends[apart, default: 0] += 1 } else { total.otherEnds[apart, default: 0] += 1 }
             if apart > (a.kind.max == 100 ? 0 : 3) { total.farthest.append(seed) }
-            if other.status.monitors.first?.value != Int(b.value) { total.shown += 1 }
+            if swift.status.monitors.first?.value != Int(a.value) { total.shown.0 += 1 }
+            if other.status.monitors.first?.value != Int(b.value) { total.shown.1 += 1 }
         }
         if let wrong = b.sends.first(where: { $0.value > b.kind.max }) { total.broken.append("\(seed): \(wrong) is above \(b.kind.max)") }
         if zip(b.sends, b.sends.dropFirst()).contains(where: { $1.at - $0.at < 0.15 - 2e-3 }) { total.broken.append("\(seed): less than 150 ms apart") }
@@ -387,15 +483,16 @@ func compare(_ count: Int, _ program: URL?) throws -> Bool {
     }
     func listed(_ counts: [Int: Int]) -> String { counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") }
     print("""
-        Swift -> \(program == nil ? "Swift, started 71 ms later" : "Lyren"), \(count) stories
+        Swift -> \(program == nil ? "Swift, started 71 ms later" : "Lyren"), \(count) stories\(byHand ? " by hand" : "")
           sends \(total.sends.0) -> \(total.sends.1), reads \(total.reads.0) -> \(total.reads.1), \(total.same) times the same values in the same order
           apart at the end by, maximum 100:     \(listed(total.ends))
           apart at the end by, another maximum: \(listed(total.otherEnds))
-          another problem at the end: \(total.problems), another switch: \(total.switches), shows another value than the monitor: \(total.shown)
+          another problem at the end: \(total.problems), another switch: \(total.switches), shows another value than the monitor: \(total.shown.0) -> \(total.shown.1)
         """)
+    if byHand { print("  another place of the slider of the built-in display: \(total.sliders), follows the sensor since macOS keeps quiet: \(total.told) differ") }
     if !total.farthest.isEmpty { print("  far apart: story \(total.farthest.sorted().prefix(12).map(String.init).joined(separator: ", "))") }
     total.broken.prefix(5).forEach { print("  BROKEN, story \($0)") }
-    let others = max(total.problems.values.reduce(0, +), total.switches, total.shown)
+    let others = max(total.problems.values.reduce(0, +), total.switches, abs(total.shown.1 - total.shown.0), total.sliders, total.told)
     return total.broken.isEmpty && (program == nil || total.ends.keys.allSatisfy { $0 == 0 } && others * 100 <= count)
 }
 
@@ -423,9 +520,11 @@ func leavesOthersAlone(_ count: Int, _ program: URL) -> Bool {
         signal(SIGPIPE, SIG_IGN)
         let words = CommandLine.arguments
         let program = URL(filePath: words[1]), count = Int(words[2])!
-        if words.count > 3 { return try tell(UInt64(words[3])!, program) }
-        var isFine = try compare(count, nil)
-        isFine = try compare(count, program) && isFine
+        if words.count > 3 { return try tell(UInt64(words[3])!, byHand: words.count > 4, program) }
+        var isFine = try compare(count, byHand: false, nil)
+        isFine = try compare(count, byHand: false, program) && isFine
+        isFine = try compare(count, byHand: true, nil) && isFine
+        isFine = try compare(count, byHand: true, program) && isFine
         isFine = leavesOthersAlone(count / 5, program) && isFine
         exit(isFine ? 0 : 1)
     }

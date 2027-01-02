@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #define MOST_SENDS 4096
+#define NITS_AT_MOST 400
 
 struct pretend_monitor {
     uint32_t is_there;
@@ -19,8 +20,11 @@ struct pretend_monitor {
 
 struct pretend_mac {
     double nits, headroom;
+    // The brightness slider, from 0 to 1. The light only follows it when the program sets it.
+    double slider;
+    uint32_t slides;
     uint32_t is_lid_open;
-    // Requests that were none of the two allowed ones.
+    // Requests to a monitor that were none of the two allowed ones, and wrong values for the slider.
     uint32_t wrong;
     struct pretend_monitor monitors[2];
 };

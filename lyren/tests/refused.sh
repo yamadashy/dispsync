@@ -79,13 +79,21 @@ change too_soon follow policy.lyr N31 's/(150 ≤ ago) -> ($/(100 ≤ ago) -> (/
 change hurries  follow follow.lyr N30 's/^let stepped :$/let hurry : mut policy.memory -> () \/ state :=\n  | m when 0 < vec.len m.items -> (m.items[0].sent_ago := 1000000;)\n  | _ -> ()\n\n&/' "This type keeps its representation private to its module"
 # Without a light of the built-in display no value for the monitor can be calculated, and the policy has to say what then.
 change unseen   follow policy.lyr N30 '/^let move /,/^$/{/^    | dark /d;}' "Some values match nothing here, such as dark"
-change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  -> resting s$/    | dark  -> changing s s.value (wanted s.aim s.max s.value) s.max s.sent_ago/' "Expected light, found aim"
+change as_zero  follow policy.lyr N30 '/^let move /,/^$/s/^    | dark  *-> resting s$/    | dark  -> changing s s.value (wanted s.aim s.max s.value) s.max s.sent_ago/' "Expected light, found aim"
 # The value for the monitor is the percentage of its maximum, to the nearest.
 change rounds   follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    div (p * max + 49) 100/'
 change unscaled follow policy.lyr N31 's/^    div (p \* max + 50) 100$/    p/'
+# What the owner asks for with the slider goes the same way as what sync sends.
+change slid     follow policy.lyr N31 's/^    | by_hand (some to) -> changing s s.value to s.max s.sent_ago$/    | by_hand (some to) -> send (s.value, to, s.max, s.sent_ago)/'
 # The engine of the app: what only reads cannot change a monitor, and nothing but i2c.lyr can make
 # a connection, a reply or an order.
-change watches  sync syncing.lyr N30 's/^      | now when now < due -> rested rest$/      | now when now < due -> (let _ := world.change (place, 50); rested rest)/' "Calling world.change has the effect change"
+change watches  sync syncing.lyr N30 's/^      world.pause 50;$/      let _ := world.change (place, 50);/' "Calling world.change has the effect change"
+# A line of the app is no way around the policy, and following does not move the built-in display.
+change at_once  sync syncing.lyr N30 's/^            d.seats\[at\].wish := some (u16_within n r.max);$/            let _ := world.change (at, u16_within n r.max);/' "Calling world.change has the effect change"
+change moves    sync syncing.lyr N30 's/^    s.wish := waiting s;$/    let _ := world.slide (world.share_of 50);/' "Calling world.slide has the effect slide"
+# The slider of the built-in display ends at 100 %.
+change too_far  sync syncing.lyr N31 's/ ∧ (n ≤ 10000) -> ($/ ∧ (n ≤ 20000) -> (/'
+change any_far  sync syncing.lyr N30 's/world.slide (world.share_of n) with/world.slide (world.share (parts := n,)) with/' "This type keeps its representation private"
 change ordered  sync i2c.lyr N30 's/match ddc.order_after (string.view c.reply) value with/match some (ddc.set_order 65535 value) with/' "ddc has no public name set_order"
 change linked   sync sync.lyr N30 's/l.connection := i2c.open l.monitor.proxy;/l.connection := some (i2c.connection (handle := 1, reply := ""));/' "This type keeps its representation private to its module"
 for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
@@ -93,4 +101,5 @@ for pid in "${changes[@]}"; do wait "$pid" || bad=1; done
 # Only these start the helper. No type says this for nits and for what is outside of the handlers.
 [ "$(grep -l '"dispsync-ddc"' app/*.lyr | xargs)" = "app/bus.lyr app/mac.lyr" ] || { echo "FAIL another file starts dispsync-ddc"; exit 1; }
 [ "$(grep -l 'IOAVService' app/*.lyr)" = app/i2c.lyr ] || { echo "FAIL another file names the functions for I2C"; exit 1; }
+[ "$(grep -l 'DisplayServicesSet' app/*.lyr)" = app/slider.lyr ] || { echo "FAIL another file names the function for the slider"; exit 1; }
 echo "${#changes[@]} changes refused"

@@ -14,7 +14,8 @@ let env.deps.app.policy
 let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
 
 // Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
-// for N percent), off, gone (no monitor), heard N, silent, sent N, said N, failed, stop, back, away.
+// for N percent), off, mine (it is its owner's), put N (its slider is put to N), gone (no
+// monitor), heard N, heard60 N (with a maximum of 60), silent, sent N, said N, failed, stop.
 // Answers with what to do after each: a number is a rest. "again" starts over and has no answer.
 let told : bool -> str -> string / alloc, fail oom, state :=
   | live story -> (
@@ -59,16 +60,19 @@ let at : u16 -> policy.aim :=
 
 let event_of : str -> policy.event :=
   | "off"    -> policy.looked (policy.dark, true)
+  | "mine"   -> policy.looked (policy.by_hand none, true)
   | "gone"   -> policy.looked (at 50, false)
   | "silent" -> policy.heard none
   | "failed" -> policy.not_sent
   | "stop"   -> policy.stopped
   | word     -> match text.cut " " word with
-    | some ("at",    p) -> policy.looked (at (value p), true)
-    | some ("heard", v) -> policy.heard (some (shown := value v, max := 100))
-    | some ("sent",  v) -> policy.sent (value v)
-    | some ("said",  v) -> policy.only_said (value v)
-    | _                 -> policy.not_sent
+    | some ("at",      p) -> policy.looked (at (value p), true)
+    | some ("put",     v) -> policy.looked (policy.by_hand (some (value v)), true)
+    | some ("heard",   v) -> policy.heard (some (shown := value v, max := 100))
+    | some ("heard60", v) -> policy.heard (some (shown := value v, max := 60))
+    | some ("sent",    v) -> policy.sent (value v)
+    | some ("said",    v) -> policy.only_said (value v)
+    | _                   -> policy.not_sent
 
 let action_said : policy.action -> string / alloc, fail oom :=
   | policy.rest ms -> "${ms}"
@@ -110,6 +114,7 @@ let main :=
     failing ()
     too_bright ()
     conflicts ()
+    by_hand ()
     ending ()
     edges ()
 
@@ -345,6 +350,55 @@ let conflicts : () -> () / ended, log, alloc, fail oom, state :=
           "5000:at 50, 5000:at 50, 0:heard 50" 58
           "5000:at 50, 5000:at 50, 0:heard 20, 200:at 50, 0:heard 20"
       ) "250 ask 250 ask gave_way"
+  )
+
+let by_hand : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "takes what its owner does with a monitor that is not synced"
+      expect (
+        live
+          "0:mine, 0:heard 93, 5000:mine, 5000:mine, 0:heard 20, 200:mine, 5000:mine, 4800:mine, 0:heard 70, 0:mine"
+      ) "ask 1000 1000 ask 1000 1000 1000 ask 1000 1000";
+    with it "sends what the slider is put to, 150 ms apart, and reads it back"
+      expect (
+        live
+          "0:mine, 0:heard 93, 0:put 50, 0:sent 50, 100:put 55, 49:put 60, 1:put 60, 0:sent 60, 400:mine, 0:heard 50, 200:mine, 0:heard 60, 5000:mine"
+      ) "ask 1000 93>50/100 1000 1000 1000 50>60/100 1000 ask 1000 ask 1000 1000";
+    with it "does that before a check that is due"
+      expect (
+        live "0:mine, 0:heard 93, 5000:mine, 5000:put 50, 0:sent 50, 0:mine"
+      ) "ask 1000 1000 93>50/100 1000 1000";
+    with it "sends nothing that the monitor shows already or that is above its maximum"
+      expect (
+        live "0:mine, 0:heard 93, 0:put 93, 0:put 101, 0:put 100"
+      ) "ask 1000 1000 1000 93>100/100"
+      expect (live "0:put 50, 0:heard 120, 0:put 60") "ask 1000 1000";
+    with it "does not send it again if the monitor does not take it"
+      expect (
+        live
+          "0:mine, 0:heard 93, 0:put 50, 0:sent 50, 1400:mine, 0:heard 93, 5000:mine, 4999:mine, 1:mine"
+      ) "ask 1000 93>50/100 1000 ask 1000 1000 1000 ask";
+    with it "sends it once, also to a monitor that makes another value of it"
+      expect (
+        live "0:mine, 0:heard 50, 0:put 61, 0:sent 61, 200:mine, 1300:mine, 0:heard 60"
+      ) "ask 1000 50>61/100 1000 1000 ask 1000"
+      expect (
+        live "0:put 61, 0:heard 50, 0:sent 61, 1400:heard 60"
+      ) "ask 50>61/100 1000 1000";
+    with it "reads a monitor again that has got another maximum since"
+      expect (
+        live
+          "0:mine, 0:heard 93, 0:put 90, 0:sent 90, 10:again, 0:mine, 0:heard60 30, 300:put 40, 1100:put 40, 0:heard60 30"
+      ) "ask 1000 93>90/100 1000 ask 1000 1000 ask 30>40/60";
+    with it "knows what it shows while the display is off, and reads it again after that"
+      expect (
+        live "0:at 50, 0:heard 50, 100:mine, 1000:mine, 1000:at 60, 0:heard 50"
+      ) "ask 100 1000 1000 ask 50>60/100";
+    with it "still waits for what the slider has sent when sync starts"
+      expect (
+        live
+          "0:mine, 0:heard 93, 0:put 50, 0:sent 50, 10:again, 0:at 50, 70:heard 93, 400:at 50, 0:heard 50"
+      ) "ask 1000 93>50/100 1000 ask 100 ask 100"
   )
 
 let ending : () -> () / ended, log, alloc, fail oom, state :=
