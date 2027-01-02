@@ -68,7 +68,7 @@ func renderPanel(into folder: URL) throws {
         ("lyren-off", status([monitor(93)], on: false)),
         ("lyren-above-maximum", status([monitor(101, problem: .aboveMaximum)], on: false)),
         ("lyren-percent", status([monitor(75, mode: .percent)])),
-        ("lyren-two", status([synced(), monitor(nil, "DELL U2723QE", problem: .notYet), monitor(nil, "LG ULTRAFINE", unknown: true, problem: .notYet)])),
+        ("lyren-two", status([synced(), monitor(nil, "LG ULTRAFINE", unknown: true, problem: .noAnswer)])),
         ("lyren-stopped", status([], nits: nil, problem: .engineStopped)),
     ]
     for (name, status) in states {

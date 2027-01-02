@@ -44,8 +44,6 @@ public struct SyncStatus: Equatable {
         /// It reports a brightness above its own maximum, which could not be put back. A guided setup
         /// leaves it alone. Syncing does not, since that puts nothing back.
         case aboveMaximum
-        /// The engine in Lyren cannot sync this one yet, so it is left alone.
-        case notYet
         /// The program that is the engine in Lyren ends again and again.
         case engineStopped
     }

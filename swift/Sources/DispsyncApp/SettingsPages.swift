@@ -58,9 +58,7 @@ struct MonitorPage: View {
     }
 
     private var brightness: some View {
-        // Why the engine in Lyren does not sync this one.
-        let limit = monitor.problem == .notYet ? model.text(for: monitor) : nil
-        return SettingsGroup(
+        SettingsGroup(
             title: tr("Brightness"),
             reset: .init(label: tr("Reset Brightness"), isEnabled: model.activeCalibration != Calibration()) {
                 model.monitorSettings.resetBrightness(for: model.modeInUse)
@@ -71,12 +69,12 @@ struct MonitorPage: View {
                 // Only the percentage works. The saved choice stays as it is.
                 SettingsRow(
                     title: tr("Sync Based On"),
-                    note: limit ?? tr("This display’s maximum brightness is unknown, so percentage is used."), isFirst: true
+                    note: tr("This display’s maximum brightness is unknown, so percentage is used."), isFirst: true
                 ) {
                     Text(tr("Percentage (%)")).foregroundStyle(.secondary)
                 }
             } else {
-                SettingsRow(title: tr("Sync Based On"), note: limit, isFirst: true) {
+                SettingsRow(title: tr("Sync Based On"), isFirst: true) {
                     Picker(tr("Sync Based On"), selection: Binding(
                         get: { model.modeInUse }, set: { model.monitorSettings.mode = $0 })
                     ) {
