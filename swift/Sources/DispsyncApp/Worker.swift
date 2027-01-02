@@ -3,15 +3,15 @@ import DisplayAccess
 import Foundation
 import NitsCore
 
-/// Runs the engine on its own serial queue, because talking to a monitor takes time.
+/// Runs the engine in Swift on its own serial queue, because talking to a monitor takes time.
 /// The timer only runs while there is something to do.
-final class Worker {
+final class Worker: MonitorSync {
     private let queue = DispatchQueue(label: "dispsync", qos: .userInitiated)
     private let engine: SyncEngine
     private let builtIn = BuiltInReader()
     private let onStatus: (SyncStatus) -> Void
     private var scheduled: DispatchWorkItem?
-    private var activity: NSObjectProtocol?
+    private let awake = KeepAwake()
     private let slid = LatestValues<SliderTarget, Double>()
     private let demanded = LatestValues<Int, SetupDemand?>()
     /// Only while the engine has to know who changes the brightness.
@@ -44,17 +44,29 @@ final class Worker {
             unrestored: writesAllowed ? records.load() : [], saveUnrestored: writesAllowed ? records.save : { _ in })
     }
 
-    func perform(_ action: @escaping (SyncEngine) -> Void) {
+    private func perform(_ action: @escaping (SyncEngine) -> Void) {
         queue.async { [self] in
             action(engine)
             tick()
         }
     }
 
-    /// Returns once a guided setup has put everything back. For when the app or the Mac is about to stop.
+    func setSync(_ on: Bool) { perform { $0.setSync(on) } }
+
+    func setSettings(_ new: MonitorSettings, for key: String) { perform { $0.setSettings(new, for: key) } }
+
+    func setPanelOpen(_ open: Bool) { perform { $0.setPanelOpen(open) } }
+
+    func lookBriefly() { perform { $0.lookBriefly() } }
+
+    func willSleep() { perform { $0.willSleep() } }
+
+    func keepSetup() { perform { $0.keepSetup() } }
+
     func endSetupAtOnce() { queue.sync { engine.endSetupAtOnce() } }
 
-    /// A slider was moved. Values that come in while the queue is busy replace each other.
+    func stop() { endSetupAtOnce() }
+
     func setBrightness(_ value: Double, of target: SliderTarget) {
         guard slid.put(value, for: target) else { return }
         perform { [slid] engine in
@@ -62,7 +74,7 @@ final class Worker {
         }
     }
 
-    /// What the guided setup wants, or nil to end it. Replaced in the same way while its slider is dragged.
+    /// Replaced in the same way while its slider is dragged.
     func setSetup(_ demand: SetupDemand?) {
         guard demanded.put(demand, for: 0) else { return }
         perform { [demanded] engine in
@@ -115,23 +127,11 @@ final class Worker {
         engine.tick()
         let status = engine.status
         DispatchQueue.main.async { [onStatus] in onStatus(status) }
-        keepAwake(status.syncOn || status.setup != nil)
+        awake.set(status.syncOn || status.setup != nil)
         guard let delay = engine.nextTick else { return }
         let next = DispatchWorkItem { [weak self] in self?.tick() }
         scheduled = next
         queue.asyncAfter(deadline: .now() + delay, execute: next)
-    }
-
-    /// Without this, macOS slows down the timers of an app that shows no window (App Nap).
-    /// The Mac itself may still sleep.
-    private func keepAwake(_ on: Bool) {
-        if on, activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: "following the built-in brightness")
-        } else if !on, let running = activity {
-            ProcessInfo.processInfo.endActivity(running)
-            activity = nil
-        }
     }
 }
 

@@ -64,13 +64,19 @@ func renderPanel(into folder: URL) throws {
         ("one-stopped", status([synced(), monitor(52, "LG ULTRAFINE", unknown: true, problem: .conflict)])),
         // The no-write label.
         ("notes", status([monitor(93)], on: false)),
+        ("lyren", status([synced()])),
+        ("lyren-off", status([monitor(93)], on: false)),
+        ("lyren-percent", status([monitor(nil, mode: .percent, problem: .notYet)])),
+        ("lyren-two", status([synced(), monitor(nil, "DELL U2723QE", problem: .notYet), monitor(nil, "LG ULTRAFINE", unknown: true, problem: .notYet)])),
+        ("lyren-stopped", status([], nits: nil, problem: .engineStopped)),
     ]
     for (name, status) in states {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let model = PanelModel(noWrite: name == "notes")
+            let model = PanelModel(noWrite: name == "notes", usesLyren: name.hasPrefix("lyren"))
             model.startGuidedSetup = { _ in }
             if name == "built-in-off" { model.whitePickerProblem = { _ in .builtInOff } }
             model.status = status
+            if model.usesLyren { model.status.builtInPercent = nil }  // It does not read the slider yet.
             let view = NSHostingView(rootView: PanelView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.controlActiveState, .key))
@@ -95,16 +101,19 @@ func renderPanel(into folder: URL) throws {
         ("general", status([synced()])),
         ("notes", status([synced()])),
         ("about", status([synced()])),
+        ("lyren", status([synced()])),
+        ("lyren-percent", status([monitor(nil, mode: .percent, problem: .notYet)])),
+        ("lyren-general", status([synced()])),
     ]
     for (name, status) in windows {
         for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let model = PanelModel(noWrite: name == "notes")
+            let model = PanelModel(noWrite: name == "notes", usesLyren: name.hasPrefix("lyren"))
             model.loginNeedsApproval = name == "notes"
             model.canTellUserChanges = name != "notes"
             model.status = status
             model.startGuidedSetup = { _ in }
             if name == "lid-closed" { model.whitePickerProblem = { _ in .builtInOff } }
-            if name == "general" || name == "notes" { model.selection.choose(.general) }
+            if ["general", "notes", "lyren-general"].contains(name) { model.selection.choose(.general) }
             if name == "about" { model.selection.choose(.about) }
             let content = NSHostingView(rootView: SettingsView(model: model).environment(\.controlActiveState, .key))
             content.safeAreaRegions = []

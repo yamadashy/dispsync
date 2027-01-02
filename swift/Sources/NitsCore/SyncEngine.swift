@@ -32,7 +32,7 @@ public struct MonitorStatus: Equatable, Identifiable {
 }
 
 public struct SyncStatus: Equatable {
-    public enum Problem: Equatable {
+    public enum Problem: String, Decodable {
         case builtInOff
         case notConnected
         /// A display is there, but there is no DDC/CI connection to it.
@@ -44,6 +44,10 @@ public struct SyncStatus: Equatable {
         /// It reports a brightness above its own maximum, which could not be put back. A guided setup
         /// leaves it alone. Syncing does not, since that puts nothing back.
         case aboveMaximum
+        /// The engine in Lyren cannot sync this one yet, so it is left alone.
+        case notYet
+        /// The program that is the engine in Lyren ends again and again.
+        case engineStopped
     }
 
     public var syncOn = false

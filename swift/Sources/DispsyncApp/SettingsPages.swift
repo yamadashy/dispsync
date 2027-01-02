@@ -26,9 +26,9 @@ struct GeneralPage: View {
                 }
                 SettingsRow(
                     title: tr("Follow Automatic Brightness"),
-                    note: model.canChooseSensor
+                    note: model.lyrenLimit ?? (model.canChooseSensor
                         ? tr("When off, monitors change only when you adjust your Mac’s brightness.")
-                        : tr("Not available on this version of macOS.")
+                        : tr("Not available on this version of macOS."))
                 ) {
                     Toggle(tr("Follow Automatic Brightness"), isOn: Binding(
                         get: { model.followsSensor || !model.canChooseSensor }, set: { model.setFollowsSensor($0) }))
@@ -58,7 +58,9 @@ struct MonitorPage: View {
     }
 
     private var brightness: some View {
-        SettingsGroup(
+        // Why the engine in Lyren does not sync this one.
+        let limit = monitor.problem == .notYet ? model.text(for: monitor) : nil
+        return SettingsGroup(
             title: tr("Brightness"),
             reset: .init(label: tr("Reset Brightness"), isEnabled: model.activeCalibration != Calibration()) {
                 model.monitorSettings.resetBrightness(for: model.modeInUse)
@@ -69,12 +71,18 @@ struct MonitorPage: View {
                 // Only the percentage works. The saved choice stays as it is.
                 SettingsRow(
                     title: tr("Sync Based On"),
-                    note: tr("This display’s maximum brightness is unknown, so percentage is used."), isFirst: true
+                    note: limit ?? tr("This display’s maximum brightness is unknown, so percentage is used."), isFirst: true
                 ) {
                     Text(tr("Percentage (%)")).foregroundStyle(.secondary)
                 }
+            } else if model.usesLyren && model.modeInUse == .nits {
+                SettingsRow(
+                    title: tr("Sync Based On"), note: limit ?? tr("The Lyren engine can’t sync by percentage yet."), isFirst: true
+                ) {
+                    Text(tr("Brightness (nits)")).foregroundStyle(.secondary)
+                }
             } else {
-                SettingsRow(title: tr("Sync Based On"), isFirst: true) {
+                SettingsRow(title: tr("Sync Based On"), note: limit, isFirst: true) {
                     Picker(tr("Sync Based On"), selection: Binding(
                         get: { model.modeInUse }, set: { model.monitorSettings.mode = $0 })
                     ) {
@@ -104,7 +112,7 @@ private struct GuidedSetupRow: View {
     @State private var problem: WhitePickerProblem?
 
     var body: some View {
-        let reason = problem?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
+        let reason = model.lyrenLimit ?? problem?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
         SettingsRow(
             title: tr("Match Color & Brightness"), note: reason ?? tr("Step by step, in about a minute"),
             isFirst: true

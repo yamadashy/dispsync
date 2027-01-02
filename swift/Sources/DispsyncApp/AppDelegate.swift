@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let settings: UserDefaults
     private let popover = NSPopover()
     private var statusItem: NSStatusItem!
-    private var worker: Worker!
+    private var worker: MonitorSync!
     private var whiteTint: WhiteTintKeeper!
     private var settingsWindow: NSWindow?
     private var whitePicker: WhitePickerWindows?
@@ -25,8 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     init(noWrite: Bool, opensPanel: Bool) {
         self.noWrite = noWrite
         self.opensPanel = opensPanel
-        model = PanelModel(noWrite: noWrite)
         settings = noWrite ? UserDefaults(suiteName: "io.github.yamadashy.dispsync.no-write")! : .standard
+        // The engine in Lyren is only tried out yet, so no setting shows this. lyren/README.md says how to use it.
+        model = PanelModel(noWrite: noWrite, usesLyren: settings.bool(forKey: "usesLyren"))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,11 +44,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         offers = SetupOffers(defaults: settings)  // before anything saves settings
         let store = MonitorSettingsStore(defaults: settings)
-        worker = Worker(writesAllowed: !noWrite, store: store, records: SetupRecordStore(defaults: settings)) { [weak self] in self?.show($0) }
+        // One engine for as long as the app runs.
+        if model.usesLyren {
+            worker = SyncProgram(
+                program: Bundle.main.bundleURL.appending(path: "Contents/MacOS/dispsync-sync"),
+                arguments: noWrite ? ["no-write"] : [], loadSettings: store.load) { [weak self] in self?.show($0) }
+        } else {
+            worker = Worker(writesAllowed: !noWrite, store: store, records: SetupRecordStore(defaults: settings)) { [weak self] in self?.show($0) }
+        }
         whiteTint = WhiteTintKeeper(writesAllowed: !noWrite, store: store)
         model.settingsChanged = { [worker, whiteTint] key, new in
             store.save(new, for: key)
-            worker?.perform { $0.setSettings(new, for: key) }
+            worker?.setSettings(new, for: key)
             whiteTint?.settingsChanged(for: key)
         }
         model.syncChanged = { [weak self] on in self?.setSync(on) }
@@ -67,8 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.canTellUserChanges = UserBrightnessWatcher.isAvailable
         model.followsSensor = settings.object(forKey: "followsSensor") as? Bool ?? true
         if !model.followsSensor && model.canTellUserChanges { worker.setFollowsSensor(false) }
-        if settings.bool(forKey: "syncOn") { worker.perform { $0.setSync(true) } }
-        worker.perform { $0.lookBriefly() }  // for the first launch
+        if settings.bool(forKey: "syncOn") { worker.setSync(true) }
+        worker.lookBriefly()  // for the first launch
         watchSystem()
         if opensPanel { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.openPanel() } }
     }
@@ -89,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard !popover.isShown, let button = statusItem.button else { return }
         model.refreshLanguage()
         model.refreshSetupEntry()
-        worker.perform { $0.setPanelOpen(true) }
+        worker.setPanelOpen(true)
         if !opensPanel { NSApp.activate(ignoringOtherApps: true) }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -97,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func popoverDidClose(_ notification: Notification) {
         let settingsOpen = isSettingsOpen
-        worker.perform { $0.setPanelOpen(settingsOpen) }
+        worker.setPanelOpen(settingsOpen)
     }
 
     // MARK: Settings
@@ -114,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()  // macOS may refuse to activate an app without windows
-        worker.perform { $0.setPanelOpen(true) }  // it shows what the monitor allows
+        worker.setPanelOpen(true)  // it shows what the monitor allows
     }
 
     private func matchWhite(_ monitor: MonitorStatus) {
@@ -158,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         case .use(let result):
             model.change(monitor) { GuidedSetup.merge(result, of: monitor, into: &$0) }
             whiteTint.show(nil, for: monitor.settingsKey)  // the saved one is the same now
-            worker.perform { $0.keepSetup() }
+            worker.keepSetup()
             if !latest.syncOn { setSync(true) }
         case .later:
             // Not the next monitor's turn right after a no.
@@ -171,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// Opens the setup by itself for a new monitor, once nothing is in the way.
     private func offerSetup() {
-        guard guidedSetup == nil, !opensPanel else { return }
+        guard guidedSetup == nil, !opensPanel, !model.usesLyren else { return }
         guard let monitor = offers.next(among: latest.monitors) else {
             offerTimer?.invalidate()
             offerTimer = nil
@@ -199,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        worker.endSetupAtOnce()
+        worker.stop()
         guidedSetup?.leave()
     }
 
@@ -207,11 +215,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func windowDidMiniaturize(_ notification: Notification) { settingsHidden() }
 
-    func windowDidDeminiaturize(_ notification: Notification) { worker.perform { $0.setPanelOpen(true) } }
+    func windowDidDeminiaturize(_ notification: Notification) { worker.setPanelOpen(true) }
 
     private func settingsHidden() {
         let panelShown = popover.isShown
-        worker.perform { $0.setPanelOpen(panelShown) }
+        worker.setPanelOpen(panelShown)
     }
 
     private func makeSettingsWindow() -> NSWindow {
@@ -261,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func setSync(_ on: Bool) {
         model.status.syncOn = on
         settings.set(on, forKey: "syncOn")
-        worker.perform { $0.setSync(on) }
+        worker.setSync(on)
     }
 
     private func show(_ status: SyncStatus) {
@@ -305,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self, worker] _ in
-                worker?.perform { $0.willSleep() }
+                worker?.willSleep()
                 // The Mac waits for this, so the displays are back before it sleeps.
                 if self?.guidedSetup != nil { worker?.endSetupAtOnce() }
             }
@@ -321,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // NSApplication's screen notification also fires whenever HDR comes and goes, so use this one.
         CGDisplayRegisterReconfigurationCallback({ _, flags, context in
             guard let context, !flags.isDisjoint(with: [.addFlag, .removeFlag, .enabledFlag, .disabledFlag]) else { return }
-            Unmanaged<Worker>.fromOpaque(context).takeUnretainedValue().displaysChanged()
-        }, Unmanaged.passUnretained(worker).toOpaque())
+            Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue().worker.displaysChanged()
+        }, Unmanaged.passUnretained(self).toOpaque())
     }
 }

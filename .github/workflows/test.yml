@@ -52,3 +52,4 @@ jobs:
           ./x boot
       - run: ./scripts/lyren-test.sh "$(cat ~/lyren/.work/boot-path)"
       - run: ./scripts/lyren-compare.sh "$(cat ~/lyren/.work/boot-path)"
+      - run: DISPSYNC_LYREN="$(cat ~/lyren/.work/boot-path)" ./scripts/build-app.sh
