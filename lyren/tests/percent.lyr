@@ -12,6 +12,7 @@ let env.deps.app.percent.(
   level,
   line,
   line_of,
+  nits_of,
   of_light,
   of_slider,
   percent,
@@ -43,6 +44,9 @@ let tells : level -> headroom -> string / alloc, fail oom :=
 
 let white_of : reading -> string / alloc, fail oom :=
   | r -> "${white r}"
+
+let nits_in : reading -> string / alloc, fail oom :=
+  | r -> "${nits_of r}"
 
 let main :=
   | () -> with suite (
@@ -115,6 +119,12 @@ let main :=
       expect (tells 3277 8388608)       "built-in 0.1 nits, monitor 0 %"
       expect (tells 9437051 8388608)    "built-in 144.0 nits, monitor 36 %"
       expect (tells 26214400 33554432)  "built-in 100.0 nits, monitor 25 %";
+    with it "rounds whole nits only once, a half up"
+      expect (nits_in (level := 6584320, headroom := 8388608))   "100"
+      expect (nits_in (level := 6586367, headroom := 8388608))   "100"
+      expect (nits_in (level := 6586368, headroom := 8388608))   "101"
+      expect (nits_in (level := 26345468, headroom := 33554432)) "100"
+      expect (nits_in (level := 26345472, headroom := 33554432)) "101";
     with it "gives the white without HDR content"
       expect (white_of (level := 6553600, headroom := 8388608))   "6553600"
       expect (white_of (level := 26214400, headroom := 33554432)) "6553600"

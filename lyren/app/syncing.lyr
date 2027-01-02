@@ -19,7 +19,7 @@ let env.core.(
 let env.package.(
   adjustments.(line_in),
   aim.(exact_of),
-  percent.(line, of_light, of_slider, reading, tenths),
+  percent.(line, nits_of, of_light, of_slider, reading),
   kit.(is_known),
 )
 let env.package.ddc
@@ -703,7 +703,7 @@ let status_of : ref desk -> string / alloc, fail oom, diverge :=
   | d -> (
     let nits := match d.light with
       | none   -> ""
-      | some r -> "\"nits\":${div (tenths r + 5) 10},";
+      | some r -> "\"nits\":${nits_of r},";
     let slider := match (is_adjustable d.light d.slider, d.slider) with
       | (true, some n) ->
         "\"builtInPercent\":${div (u64 n * 100 + 1073741824) 2147483648},"
