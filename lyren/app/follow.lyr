@@ -71,8 +71,8 @@ let looks_between : u32 := 1000
 
 // Without process, so nothing with this can start a command but for the reading ones of
 // mac.lyr. async is for waiting alone. And without diverge, so each of these comes to an end.
-// Only the two loops go on as long as it takes, and they name diverge.
-let row : effect := (mac.run, mac.rest, async, clock, io, state, alloc, fail oom)
+// Only the two loops go on as long as it takes, and they and the start name diverge.
+let row : effect := (calm, fail oom)
 
 // The same without a failure.
 let calm : effect := (mac.run, mac.rest, async, clock, io, state, alloc)
@@ -290,7 +290,7 @@ let go :
           go d s next
         )
         | what -> owed.status_of (owing d s first what)
-    // The policy asks for this only after a change.
+    // The policy wanted a change, but nobody reads any more, so nothing was sent.
     | policy.restore _ -> success
 
 let kept :
@@ -567,13 +567,12 @@ let words :
 
 let begin :
   string -> string -> bool -> bool -> line -> string -> exit / fs.write, hosted :=
-  | old parent live verbose l wanted -> match live with
-    | true  -> with mac.really
-      with bus.really
+  | old parent live verbose l wanted -> with mac.really
+    match live with
+      | true  -> with bus.really
         with owed.on_disk
           follow old parent live verbose l wanted
-    | false -> with mac.really
-      with in_a_dry_run
+      | false -> with in_a_dry_run
         follow old parent live verbose l wanted
 
 let follow :
