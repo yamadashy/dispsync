@@ -48,7 +48,7 @@ class Run:
         self.dell, self.other = self.mac.monitors
         self.plug(self.dell, b"DELL U2723QX", 30)
         self.settings, self.status, self.ended = settings, {}, threading.Event()
-        self.asked, self.answers = [], True
+        self.asked, self.answers, self.said = [], True, 0
         self.process = subprocess.Popen(
             [*wrapper, program, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
             env={**os.environ, "PRETEND_MAC": self.file.name})
@@ -63,6 +63,7 @@ class Run:
             what, _, rest = line.decode().rstrip("\n").partition(" ")
             if what == "status":
                 self.status = json.loads(rest)
+                self.said += 1
             elif what == "settings":
                 self.key = rest.split(" ")[0]
                 self.asked.append(self.key)
@@ -125,7 +126,7 @@ class Run:
 def follows():
     run = Run()
     run.quiet(0.5)  # Before the app says anything.
-    run.say("sync on")
+    run.say("sync on", "panel on")
     run.shows(50)
     run.mac.nits = 100
     run.shows(25)
@@ -135,6 +136,34 @@ def follows():
     run.shows(40)  # 25 % and three quarters of the 20 at the dark end.
     run.set("nits 0 -20 0 0")
     run.shows(10)
+    return run
+
+
+def numbers_only_while_somebody_looks():
+    run = Run()
+    run.say("sync on")
+    run.settles(50)
+    said = run.said
+    for n in range(10):
+        run.shines(0.52 + n / 50)
+        time.sleep(0.1)
+    run.settles(70)
+    assert run.said == said, "it tells each brightness while the panel is closed"
+    run.say("sync on")  # The app takes no status from before that.
+    run.until("it has read that", lambda: run.status["lines"] == 3)
+    assert run.status["nits"] == 280
+    run.settles(70)
+    run.say("panel on")
+    run.shines(0.25)
+    run.tells("its value", lambda monitor: monitor.get("value") == 25 and run.status["nits"] == 100)
+    run.say("panel off")
+    run.until("it has read that", lambda: run.status["lines"] == 5)
+    said = run.said
+    run.shines(0.5)
+    run.settles(50)
+    assert run.said == said
+    run.mac.is_lid_open = 0  # That is more than a number.
+    run.until("it is off", lambda: run.status.get("problem") == "builtInOff")
     return run
 
 
@@ -575,7 +604,7 @@ def no_slider_above_its_maximum():
 def owner_only():
     """Without the light sensor, only what the owner does counts."""
     run = Run()
-    run.say("sensor off", "sync on")
+    run.say("sensor off", "sync on", "panel on")
     run.settles(50)
     for n in range(20):  # The sensor, and macOS reports that.
         run.shines(0.5 + n / 100)
@@ -681,7 +710,7 @@ def check(test):
         return False
 
 
-tests = [follows, other_maximum, by_percentage, unknown_model, no_slider, unreadable_settings, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
+tests = [follows, numbers_only_while_somebody_looks, other_maximum, by_percentage, unknown_model, no_slider, unreadable_settings, only_reads, no_write, hangs, lines_in_parts, all_lines_first, comes_and_goes,
          connects_again, swapped, sleeps, lid_closed, gives_way, not_yet, first_of_two, newcomer, nobody_reads, app_dies,
          app_dies_while_it_asks, slides_built_in, slides_nothing_that_is_off, no_write_slides, slides_monitor,
          no_slider_above_its_maximum, owner_only, owner_only_by_percentage, macos_keeps_quiet, comes_back]

@@ -97,8 +97,11 @@ let desk := (
   // How many of its lines this has read. The app finds that in the status, so it knows which
   // status is older than what it has just said.
   lines : u32,
-  // The status that the app has.
+  // How many it had read after the last one that turned sync on or off.
+  synced_at : u32,
+  // The status that the app has, and the same without its numbers.
   told : string,
+  gist : string,
 )
 
 // All that looks and waits. Only what has change in its type too can change a monitor, and
@@ -138,7 +141,9 @@ let {pub} run : bool -> exit / world.change, world.slide, calm :=
         pages      := vec.empty (),
         input      := "",
         lines      := 0,
+        synced_at  := 0,
         told       := "",
+        gist       := "",
       )
     );
     go d forever
@@ -547,6 +552,7 @@ let obey : mut desk -> str -> () / world.slide, calm :=
 let start_again : mut desk -> bool -> () / calm :=
   | d on -> (
     d.on := on;
+    d.synced_at := d.lines;
     held.start_over d.held;
     forget_all d.seats 0 (world.now ())
   )
@@ -672,20 +678,38 @@ let write_page :
 
 // What the app hears.
 
-// Says the status if it has changed. False if nobody reads it any more.
+// Says the status if it has changed. False if nobody reads it any more. While neither the panel
+// nor the settings are open, nobody needs each new brightness, and to pass it on takes work in
+// this program and in the app. So numbers alone are no change then.
 let report : mut desk -> bool / calm :=
   | d -> match unknown d 0 with
     // Its settings are on their way, and there will be more to say then.
     | some who -> world.say "settings ${who}"
-    | none     -> (
-      let said := status_of d;
-      match text.equal (string.view said) (string.view d.told) with
-        | true  -> true
-        | false -> (
-          d.told := "${said}";
-          world.say "status ${said}"
-        )
-    )
+    | none     -> match d.panel with
+      | true  -> (
+        d.gist := "";
+        tell d
+      )
+      | false -> (
+        let gist := status_of d false;
+        match text.equal (string.view gist) (string.view d.gist) with
+          | true  -> true
+          | false -> (
+            d.gist := gist;
+            tell d
+          )
+      )
+
+let tell : mut desk -> bool / calm :=
+  | d -> (
+    let said := status_of d true;
+    match text.equal (string.view said) (string.view d.told) with
+      | true  -> true
+      | false -> (
+        d.told := "${said}";
+        world.say "status ${said}"
+      )
+  )
 
 // The key of a monitor whose settings the app has not said yet, and whether its model is known.
 let unknown : ref desk -> u32 -> option string / alloc, fail oom, diverge :=
@@ -699,14 +723,19 @@ let unknown : ref desk -> u32 -> option string / alloc, fail oom, diverge :=
     | _                                 -> unknown d (place + 1)
   | _ _ -> none
 
-let status_of : ref desk -> string / alloc, fail oom, diverge :=
-  | d -> (
+// Without numbers they are all 0. But the app waits for a status from after its last line about
+// sync, so that one counts.
+let status_of : ref desk -> bool -> string / alloc, fail oom, diverge :=
+  | d has_numbers -> (
+    let lines := match has_numbers with
+      | true  -> d.lines
+      | false -> d.synced_at;
     let nits := match d.light with
       | none   -> ""
-      | some r -> "\"nits\":${nits_of r},";
+      | some r -> "\"nits\":${shown has_numbers (nits_of r)},";
     let slider := match (is_adjustable d.light d.slider, d.slider) with
       | (true, some n) ->
-        "\"builtInPercent\":${div (u64 n * 100 + 1073741824) 2147483648},"
+        "\"builtInPercent\":${shown has_numbers (div (u64 n * 100 + 1073741824) 2147483648)},"
       | _              -> "";
     let is_dark := match d.on with
       | true  -> is_lost d
@@ -716,8 +745,12 @@ let status_of : ref desk -> string / alloc, fail oom, diverge :=
       | (true, 0, _,    _)    -> "\"problem\":\"notConnected\","
       | (true, _, _,    true) -> "\"problem\":\"builtInOff\","
       | _                     -> "";
-    "{\"lines\":${d.lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d (chosen d) 0}]}"
+    "{\"lines\":${lines},\"syncOn\":${d.on},\"canTellUserChanges\":${held.can_tell d.held},${nits}${slider}${trouble}\"monitors\":[${monitors_of d has_numbers (chosen d) 0}]}"
   )
+
+let shown : bool -> u64 -> u64 :=
+  | true n -> n
+  | _ _    -> 0
 
 // Whether what the monitor goes by is missing.
 let is_lost : ref desk -> bool / diverge :=
@@ -726,8 +759,9 @@ let is_lost : ref desk -> bool / diverge :=
     | (_, none, some at) -> is_by_percent d at
     | _                  -> false
 
-let monitors_of : ref desk -> option u32 -> u32 -> string / alloc, fail oom, diverge :=
-  | d ours place when place < d.count -> match seat_at d.seats place 0 with
+let monitors_of :
+  ref desk -> bool -> option u32 -> u32 -> string / alloc, fail oom, diverge :=
+  | d has_numbers ours place when place < d.count -> match seat_at d.seats place 0 with
     | some at when at < vec.len d.seats -> (
       let comma := match place with
         | 0 -> ""
@@ -735,23 +769,27 @@ let monitors_of : ref desk -> option u32 -> u32 -> string / alloc, fail oom, div
       let is_ours := match ours with
         | some ours when ours = at -> true
         | _                        -> false;
-      "${comma}${monitor_of d.seats[at] is_ours}${monitors_of d ours (place + 1)}"
+      "${comma}${monitor_of d.seats[at] has_numbers is_ours}${monitors_of d has_numbers ours (place + 1)}"
     )
-    | _                                 -> monitors_of d ours (place + 1)
-  | _ _ _ -> ""
+    | _                                 -> monitors_of d has_numbers ours (place + 1)
+  | _ _ _ _ -> ""
 
-let monitor_of : ref seat -> bool -> string / alloc, fail oom :=
-  | s is_ours -> (
+let monitor_of : ref seat -> bool -> bool -> string / alloc, fail oom :=
+  | s has_numbers is_ours -> (
     // What another one showed once is old. What its slider asks for counts at once.
     let value := match (is_ours, s.wish, policy.shown_of s.memory) with
-      | (true, some to, some r) -> ",\"value\":${to},\"maxValue\":${r.max}"
-      | (true, none, some r)    -> ",\"value\":${r.shown},\"maxValue\":${r.max}"
+      | (true, some to, some r) -> value_of has_numbers to r.max
+      | (true, none, some r)    -> value_of has_numbers r.shown r.max
       | _                       -> "";
     let problem := match problem_of s is_ours with
       | ""   -> ""
       | word -> ",\"problem\":\"${word}\"";
     "{\"id\":${quoted s.id},\"settingsKey\":${quoted s.key},\"name\":${quoted s.name}${value}${problem}}"
   )
+
+let value_of : bool -> u16 -> u16 -> string / alloc, fail oom :=
+  | has_numbers value max ->
+    ",\"value\":${shown has_numbers (u64 value)},\"maxValue\":${shown has_numbers (u64 max)}"
 
 let quoted : ref string -> string / alloc, fail oom :=
   | said -> json.encode (json.text "${said}")

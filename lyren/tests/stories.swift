@@ -90,7 +90,11 @@ struct Story {
             }
         }
         end = time + 40
+        looksAtTheEnd()
     }
+
+    /// Both engines only tell each new brightness while somebody looks.
+    private mutating func looksAtTheEnd() { events.append((end - 5, .panel(true))) }
 
     /// With `company` there is a second monitor of a model that is not known.
     init(seed: UInt64, company: Bool) {
@@ -129,6 +133,7 @@ struct Story {
             }
         }
         end = time + 40
+        looksAtTheEnd()
         var at = 3.0
         while at < time {
             let from = places.last!.place, to = r.chance(0.1) ? 0 : Double.random(in: 0...1, using: &r)

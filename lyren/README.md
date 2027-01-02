@@ -93,7 +93,7 @@ The engine says:
 | Line | |
 | --- | --- |
 | `settings KEY known`, `settings KEY unknown` | It needs the settings of this monitor, and whether its model is known |
-| `status {"lines":3,"syncOn":true,"canTellUserChanges":true,"nits":200,"monitors":[…]}` | When something has changed. `lines` is how many lines it had read, so that the app knows a status from before its last `sync`. `canTellUserChanges` is false once macOS has not reported some changes |
+| `status {"lines":3,"syncOn":true,"canTellUserChanges":true,"nits":200,"monitors":[…]}` | When something has changed. While neither the panel nor the settings are open, numbers alone do not count, but a status always has the newest. `lines` is how many lines it had read, so that the app knows a status from before its last `sync`. `canTellUserChanges` is false once macOS has not reported some changes |
 
 A slider that is dragged gives up to 60 lines a second, and macOS reports up to 120 changes. So the app says the first of a kind at once and then only the newest after a while, and always the last. The app listens to macOS, and not the engine, since that takes a block of Objective-C, and C cannot call Lyren yet.
 
