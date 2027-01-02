@@ -27,6 +27,8 @@ final class PanelModel: ObservableObject {
     var canTellUserChanges = true
     @Published private(set) var language = LanguageChoice.system
     let noWrite: Bool
+    /// The engine in Lyren runs. It cannot do all yet.
+    let usesLyren: Bool
     /// The app's own domain, also in no-write mode: macOS reads the language from nowhere else.
     private let languagePreference = LanguagePreference(
         defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "dispsync")
@@ -46,8 +48,8 @@ final class PanelModel: ObservableObject {
     var languageChanged: () -> Void = {}
     var quit: () -> Void = {}
 
-    init(noWrite: Bool) {
-        self.noWrite = noWrite
+    init(noWrite: Bool, usesLyren: Bool = false) {
+        (self.noWrite, self.usesLyren) = (noWrite, usesLyren)
         refreshLanguage()
     }
 
@@ -58,8 +60,11 @@ final class PanelModel: ObservableObject {
         if entry != setupEntry { setupEntry = entry }
     }
 
+    /// For what only the engine in Swift can do.
+    var lyrenLimit: String? { usesLyren ? tr("Not available with the Lyren engine yet.") : nil }
+
     func setupObstacle(_ monitor: MonitorStatus) -> String? {
-        whitePickerProblem(monitor)?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
+        lyrenLimit ?? whitePickerProblem(monitor)?.text ?? (monitor.currentPercent == nil ? tr("This monitor isn’t answering.") : nil)
     }
 
     func openSetupEntry() {
@@ -96,7 +101,7 @@ final class PanelModel: ObservableObject {
     }
 
     /// Without that, the monitors follow every change.
-    var canChooseSensor: Bool { canTellUserChanges && status.canTellUserChanges }
+    var canChooseSensor: Bool { !usesLyren && canTellUserChanges && status.canTellUserChanges }
 
     func setFollowsSensor(_ on: Bool) {
         followsSensor = on
@@ -191,6 +196,11 @@ final class PanelModel: ObservableObject {
     /// What concerns all monitors, then each monitor's own trouble.
     var messages: [Message] {
         var messages: [Message] = []
+        if usesLyren {
+            messages.append(Message(
+                id: "lyren", text: tr("The Lyren engine is on. It syncs one monitor, by brightness in nits, and always follows automatic brightness. The brightness sliders, syncing by percentage and Match Color & Brightness are not available with it yet."),
+                isWarning: false))
+        }
         switch status.problem {
         case .builtInOff:
             messages.append(Message(
@@ -202,15 +212,19 @@ final class PanelModel: ObservableObject {
             messages.append(Message(
                 id: "all", text: tr("This display can’t be controlled over DDC/CI, so it isn’t synced."),
                 isWarning: false))
+        case .engineStopped:
+            messages.append(Message(id: "all", text: tr("The Lyren engine keeps stopping, so the monitors stay as they are. Retrying automatically.")))
         default: break
         }
         for monitor in status.monitors {
-            if let text = text(for: monitor) { messages.append(Message(id: monitor.id, text: text)) }
+            if let text = text(for: monitor) {
+                messages.append(Message(id: monitor.id, text: text, isWarning: monitor.problem != .notYet))
+            }
         }
         return messages
     }
 
-    private func text(for monitor: MonitorStatus) -> String? {
+    func text(for monitor: MonitorStatus) -> String? {
         let name = monitor.name
         switch monitor.problem {
         case .noAnswer:
@@ -221,8 +235,14 @@ final class PanelModel: ObservableObject {
             return tr("Stopped syncing \(name) because another app is also changing its brightness. Turn off brightness sync in BetterDisplay, then turn Sync Brightness off and on.")
         case .conflict:
             return tr("Sync was turned off because another app is also changing the brightness of \(name). Turn off brightness sync in BetterDisplay, then turn this on again.")
+        case .aboveMaximum where usesLyren:
+            return tr("\(name) reports a brightness above its own maximum, so it isn’t synced. Lower it a little in its menu.")
         case .aboveMaximum:
             return tr("\(name) reports a brightness above its own maximum, which couldn’t be put back. Lower it a little before you use Match Color & Brightness.")
+        case .notYet where monitor.mode == .percent:
+            return tr("\(name) isn’t synced. The Lyren engine can’t sync by percentage yet.")
+        case .notYet:
+            return tr("\(name) isn’t synced. The Lyren engine can only sync one monitor for now.")
         default:
             return nil
         }

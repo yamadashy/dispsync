@@ -59,7 +59,7 @@ struct PanelView: View {
         let status = model.status
         return VStack(spacing: 14) {
             VStack(spacing: 9) {
-                row("laptopcomputer", tr("Built-in Display"), builtInValue ?? tr("Off"), dim: builtInValue == nil)
+                row("laptopcomputer", tr("Built-in Display"), builtInValue ?? tr(isUnknown ? "Unknown" : "Off"), dim: builtInValue == nil)
                 if let percent = model.held[.builtIn] ?? status.builtInPercent.map(Double.init) {
                     slider(.builtIn, tr("Built-in Display"), percent, max: 100)
                 }
@@ -69,17 +69,17 @@ struct PanelView: View {
                     if let value = value(of: monitor) {
                         row("display", monitor.name, value)
                     } else {
-                        row("display", monitor.name, tr("No Response"), dim: true)
+                        row("display", monitor.name, tr(monitor.problem == .notYet ? "Not Synced" : "No Response"), dim: true)
                     }
                     // With sync on, sync would undo what a monitor's slider does.
-                    if !status.syncOn, let current = monitor.value, let max = monitor.maxValue {
+                    if !status.syncOn, !model.usesLyren, let current = monitor.value, let max = monitor.maxValue {
                         let target = SliderTarget.monitor(monitor.id)
                         slider(target, monitor.name, model.held[target] ?? Double(current), max: Double(max))
                     }
                 }
             }
             if status.monitors.isEmpty {
-                row("display", tr("External Monitor"), tr(status.problem == .unsupported ? "Not Supported" : "Not Connected"), dim: true)
+                row("display", tr("External Monitor"), tr(isUnknown ? "Unknown" : status.problem == .unsupported ? "Not Supported" : "Not Connected"), dim: true)
             }
             if model.noWrite {
                 Text(tr("No-write mode")).font(.caption).foregroundStyle(.secondary)
@@ -87,6 +87,9 @@ struct PanelView: View {
             }
         }
     }
+
+    /// Nothing tells what the displays show.
+    private var isUnknown: Bool { model.status.problem == .engineStopped }
 
     private func slider(_ target: SliderTarget, _ name: String, _ value: Double, max: Double) -> some View {
         let percent = Int((value / max * 100).rounded())
@@ -101,7 +104,8 @@ struct PanelView: View {
         let nits = status.nits.map { tr("\(Int($0.rounded())) nits") }
         let percent = status.builtInPercent.map { tr("\($0)%") }
         let modes = Set(status.monitors.map(\.mode))
-        if modes == [.percent] { return percent }
+        // The engine in Lyren does not read the percentage yet.
+        if modes == [.percent], !model.usesLyren { return percent }
         guard modes.count > 1, let nits, let percent else { return nits }
         return "\(nits) · \(percent)"
     }
