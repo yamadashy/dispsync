@@ -1,0 +1,232 @@
+// What the monitors are matched to. That is the built-in display as it is, or, while they do
+// not follow the light sensor, as it was when its owner last changed it. macOS tells the
+// changes of the owner from those of the sensor. Without such reports all are followed.
+//
+// This is a state machine as policy.lyr is, with the rules and times of SyncEngine.swift. All
+// times are in milliseconds.
+let env.core.(
+  arith.(div),
+  bool.(bool, false, true),
+  effect.(state),
+  mem.(mut, ref),
+  num.(u32, u64),
+  option.(none, option, some),
+  universe.(type),
+)
+let env.package.percent.(reading, white)
+
+// How long the monitors follow after the owner has moved the brightness. macOS confirms a
+// change about a second after the last one, and the brightness has arrived by then.
+let after_change : u64 := 2000
+
+let after_done : u64 := 300
+
+// After the display came back, its brightness counts as settled once it stood this long.
+// Pauses of up to 2.0 s were seen before the sensor started to move it.
+let steady : u64 := 2500
+
+// How long to wait for that at most.
+let longest : u64 := 12000
+
+// macOS reports a change at once, so after this long it is not going to.
+let report : u64 := 2000
+
+// A fiftieth of the slider, which counts in parts of 2^24.
+let moved_far : u32 := 335544
+
+// The display is back, but macOS and the sensor may still be moving its brightness.
+let {pub} arrival := (
+  at    : u64,
+  white : u64,
+  // Since when it has been about that bright.
+  since : u64,
+)
+
+// Other files can only ask with the functions below.
+let {pub} memory : type := (
+  follows : bool,
+  // False once macOS has kept quiet about changes.
+  tells : bool,
+  // What the monitors stay matched to. Without it they take the next reading.
+  level   : option reading,
+  arrival : option arrival,
+  // There was no light at the last look.
+  was_off : bool,
+  // The owner is changing the brightness until then.
+  owner_until : u64,
+  // Where the slider was when it last was in order, when it was seen somewhere else, and how
+  // often that was not reported.
+  slider   : option u32,
+  moved_at : option u64,
+  unsaid   : u32,
+)
+
+let {pub} fresh : () -> memory :=
+  | () -> (
+    follows     := true,
+    tells       := true,
+    level       := none,
+    arrival     := none,
+    was_off     := false,
+    owner_until := 0,
+    slider      := none,
+    moved_at    := none,
+    unsaid      := 0,
+  )
+
+// Whether this can tell the changes of the owner from others, and so has a choice.
+let {pub} can_tell : ref memory -> bool :=
+  | m -> m.tells
+
+let {pub} follows_all : ref memory -> bool :=
+  | m -> m.follows
+
+let {pub} follow_sensor : mut memory -> bool -> () / state :=
+  | m on -> (
+    m.follows := match m.tells with
+      | true  -> on
+      | false -> true;
+    m.level := none;
+    reported m
+  )
+
+// Sync was turned on or off.
+let {pub} start_over : mut memory -> () / state :=
+  | m -> (
+    m.level := none;
+  )
+
+// The owner is moving the brightness, or has just finished.
+let {pub} owner_moves : mut memory -> u64 -> bool -> () / state :=
+  | m now is_done -> (
+    m.owner_until := match is_done with
+      | true  -> now + after_done
+      | false -> now + after_change;
+  )
+
+// macOS has reported a change, whatever its reason.
+let {pub} reported : mut memory -> () / state :=
+  | m -> (
+    m.slider := none;
+    m.moved_at := none;
+    m.unsaid := 0;
+  )
+
+let {pub} falls_asleep : mut memory -> () / state :=
+  | m -> (
+    m.owner_until := 0;
+  )
+
+let {pub} wakes : mut memory -> u64 -> () / state :=
+  | m now -> (
+    m.arrival := some (arrives now);
+  )
+
+let arrives : u64 -> arrival :=
+  | now -> arrival (at := now, white := 0, since := now)
+
+// Takes a look at the built-in display: its light, its slider, and whether sync is on. Gives
+// what to match, or nothing to leave the monitors as they are.
+let {pub} look :
+  mut memory -> u64 -> option reading -> option u32 -> bool -> option reading / state :=
+  | m now light slider is_on -> (
+    match light with
+      | none   -> see_dark m now slider
+      | some r -> see_light m now r is_on;
+    match m.follows with
+      | true  -> ()
+      | false -> check_reports m now light slider;
+    match (m.follows, light, m.arrival) with
+      | (true, _, _)          -> light
+      | (false, some _, none) -> m.level
+      | _                     -> none
+  )
+
+// Dark because its slider is at 0 is not off, and neither is on its way up from there.
+let see_dark : mut memory -> u64 -> option u32 -> () / state :=
+  | _ _ (some 0) -> ()
+  | m now _ when m.owner_until < now -> (
+    m.was_off := true;
+  )
+  | _ _ _ -> ()
+
+let see_light : mut memory -> u64 -> reading -> bool -> () / state :=
+  | m now r is_on -> (
+    match m.was_off with
+      | true  -> wakes m now
+      | false -> ();
+    m.was_off := false;
+    match has_settled m now (white r) with
+      | false -> ()
+      | true  -> match (m.level, is_on) with
+        | (some _, true) when m.owner_until < now -> ()
+        | _ -> (
+          m.level := some r;
+        )
+  )
+
+// What the owner does while the display comes back is in the reading that is taken after it.
+let has_settled : mut memory -> u64 -> u64 -> bool / state :=
+  | m now white -> match m.arrival with
+    | none   -> true
+    | some a -> (
+      let (white, since) := match is_near white a.white with
+        | true  -> (a.white, a.since)
+        | false -> (white, now);
+      match (since + steady ≤ now) ∨ (a.at + longest ≤ now) with
+        | true  -> (
+          m.arrival := none;
+          m.level := none;
+          true
+        )
+        | false -> (
+          m.arrival := some (arrival (at := a.at, white := white, since := since));
+          false
+        )
+    )
+
+// Within a hundredth.
+let is_near : u64 -> u64 -> bool :=
+  | new old when new < old -> is_small (old - new) new
+  | new old                -> is_small (new - old) new
+
+let is_small : u64 -> u64 -> bool :=
+  | apart white when apart ≤ div white 100 -> true
+  | _ _ -> false
+
+// Without reports, the changes of the owner would go unnoticed too.
+let check_reports : mut memory -> u64 -> option reading -> option u32 -> () / state :=
+  | m now light slider -> match (light, slider, m.arrival) with
+    | (some _, some at, none) when m.owner_until < now -> check_slider m now at
+    | _ -> (
+      m.slider := none;
+      m.moved_at := none;
+    )
+
+let check_slider : mut memory -> u64 -> u32 -> () / state :=
+  | m now at -> match (m.slider, m.moved_at) with
+    | (none, _) -> (
+      m.slider := some at;
+    )
+    | (some old, none) when is_far old at = true     -> (
+      m.moved_at := some now;
+    )
+    | (some _, some moved) when moved + report ≤ now -> (
+      m.slider := some at;
+      m.moved_at := none;
+      match m.unsaid with
+        | 0 -> (
+          m.unsaid := 1;
+        )
+        | _ -> (
+          m.unsaid := 0;
+          m.follows := true;
+          m.tells := false;
+        )
+    )
+    | _                                              -> ()
+
+let is_far : u32 -> u32 -> bool :=
+  | a b when (a < b) ∧ (moved_far ≤ b - a) -> true
+  | a b when (b < a) ∧ (moved_far ≤ a - b) -> true
+  | _ _ -> false

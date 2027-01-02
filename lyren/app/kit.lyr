@@ -3,10 +3,11 @@
 // monitor. i2c.lyr does that.
 //
 // The build cannot check the signatures of these functions, and a wrong one can damage the
-// memory of the program. So all of them are here and in i2c.lyr, where they can be compared
-// with the headers. Objects of C are plain numbers, since Lyren takes no pointers from C yet.
+// memory of the program. So all of them are here, in i2c.lyr and in slider.lyr, where they can
+// be compared with the headers. Objects of C are plain numbers, since Lyren takes no pointers
+// from C yet.
 let env.core.(
-  arith.(mod),
+  arith.(bits, mod),
   array.(array, slice, vec),
   bool.(bool, false, true),
   effect.(diverge, fail, state),
@@ -34,6 +35,9 @@ let io_kit   := (..mac, framework := "IOKit")
 let core     := (..mac, framework := "CoreFoundation")
 
 let graphics := (..mac, framework := "CoreGraphics")
+
+// Apple's own, without a header. The linker only finds it with native/ld.sh.
+let {pub} display_services := (..mac, framework := "DisplayServices")
 
 // From stdlib.h, string.h, strings.h and CommonDigest.h. A slice goes to C as its address and
 // its length, so strlcpy gets the length as its limit, bcopy as the number of bytes, and the
@@ -140,6 +144,12 @@ let headroom_of : u32 -> f32 / unsafe := foreign (
   symbol := "CoreDisplay_Display_GetCurrentHeadroom",
   ..mac,
   framework := "CoreDisplay",
+)
+
+// This follows BuiltInDisplay.swift too. It only reads. slider.lyr has the one that sets.
+let get_slider : u32 -> u64 -> i32 / unsafe := foreign (
+  symbol := "DisplayServicesGetBrightness",
+  ..display_services
 )
 
 // kCFStringEncodingUTF8 and kCFNumberSInt64Type.
@@ -354,9 +364,13 @@ let first_at : str -> u32 -> u32 / unsafe, state, alloc, fail oom, diverge :=
         first_at part entries
       )
 
-// The light of the built-in display, or nothing if it is off or gone.
+// Whether it is still there, with the lid open.
+let {pub} is_on : ref built_in -> bool / unsafe :=
+  | d -> holds (is_online d.number)
+
+// The light of the built-in display, or nothing if it gives none.
 let {pub} light_of : ref built_in -> option reading / unsafe, state, alloc, fail oom :=
-  | d -> match holds (is_online d.number) with
+  | d -> match is_on d with
     | false -> none
     | true  -> (
       let level := property_of d.entry "IOMFBBrightnessLevel";
@@ -376,6 +390,19 @@ let headroom_in : u32 -> option u64 / unsafe :=
     match f64.to_u64 (math.round (f64.of_f32 (headroom_of number) * 8388608.0)) with
       | some n when n < 8388608 -> some 8388608
       | found -> found
+
+// Its brightness slider in parts of 2^24, which every float from a half up is a whole number
+// of. What is below is rounded up, so that only 0 is 0.
+let {pub} slider_of : ref built_in -> option u32 / unsafe, state, fail oom :=
+  | d -> (
+    let room  := room_for 4;
+    let error := get_slider d.number room;
+    let at    := f64.of_f32 (bits.f32 (word_at room));
+    free room;
+    match (error, f64.to_u64 (math.ceil (at * 16777216.0))) with
+      | (0, some n) when n ≤ 16777216 -> some (u32 n)
+      | _                             -> none
+  )
 
 let {pub} let_go_built_in : built_in -> () / unsafe :=
   | d -> (
@@ -637,7 +664,7 @@ let {pub} find_proxy : mut monitor -> () / unsafe, state, alloc, fail oom, diver
     let wired := mut (vec.empty ());
     add_wired wired (all_of "DCPAVServiceProxy");
     match proxy_at wired (string.view m.port) 0 with
-      | none       -> ()
+      | none -> ()
       | some proxy -> (
         let _ := let_go m.proxy;
         m.proxy := proxy;

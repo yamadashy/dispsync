@@ -6,6 +6,7 @@ set -eu
 [ $# = 1 ] || { echo "usage: scripts/lyren-build.sh PATH_TO_LYR" >&2; exit 2; }
 lyr=$(realpath "$1")
 cd "$(dirname "$0")/../lyren"
+export LYREN_LD="$PWD/native/ld.sh"
 "$lyr" task build
 mkdir -p bin
 # A new file each time, since macOS ends a program whose file is overwritten.

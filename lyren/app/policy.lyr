@@ -52,10 +52,16 @@ let quick_time : u32 := 2000
 let long_ago : u32 := 1000000
 
 // What the built-in display asks for. While it is off or closed, and before the first look,
-// that is nothing, and not a percentage of 0. So a value for the monitor needs a light.
+// that is nothing, and not a percentage of 0. So a value for the monitor needs a light, or its
+// owner.
 let {pub} aim := (
+  // The monitor is not asked, and what is known about it is forgotten. follow.lyr says this,
+  // and syncing.lyr of a monitor that is away.
   | dark
   | lit light
+  // The monitor is its owner's. It is asked, and whatever it shows is fine. Nothing is sent
+  // but what its slider was just put to. syncing.lyr says this without sync and in the dark.
+  | by_hand (option u16)
 )
 
 // The percentage for the monitor. If the display were a little darker it would be low, and
@@ -214,12 +220,17 @@ let {pub} problem_of : ref memory -> problem :=
   | m when 0 < vec.len m.items -> m.items[0].problem
   | _                          -> fine
 
-// What the monitor should show now, and its maximum. Nothing while it does not answer.
+// What the monitor should show now, and its maximum, or what it reports if that is more.
+// Nothing while it does not answer.
 let {pub} shown_of : ref memory -> option range :=
-  | m when 0 < vec.len m.items -> match m.items[0].known with
-    | true  -> some (shown := m.items[0].value, max := m.items[0].max)
-    | false -> none
+  | m when 0 < vec.len m.items -> match (m.items[0].known, m.items[0].problem) with
+    | (true, _)  -> some (range_of m.items[0])
+    | (_, above) -> some (range_of m.items[0])
+    | _          -> none
   | _                          -> none
+
+let range_of : ref facts -> range :=
+  | s -> range (shown := s.value, max := s.max)
 
 // The first brightness of the monitor. Whatever is sent comes after its first answer.
 let {pub} start_of : ref memory -> option u16 :=
@@ -281,7 +292,7 @@ let longer : u32 -> u32 -> u32 :=
   | a _            -> a
 
 // While the built-in display is off or the monitor is gone, nothing is known about the
-// monitor, and it is read again afterwards.
+// monitor, and it is read again afterwards. So it is after it was its owner's.
 let after_look : mut facts -> aim -> bool -> action / state :=
   | s aim there -> (
     match white_of aim with
@@ -289,6 +300,11 @@ let after_look : mut facts -> aim -> bool -> action / state :=
       | _ -> (
         s.quick_for := quick_time;
       );
+    match (s.aim, aim) with
+      | (by_hand _, lit _) -> (
+        s.known := false;
+      )
+      | _                  -> ();
     s.aim := aim;
     match (there, aim) with
       | (false, _) -> (
@@ -305,14 +321,24 @@ let after_look : mut facts -> aim -> bool -> action / state :=
   )
 
 let white_of : aim -> u32 :=
-  | dark  -> 0
   | lit l -> l.white
+  | _     -> 0
 
 let ask_or_move : mut facts -> action / state :=
   | s when (s.known = false) ∧ (0 < s.retry_in) -> resting s
   | s when s.known = false             -> ask
+  | s when is_put s = true             -> move s
   | s when check_after s ≤ s.asked_ago -> ask
   | s -> move s
+
+// Whether the owner has put the slider somewhere else and it can go out now. That comes before
+// a check, so that the monitor keeps up with the slider.
+let is_put : ref facts -> bool :=
+  | s -> match s.aim with
+    | by_hand (some to)
+      when ¬(to = s.value) ∧ (s.value ≤ s.max) ∧ (to ≤ s.max) ∧ (150 ≤ s.sent_ago) ->
+        true
+    | _ -> false
 
 // How long after the last check the next one is due.
 let check_after : ref facts -> u32 :=
@@ -331,8 +357,10 @@ let resting : ref facts -> action :=
 // Changes the monitor if it should show something else.
 let move : mut facts -> action / state :=
   | s -> match s.aim with
-    | dark  -> resting s
-    | lit l -> match wanted l s.max s.value with
+    | dark              -> resting s
+    | by_hand none      -> resting s
+    | by_hand (some to) -> changing s s.value to s.max s.sent_ago
+    | lit l             -> match wanted l s.max s.value with
       | to when to = s.value -> (
         at_rest s;
         resting s
@@ -414,6 +442,8 @@ let after_answer : mut facts -> option range -> action / state :=
   | s (some r) when r.max < r.shown -> (
     lose s;
     s.problem := above;
+    s.value := r.shown;
+    s.max := r.max;
     resting s
   )
   | s (some r) -> (
@@ -496,9 +526,15 @@ let doubled : u32 -> u32 :=
   | n when n < 15000 -> n * 2
   | _                -> last_retry
 
+// What the owner asks for with the slider is sent once, whatever the monitor makes of it.
 let after_sending : mut facts -> u16 -> action / state :=
   | s value -> (
     remember s value;
+    match s.aim with
+      | by_hand _ -> (
+        s.aim := by_hand none;
+      )
+      | _         -> ();
     resting s
   )
 
@@ -558,6 +594,11 @@ let check : mut facts -> u16 -> action / state :=
         s.foreign := false;
         move s
       )
+  // The owner may have used the buttons of the monitor, and nobody has to give way.
+  | s shown when is_by_hand s.aim = true -> (
+    observe s shown;
+    move s
+  )
   // Right after a change by something else, it is more likely that the other one put its own
   // value back than that the monitor ignored what was sent.
   | s shown when (s.confirmed = false) ∧ (s.wary_for = 0) ∧ (lately s shown = true) -> (
@@ -581,6 +622,10 @@ let check : mut facts -> u16 -> action / state :=
     s.wary_for := conflict_window;
     move s
   )
+
+let is_by_hand : aim -> bool :=
+  | by_hand _ -> true
+  | _         -> false
 
 // While values are still changing, the right one is no proof that the last one arrived.
 let as_sent : mut facts -> () / state :=

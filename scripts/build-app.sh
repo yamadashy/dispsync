@@ -42,7 +42,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 if [ -n "$lyr" ]; then
-    (cd lyren && "$lyr" build //app:sync --profile dev)
+    (cd lyren && LYREN_LD="$PWD/native/ld.sh" "$lyr" build //app:sync --profile dev)
     engine="$app/Contents/MacOS/dispsync-sync"
     cp lyren/.work/dev/app/sync "$engine"
     chmod 755 "$engine"

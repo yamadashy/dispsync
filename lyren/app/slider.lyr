@@ -1,0 +1,24 @@
+// Sets the brightness slider of the built-in display. Only this file names the function of
+// macOS that does it. It has no header, so this follows BuiltInDisplay.swift.
+let env.core.(
+  bool.(bool, false, true),
+  mem.(ref),
+  num.(f32, i32, i64, u32),
+  ptr.(unsafe),
+)
+let env.package.(kit.(built_in, display_services), world.(parts_of, share))
+let env.std.num.f64
+
+let set_slider : u32 -> f32 -> i32 / unsafe := foreign (
+  symbol := "DisplayServicesSetBrightness",
+  ..display_services
+)
+
+// CHANGES the brightness of the built-in display. False if macOS refuses.
+let {pub} set : ref built_in -> share -> bool / unsafe :=
+  | d to -> match set_slider d.number (part (parts_of to)) with
+    | 0 -> true
+    | _ -> false
+
+let part : u32 -> f32 :=
+  | n -> f64.to_f32 (f64.of_i64 (i64 n) / 10000.0)
