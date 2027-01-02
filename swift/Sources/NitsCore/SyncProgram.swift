@@ -326,11 +326,11 @@ public final class SyncProgram: MonitorSync {
         say(Self.line(for: found, key: key))
     }
 
+    /// Both calibrations, since the program goes by percentage anyway if it does not know the model.
     static func line(for settings: MonitorSettings, key: String) -> String {
-        switch settings.mode {
-        case .nits: "settings \(key) nits " + String(format: "%.6f %.6f", settings.nits.bright, settings.nits.dark)
-        case .percent: "settings \(key) percent"
-        }
+        "settings \(key) \(settings.mode == .nits ? "nits" : "percent") " + String(
+            format: "%.6f %.6f %.6f %.6f",
+            settings.nits.bright, settings.nits.dark, settings.percent.bright, settings.percent.dark)
     }
 
     private func take(_ text: Substring, from run: Run) {

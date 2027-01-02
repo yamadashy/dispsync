@@ -67,7 +67,7 @@ func renderPanel(into folder: URL) throws {
         ("lyren", status([synced()])),
         ("lyren-off", status([monitor(93)], on: false)),
         ("lyren-above-maximum", status([monitor(101, problem: .aboveMaximum)], on: false)),
-        ("lyren-percent", status([monitor(nil, mode: .percent, problem: .notYet)])),
+        ("lyren-percent", status([monitor(75, mode: .percent)])),
         ("lyren-two", status([synced(), monitor(nil, "DELL U2723QE", problem: .notYet), monitor(nil, "LG ULTRAFINE", unknown: true, problem: .notYet)])),
         ("lyren-stopped", status([], nits: nil, problem: .engineStopped)),
     ]
@@ -102,7 +102,7 @@ func renderPanel(into folder: URL) throws {
         ("notes", status([synced()])),
         ("about", status([synced()])),
         ("lyren", status([synced()])),
-        ("lyren-percent", status([monitor(nil, mode: .percent, problem: .notYet)])),
+        ("lyren-percent", status([monitor(75, mode: .percent)])),
         ("lyren-general", status([synced()])),
     ]
     for (name, status) in windows {

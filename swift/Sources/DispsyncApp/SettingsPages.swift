@@ -75,12 +75,6 @@ struct MonitorPage: View {
                 ) {
                     Text(tr("Percentage (%)")).foregroundStyle(.secondary)
                 }
-            } else if model.usesLyren && model.modeInUse == .nits {
-                SettingsRow(
-                    title: tr("Sync Based On"), note: limit ?? tr("The Lyren engine can’t sync by percentage yet."), isFirst: true
-                ) {
-                    Text(tr("Brightness (nits)")).foregroundStyle(.secondary)
-                }
             } else {
                 SettingsRow(title: tr("Sync Based On"), note: limit, isFirst: true) {
                     Picker(tr("Sync Based On"), selection: Binding(
