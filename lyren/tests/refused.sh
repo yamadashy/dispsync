@@ -42,17 +42,17 @@ change level    nits readings.lyr N31 's/| ok n when n ≤ 4294967295 -> ok n/| 
 change reading  nits readings.lyr N31 's/| ok n when n ≤ 2147483648 -> ok n/| ok n -> ok n/'
 # No value goes to a monitor that was not compared with its maximum, or with a made-up one.
 change compared monitor ddc.lyr N30 's/when wanted ≤ max ->/when wanted ≤ 65535 ->/' "Nothing proves what the function asks for"
-change made_up monitor monitor.lyr N30 's/order_for way (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "Nothing here has the name set_order"
+change made_up monitor monitor.lyr N30 's/order_for way (string.view a.said) n with/some (ddc.set_order 65535 n) with/' "ddc has no public name set_order"
 change forged monitor monitor.lyr N30 's/order_for way (string.view a.said) n with/some (ddc.order (data := "840310ffff", most := "ffff")) with/' "This type keeps its representation private to its module"
 # What only reads cannot change the monitor, and a dry run can neither do that nor write a file.
 change looks    follow follow.lyr N30 's/^      keep_answer d reply;$/      (match ddc.order_after (string.view reply) 50 with | some o -> (let _ := bus.change_brightness (port_of d) o; ()) | none -> ()); keep_answer d reply;/' "Calling bus.change_brightness has the effect"
 change would    monitor monitor.lyr N30 '/^let would_set /,/^$/s/^      success$/      let _ := bus.change_brightness "" p.order; success/' "Calling bus.change_brightness has the effect"
-change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order with/bus.carried (port_of d) order with/' "Nothing here has the name carried"
+change direct   follow follow.lyr N30 's/bus.change_brightness (port_of d) order with/bus.carried (port_of d) order with/' "bus has no public name carried"
 change dry_file follow follow.lyr N30 's/^  | (owed.write_old _ _ k) *-> k true$/  | (owed.write_old old lines k) -> (let _ := fs.write_text old lines; k true)/' "The body has an effect that its type does not name"
 change no_dry   follow follow.lyr N30 's/with in_a_dry_run$/with owed.on_disk/' "Calling owed.on_disk has the effect change_brightness"
 # After the first change there is no way out of follow that forgets the first brightness.
 change forgets  follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over (failure 1)/' "Expected settled"
-change made_end follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over owed.is_back/' "Nothing here has the name is_back"
+change made_end follow follow.lyr N30 's/^    | policy.finish policy.not_restored *-> over (owed.leave_to_script first)$/    | policy.finish policy.not_restored -> over owed.is_back/' "owed has no public name is_back"
 change no_room  follow follow.lyr N30 's/match turned signals d s first what with$/match (ok (take_turn signals d s first what) : result turn oom) with/' "Calling take_turn can raise oom"
 change unkept   follow follow.lyr N30 's/went (asked d (policy.problem_of s))$/went (sent (owed.first (old := "", name := "", value := 50)) d 0 0 0)/' "This type keeps its representation private to its module"
 change rewrites follow follow.lyr N30 's/-> put_back d first$/-> (let _ := owed.write_old "" ""; put_back d first)/' "Calling owed.write_old has the effect write_old"
