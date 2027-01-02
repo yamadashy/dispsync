@@ -98,11 +98,12 @@ final class SyncProgramTests: XCTestCase {
             """
         ) { key, isKnown in
             asked.append("\(key) \(isKnown)")
-            return MonitorSettings(nits: Calibration(bright: 28.88, dark: 0.00001))
+            return MonitorSettings(
+                nits: Calibration(bright: 28.88, dark: 0.00001), percent: Calibration(bright: -10, dark: -0.5))
         }
         engine.setSync(true)
         wait("a status") { !self.statuses.isEmpty }
-        XCTAssertEqual(logged, ["start", "sync on", "settings k nits 28.880000 0.000010"])
+        XCTAssertEqual(logged, ["start", "sync on", "settings k nits 28.880000 0.000010 -10.000000 -0.500000"])
         XCTAssertEqual(asked, ["k true"])
         let status = statuses[0]
         XCTAssertTrue(status.syncOn)
@@ -122,7 +123,7 @@ final class SyncProgramTests: XCTestCase {
         // What is set here counts at once.
         engine.setSettings(MonitorSettings(mode: .percent), for: "k")
         wait("the new settings") { self.statuses.last?.monitors.first?.mode == .percent }
-        wait("the line") { self.logged.last == "settings k percent" }
+        wait("the line") { self.logged.last == "settings k percent 0.000000 0.000000 0.000000 0.000000" }
     }
 
     func testAProgramThatEndsIsStartedAgainAndHearsAllAgain() throws {

@@ -204,7 +204,7 @@ final class PanelModel: ObservableObject {
         var messages: [Message] = []
         if usesLyren {
             messages.append(Message(
-                id: "lyren", text: tr("The Lyren engine is on. It syncs and adjusts only one monitor, by brightness in nits. Syncing by percentage and Match Color & Brightness are not available with it yet."),
+                id: "lyren", text: tr("The Lyren engine is on. It syncs and adjusts only one monitor. Match Color & Brightness is not available with it yet."),
                 isWarning: false))
         }
         switch status.problem {
@@ -245,8 +245,6 @@ final class PanelModel: ObservableObject {
             return tr("\(name) reports a brightness above its own maximum, so it isn’t synced. Lower it a little in its menu.")
         case .aboveMaximum:
             return tr("\(name) reports a brightness above its own maximum, which couldn’t be put back. Lower it a little before you use Match Color & Brightness.")
-        case .notYet where monitor.mode == .percent:
-            return tr("\(name) isn’t synced. The Lyren engine can’t sync by percentage yet.")
         case .notYet:
             return tr("\(name) isn’t synced. The Lyren engine can only sync one monitor for now.")
         default:
