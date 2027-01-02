@@ -1,5 +1,6 @@
 #!/bin/bash
-# Checks the proof, and builds nits, monitor, follow and their helpers into lyren/bin.
+# Checks the proof, and builds nits, monitor, follow, their helpers and the engine of the app into
+# lyren/bin.
 # Usage: scripts/lyren-build.sh PATH_TO_LYR
 set -eu
 [ $# = 1 ] || { echo "usage: scripts/lyren-build.sh PATH_TO_LYR" >&2; exit 2; }
@@ -12,5 +13,6 @@ rm -f bin/*
 cp .work/dev/app/{nits,monitor} bin/
 cp .work/dev/app/headroom bin/dispsync-headroom
 cp .work/dev/app/follow bin/dispsync-follow
+cp .work/dev/app/sync bin/dispsync-sync
 cp native/follow.sh bin/follow
 cc -O2 -Wall native/ddc.c -o bin/dispsync-ddc -framework CoreFoundation -framework IOKit

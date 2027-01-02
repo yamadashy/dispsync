@@ -1,0 +1,352 @@
+// The engine of the app: a program that the app starts and talks to in lines of text. It reads
+// the displays and talks to the monitors by itself. syncing.lyr has the rules. This answers
+// what they ask, with kit.lyr for all that only reads and i2c.lyr for the monitors.
+//
+//   sync [no-write]
+//
+// With no-write it asks the monitors and changes none.
+let env.core.(
+  arith.(div),
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, effect, fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(i32, i64, u16, u32, u64, u8),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok, result),
+  task.(async, future, race),
+  text.(str, string),
+)
+let env.package.i2c
+let env.package.kit
+let env.package.syncing
+let env.package.world
+let env.std.(
+  host.(argument, exit, failure, now, print, warn),
+  host.input,
+  process.(sleep),
+  text,
+  time.(duration),
+  vec,
+)
+
+// A monitor and the connection to it, once something has asked it.
+let link := (
+  monitor    : kit.monitor,
+  connection : option i2c.connection,
+)
+
+// What this holds on to between two requests.
+let hold := (
+  // False with no-write. syncing.lyr asks for no change then, and this would not make one.
+  may_write : bool,
+  built_in  : option kit.built_in,
+  links     : vec link,
+)
+
+let hosted : effect := (unsafe, async, clock, io, state, alloc, fail oom, diverge)
+
+let main : () -> exit / async, clock, io, state, alloc, fail oom, diverge :=
+  | () -> match argument 0 with
+    | none -> start true
+    | some word -> match string.view word with
+      | "no-write" -> start false
+      | _ -> (
+        warn "usage: sync [no-write]";
+        failure 2
+      )
+
+let start : bool -> exit / async, clock, io, state, alloc, fail oom, diverge :=
+  | may_write -> with unsafe
+    with waits
+      with really (
+        hold (may_write := may_write, built_in := none, links := vec.empty ())
+      )
+        syncing.run may_write
+
+let requests : effect := (
+  world.now,
+  world.light,
+  world.find,
+  world.about,
+  world.ask,
+  world.change,
+  world.say,
+)
+
+let really : hold -> (() -> a / (requests, state, e)) -> a / hosted, e :=
+  | h (world.now   () k)   -> k h (div (now ()) 1000000)
+  | h (world.light () k)   -> (
+    let h     := mut h;
+    let found := sure (with attempt (light_in h));
+    k h found
+  )
+  | h (world.find keeps k) -> (
+    let h     := mut h;
+    let count := sure (with attempt (find_all h keeps));
+    let other := sure (with attempt (kit.has_other_screen ()));
+    k h (count, other)
+  )
+  | h (world.about n k)    -> (
+    let who := sure (with attempt (about_link h n));
+    k h who
+  )
+  | h (world.ask n k) -> (
+    end_alone ();
+    let h    := mut h;
+    let said := sure (with attempt (ask_link h n));
+    k h said
+  )
+  | h (world.change (n, to) k) -> (
+    end_alone ();
+    let h    := mut h;
+    let went := sure (with attempt (change_link h n to));
+    k h went
+  )
+  | h (world.say line k) -> (
+    let heard := sure (with attempt (said_out line));
+    k h heard
+  )
+  | _ x -> x
+
+// What waits. This is apart from the rest, since the build does not allow that an answer waits
+// while its handler holds something like the connections.
+//
+// All the work between two waits has to be done in time. If a call of macOS hangs, this program
+// ends, and the app starts it again.
+let waits : (() -> a / (world.pause, world.listen, state, e)) -> a / (hosted, e) :=
+  | (world.pause ms k)  -> (
+    let _ := alarm 0;
+    rest ms;
+    let _ := alarm in_time;
+    k ()
+  )
+  | (world.listen ms k) -> (
+    let _    := alarm 0;
+    let said := sure (with attempt (heard_in ms));
+    let _    := alarm in_time;
+    k said
+  )
+  | x -> x
+
+// Seconds. Finding the displays may take a while when the Mac is busy, a request some 70 ms.
+let in_time : u32 := 10
+
+// Ends this program after so many seconds, or not any more with 0.
+let alarm : u32 -> u32 / unsafe := foreign (
+  symbol     := "alarm",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+)
+
+// A request has an answer, so it cannot fail. Without memory this ends, and the app starts it
+// again.
+let sure : result a oom -> a / unsafe, diverge :=
+  | ok x  -> x
+  | err e -> (
+    let _ := leave 70;
+    sure (err e)
+  )
+
+let leave : i32 -> i32 / unsafe := foreign (
+  symbol     := "_exit",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+)
+
+// Without the app nothing more is sent, also if this has not come to its next line yet. Another
+// copy of the app may already run then.
+let end_alone : () -> () / unsafe :=
+  | () -> match parent () with
+    | 1 -> (
+      let _ := leave 0;
+      ()
+    )
+    | _ -> ()
+
+// The process that started this one, or 1 once that has ended.
+let parent : () -> i32 / unsafe := foreign (
+  symbol     := "getppid",
+  target     := "aarch64-macos",
+  convention := "aapcs64",
+  failure    := "infallible",
+)
+
+let said_out : ref string -> bool / io, alloc, fail oom :=
+  | line -> match print "${line}\n" with
+    | ok _  -> true
+    | err _ -> false
+
+let rest : u32 -> () / async :=
+  | ms -> sleep (duration (nanoseconds := i64 ms * 1000000,))
+
+// The built-in display is looked up once, and again as soon as it gives no light.
+let light_in :
+  mut hold -> option (u64, u64) / unsafe, state, alloc, fail oom, diverge :=
+  | h -> match h.built_in with
+    | none -> (
+      h.built_in := kit.find_built_in ();
+      match h.built_in with
+        | none -> none
+        | _    -> read_in h
+    )
+    | _    -> read_in h
+
+let read_in : mut hold -> option (u64, u64) / unsafe, state, alloc, fail oom, diverge :=
+  | h -> match h.built_in with
+    | none   -> none
+    | some d -> match kit.light_of d with
+      | some r -> some (r.level, r.headroom)
+      | none   -> (
+        kit.let_go_built_in d;
+        h.built_in := none;
+        none
+      )
+
+let find_all : mut hold -> bool -> u32 / unsafe, state, alloc, fail oom, diverge :=
+  | h keeps -> (
+    match keeps with
+      | true  -> ()
+      | false -> let_go_all h.links;
+    let found := mut (kit.monitors ());
+    vec.reverse found;
+    let links := mut (vec.empty ());
+    link_all found h.links links;
+    let_go_all h.links;
+    h.links := links;
+    vec.len h.links
+  )
+
+let let_go_all : mut (vec link) -> () / unsafe, state, diverge :=
+  | links -> match vec.pop links with
+    | none   -> ()
+    | some l -> (
+      let l := mut l;
+      i2c.close l.connection;
+      kit.let_go_monitor l.monitor;
+      let_go_all links
+    )
+
+// Takes the monitors from the end, so they come out in their order, and the links of those
+// that were there before.
+let link_all :
+  mut (vec kit.monitor) -> mut (vec link) -> mut (vec link) ->
+    () / unsafe, state, alloc, fail oom, diverge :=
+  | found old links -> match vec.pop found with
+    | none   -> ()
+    | some m -> (
+      let l := match vec.remove (place_in old (string.view m.id) 0) old with
+        | none     -> link (monitor := m, connection := none)
+        | some old -> (
+          kit.let_go_monitor m;
+          old
+        );
+      let _ := vec.push l links;
+      link_all found old links
+    )
+
+// Its place, or one behind the last.
+let place_in : ref (vec link) -> str -> u32 -> u32 / diverge :=
+  | links id n when n < vec.len links ->
+    match text.equal (string.view links[n].monitor.id) id with
+      | true  -> n
+      | false -> place_in links id (n + 1)
+  | _ _ n -> n
+
+let about_link : ref hold -> u32 -> world.monitor / alloc, fail oom :=
+  | h n when n < vec.len h.links -> (
+    world.monitor (
+      id   := "${h.links[n].monitor.id}",
+      key  := "${h.links[n].monitor.key}",
+      name := "${h.links[n].monitor.name}",
+    )
+  )
+  | _ _ -> world.monitor (id := "", key := "", name := "")
+
+// Asks only the monitor that was found there. Another one on the same port has to be found
+// first, since its settings and its maximum may be others.
+let ask_link :
+  mut hold -> u32 -> world.answer / unsafe, state, alloc, fail oom, diverge :=
+  | h n when n < vec.len h.links -> match kit.is_there h.links[n].monitor with
+    | false -> world.gone
+    | true  -> (
+      connect h.links[n];
+      match asked h.links[n].connection with
+        // A new connection may work where an old one does not any more.
+        | none -> (
+          i2c.close h.links[n].connection;
+          world.failed
+        )
+        | some said -> world.said said
+    )
+  | _ _ -> world.gone
+
+let asked :
+  mut (option i2c.connection) -> option string / unsafe, state, alloc, fail oom :=
+  | c -> match c with
+    | none -> none
+    | some (c : mut i2c.connection) -> i2c.ask c
+
+let connect : mut link -> () / unsafe, state, alloc, fail oom, diverge :=
+  | l -> match l.connection with
+    | some _ -> ()
+    | none   -> (
+      kit.find_proxy l.monitor;
+      l.connection := i2c.open l.monitor.proxy;
+    )
+
+let change_link :
+  mut hold -> u32 -> u16 -> world.outcome / unsafe, state, alloc, fail oom, diverge :=
+  | h n to when n < vec.len h.links -> match kit.is_there h.links[n].monitor with
+    | false -> world.left
+    | true  -> match h.may_write with
+      | true  -> changed h.links[n].connection to
+      | false -> world.not_sent
+  | _ _ _ -> world.left
+
+let changed :
+  mut (option i2c.connection) -> u16 -> world.outcome / unsafe, state, alloc, fail oom :=
+  | c to -> match is_set c to with
+    | true  -> world.sent
+    | false -> (
+      i2c.close c;
+      world.not_sent
+    )
+
+let is_set : ref (option i2c.connection) -> u16 -> bool / unsafe, alloc, fail oom :=
+  | none _      -> false
+  | (some c) to -> i2c.set c to
+
+// What the app says within that time. A wait that is given up has taken nothing. One of 0 would
+// be over before it looks whether something is there.
+let heard_in : u32 -> world.heard / async, io, state, alloc, fail oom :=
+  | ms -> (
+    let ms := match ms with
+      | 0 -> 1
+      | _ -> ms;
+    let data := mut (vec.empty ());
+    match (race (future (more data), future (nothing_for ms))).await with
+      | none   -> world.quiet
+      | some 0 -> world.ended
+      | some _ -> match str.from_utf8 (vec.view data) with
+        | ok said -> world.text "${said}"
+        // The app only says plain letters, so none of them can come in parts.
+        | err _   -> world.ended
+  )
+
+// How many bytes came. 0 is the end. This takes all that fits into a pipe, so that no older
+// line is obeyed while a newer one waits in it.
+let more : mut (vec u8) -> option u32 / async, io, state, alloc, fail oom :=
+  | data -> match input.read_into 65536 data with
+    | ok n  -> some n
+    | err _ -> some 0
+
+let nothing_for : u32 -> option u32 / async :=
+  | ms -> (
+    rest ms;
+    none
+  )

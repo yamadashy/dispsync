@@ -15,7 +15,7 @@ let env.std.(parse, testing.(ended, expect, it, suite), text, vec)
 
 // Each word is "MS:EVENT", MS after the word before. The events are at N (the display asks
 // for N percent), off, gone (no monitor), heard N, silent, sent N, said N, failed, stop, back, away.
-// Answers with what to do after each: a number is a rest.
+// Answers with what to do after each: a number is a rest. "again" starts over and has no answer.
 let told : bool -> str -> string / alloc, fail oom, state :=
   | live story -> (
     let s := mut (policy.fresh live 1000);
@@ -24,14 +24,20 @@ let told : bool -> str -> string / alloc, fail oom, state :=
   )
 
 let one :
-  mut policy.memory -> (u64, string) -> str ->
-    (u64, string) / state, alloc, fail oom :=
+  mut policy.memory -> (u64, string) -> str -> (u64, string) / state, alloc, fail oom :=
   | s (now, said) word -> match text.cut ":" word with
     | none -> (now, "${said} ?")
     | some (ms, event) -> (
-      let now    := now + number ms;
-      let action := policy.next s now (event_of event);
-      (now, joined (string.view said) (action_said action))
+      let now := now + number ms;
+      match event with
+        | "again" -> (
+          policy.start_over s now;
+          (now, said)
+        )
+        | _ -> (
+          let action := policy.next s now (event_of event);
+          (now, joined (string.view said) (action_said action))
+        )
     )
 
 let joined : str -> string -> string / alloc, fail oom :=
@@ -88,8 +94,7 @@ let told_long : str -> str -> u32 -> str -> string / alloc, fail oom, state :=
     said
   )
 
-let repeat :
-  mut policy.memory -> u64 -> str -> u32 -> u64 / state, alloc, fail oom :=
+let repeat : mut policy.memory -> u64 -> str -> u32 -> u64 / state, alloc, fail oom :=
   | _ now _ 0     -> now
   | s now story n -> (
     let (now, _) := text.split ", " (one s) (now, "") story;
@@ -101,6 +106,7 @@ let main :=
     following ()
     checking ()
     history ()
+    losing ()
     failing ()
     too_bright ()
     conflicts ()
@@ -126,6 +132,24 @@ let following : () -> () / ended, log, alloc, fail oom, state :=
       expect (
         live "0:at 50, 0:heard 93, 0:sent 50, 150:at 60"
       ) "ask 93>50/100 100 50>60/100";
+    with it "waits them also after it was gone or started over"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 10:gone, 0:at 60, 70:heard 93, 69:at 60, 1:at 60"
+      ) "ask 93>50/100 100 100 ask 100 100 50>60/100"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:sent 50, 10:again, 0:at 60, 70:heard 93, 69:at 60, 1:at 60"
+      ) "ask 93>50/100 100 ask 100 100 50>60/100";
+    with it "waits them after a failed send, which may have arrived"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:failed, 10:again, 0:at 60, 70:heard 93, 69:at 60, 1:at 60"
+      ) "ask 93>50/100 100 ask 100 100 50>60/100"
+      expect (
+        live
+          "0:at 50, 0:heard 93, 0:failed, 10:gone, 0:at 50, 70:heard 50, 400:at 50, 0:heard 50, 5000:at 50"
+      ) "ask 93>50/100 100 100 ask 100 ask 100 250";
     with it "looks less often when nothing moves or the display is off"
       expect (
         live "0:at 50, 0:heard 50, 1999:at 50, 1:at 50, 0:off"
@@ -214,6 +238,35 @@ let history : () -> () / ended, log, alloc, fail oom, state :=
       expect (
         dry "0:at 50, 0:heard 93, 0:said 50, 100:at 93, 100:at 50, 0:said 50, 100:at 50"
       ) "ask 93>50/100 100 100 93>50/100 100 100"
+  )
+
+// It is lost in the 1.4 s after a value was sent.
+let losing : () -> () / ended, log, alloc, fail oom, state :=
+  | () -> (
+    with it "still waits for what it sent when the monitor is back or sync starts again"
+      expect (
+        live
+          "0:at 50, 0:heard 30, 0:sent 50, 10:gone, 0:at 30, 70:heard 30, 70:at 30, 0:sent 30, 400:at 30, 0:heard 50, 200:at 30, 0:heard 30, 5000:at 30"
+      ) "ask 30>50/100 100 100 ask 100 50>30/100 100 ask 100 ask 100 250"
+      expect (
+        live
+          "0:at 50, 0:heard 30, 0:sent 50, 10:again, 0:at 30, 70:heard 30, 70:at 30, 0:sent 30, 400:at 30, 0:heard 50, 200:at 30, 0:heard 30, 5000:at 30"
+      ) "ask 30>50/100 100 ask 100 50>30/100 100 ask 100 ask 100 250";
+    with it "still knows what it sent before, also if an older value was taken for the last one"
+      expect (
+        live
+          "0:at 50, 0:heard 30, 0:sent 50, 500:at 30, 0:heard 30, 0:sent 30, 470:at 30, 0:heard 30, 50:gone, 0:at 30, 70:heard 30, 270:at 30, 0:heard 50, 270:at 30, 0:heard 50, 340:at 30, 0:heard 30, 5000:at 30"
+      ) "ask 30>50/100 100 ask 50>30/100 100 ask 100 100 ask 100 ask 100 ask 100 ask 100 250";
+    with it "takes what the monitor shows when it is back for its old value, as Swift does"
+      expect (
+        live
+          "0:at 50, 0:heard 30, 0:sent 50, 10:gone, 0:at 50, 70:heard 20, 1320:at 50, 0:heard 20, 1999:at 50, 1:at 50"
+      ) "ask 30>50/100 100 100 ask 100 ask 100 250 20>50/100";
+    with it "sends again if that never comes"
+      expect (
+        live
+          "0:at 50, 0:heard 30, 0:sent 50, 10:gone, 0:at 50, 70:heard 30, 1319:at 50, 0:heard 30, 200:at 50, 0:heard 30, 1999:at 50, 1:at 50"
+      ) "ask 30>50/100 100 100 ask 100 ask 100 ask 100 250 30>50/100"
   )
 
 let failing : () -> () / ended, log, alloc, fail oom, state :=

@@ -1,0 +1,69 @@
+// What the sync asks of the Mac and of the app, as requests. Only sync.lyr answers them for
+// real. tests/sync_story.lyr answers them from a pretended world that has its own time, so the
+// tests run the same rules. Each function says in its type which of these it can ask.
+let env.core.(
+  bool.(bool),
+  num.(u16, u32, u64),
+  option.(option),
+  text.(string),
+)
+
+// Milliseconds of a clock that also runs while the Mac sleeps.
+let {pub} now : () -> u64 / now
+
+// The light of the built-in display, or nothing if it is off or gone: its level and its
+// headroom, as in percent.lyr. The answer to a request holds only numbers and texts.
+let {pub} light : () -> option (u64, u64) / light
+
+// Looks which monitors there are that DDC/CI may reach, the known models first. Gives how
+// many, and whether there is any screen besides the built-in one. The requests below name a
+// monitor by its place in this list. With true it keeps the connections of those that were
+// there before. An old one may lead to another monitor once displays have come or gone.
+let {pub} find : bool -> (u32, bool) / find
+
+let {pub} monitor := (
+  // Tells this very monitor on this port from any other.
+  id : string,
+  // Names its settings in the app.
+  key  : string,
+  name : string,
+)
+
+let {pub} about : u32 -> monitor / about
+
+let {pub} answer := (
+  // The reply in hexadecimal digits.
+  | said string
+  | failed
+  // The monitor is not there any more.
+  | gone
+)
+
+// Asks a monitor for its brightness once.
+let {pub} ask : u32 -> answer / ask
+
+let {pub} outcome := (
+  | sent
+  | not_sent
+  | left
+)
+
+// CHANGES the brightness of a monitor, to a value within the maximum that it has replied last.
+let {pub} change : (u32, u16) -> outcome / change
+
+// Waits for so many milliseconds.
+let {pub} pause : u32 -> () / pause
+
+let {pub} heard := (
+  | text string
+  | quiet
+  // The app has closed its end, so this ends too.
+  | ended
+)
+
+// Waits for a text of the app, but at most for so many milliseconds. It may be a part of a
+// line, or several.
+let {pub} listen : u32 -> heard / listen
+
+// Says a line to the app. False if nobody reads it any more.
+let {pub} say : string -> bool / say

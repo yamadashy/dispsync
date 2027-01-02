@@ -124,10 +124,12 @@ let {pub} facts : type := (
   // What it should show: the last value that was read or sent.
   value     : u16,
   confirmed : bool,
-  // The last value that it was seen to show, then the last four that were sent since, and
-  // the four before those, the newest in the lowest bits. The one seen stands in place of
-  // those that were not sent. The monitor may still report one of these.
-  seen      : u16,
+  // The last value that it was seen to show, and how many were sent since. The monitor may
+  // still report one of these.
+  seen   : u16,
+  unseen : u32,
+  // The last four values that were sent and the four before those, the newest in the lowest
+  // bits. They stay when a value is seen, since one of them may still be on its way.
   recent    : u64,
   older     : u64,
   sent_ago  : u32,
@@ -158,6 +160,7 @@ let begin : bool -> u64 -> facts :=
     value      := 0,
     confirmed  := false,
     seen       := 0,
+    unseen     := 0,
     recent     := 0,
     older      := 0,
     sent_ago   := long_ago,
@@ -185,6 +188,23 @@ let {pub} fresh : bool -> u64 -> memory / alloc, fail oom, state :=
     (items := items,)
   )
 
+// Starts again as with fresh, but still knows what was sent, and when.
+let {pub} start_over : mut memory -> u64 -> () / state :=
+  | m now when 0 < vec.len m.items -> (
+    pass_time m.items[0] (time_since now m.items[0].last_event);
+    renew m.items[0] now
+  )
+  | _ _ -> ()
+
+let renew : mut facts -> u64 -> () / state :=
+  | s now -> (
+    let (recent, older, ago) := (s.recent, s.older, s.sent_ago);
+    s := begin s.gives_way now;
+    s.recent := recent;
+    s.older := older;
+    s.sent_ago := ago;
+  )
+
 // The same as step. A vec without its item cannot come from fresh, and would do nothing.
 let {pub} next : mut memory -> u64 -> event -> action / state :=
   | m now what when 0 < vec.len m.items -> step m.items[0] now what
@@ -193,6 +213,13 @@ let {pub} next : mut memory -> u64 -> event -> action / state :=
 let {pub} problem_of : ref memory -> problem :=
   | m when 0 < vec.len m.items -> m.items[0].problem
   | _                          -> fine
+
+// What the monitor should show now, and its maximum. Nothing while it does not answer.
+let {pub} shown_of : ref memory -> option range :=
+  | m when 0 < vec.len m.items -> match m.items[0].known with
+    | true  -> some (shown := m.items[0].value, max := m.items[0].max)
+    | false -> none
+  | _                          -> none
 
 // The first brightness of the monitor. Whatever is sent comes after its first answer.
 let {pub} start_of : ref memory -> option u16 :=
@@ -209,6 +236,10 @@ let step : mut facts -> u64 -> event -> action / state :=
       | sent value          -> after_sending s value
       | only_said value     -> after_saying  s value
       | not_sent -> (
+        // It may have arrived in spite of that. If i2c.lyr refused it, this is only too careful.
+        match s.last with
+          | some value -> remember s value
+          | none       -> ();
         lose s;
         resting s
       )
@@ -404,8 +435,20 @@ let after_answer : mut facts -> option range -> action / state :=
 let meet : mut facts -> u16 -> () / state :=
   | s shown -> (
     s.known := true;
-    s.sent_ago := long_ago;
-    observe s shown;
+    match s.sent_ago with
+      // What was sent may still be on its way, so that is expected and not what it shows now.
+      | ago when ago < give_up -> (
+        s.value := u16 (mod s.recent 65536);
+        s.confirmed := false;
+        s.seen := shown;
+        s.unseen := 8;
+        s.foreign := false;
+      )
+      | _ -> (
+        s.recent := four shown;
+        s.older := four shown;
+        observe s shown
+      );
     match s.start with
       | none -> (
         s.start := some shown;
@@ -426,8 +469,7 @@ let observe : mut facts -> u16 -> () / state :=
     s.value := shown;
     s.confirmed := true;
     s.seen := shown;
-    s.recent := four shown;
-    s.older := four shown;
+    s.unseen := 0;
     s.foreign := false;
   )
 
@@ -456,6 +498,12 @@ let doubled : u32 -> u32 :=
 
 let after_sending : mut facts -> u16 -> action / state :=
   | s value -> (
+    remember s value;
+    resting s
+  )
+
+let remember : mut facts -> u16 -> () / state :=
+  | s value -> (
     match s.confirmed with
       | true  -> (
         s.asked_ago := 0;
@@ -463,10 +511,10 @@ let after_sending : mut facts -> u16 -> action / state :=
       | false -> ();
     s.value := value;
     s.confirmed := false;
+    s.unseen := plus s.unseen 1;
     s.older := (s.older << 16) + (s.recent >> 48);
     s.recent := (s.recent << 16) + u64 value;
     s.sent_ago := 0;
-    resting s
   )
 
 // Nothing was sent after all.
@@ -477,24 +525,25 @@ let after_saying : mut facts -> u16 -> action / state :=
     rest 100
   )
 
-let among : u64 -> u16 -> bool :=
-  | four one -> match u64 one with
+// Whether it is one of the newest of four values, as many of them as count.
+let among : u64 -> u32 -> u16 -> bool :=
+  | four count one -> match u64 one with
     | n
-      when (mod four 65536 = n)
-        ∨ (mod (four >> 16) 65536 = n)
-        ∨ (mod (four >> 32) 65536 = n)
-        ∨ (four >> 48 = n) -> true
+      when ((0 < count) ∧ (mod four 65536 = n))
+        ∨ ((1 < count) ∧ (mod (four >> 16) 65536 = n))
+        ∨ ((2 < count) ∧ (mod (four >> 32) 65536 = n))
+        ∨ ((3 < count) ∧ (four >> 48 = n)) -> true
     | _ -> false
 
 // Whether this is one of the last four values that were sent, or the one before them.
 let lately : ref facts -> u16 -> bool :=
   | s shown when s.seen = shown -> true
-  | s shown -> among s.recent shown
+  | s shown -> among s.recent s.unseen shown
 
 // Whether the monitor may still be on its way from this value.
 let on_the_way : ref facts -> u16 -> bool :=
   | s shown when lately s shown = true -> true
-  | s shown -> among s.older shown
+  | s shown -> among s.older (minus s.unseen 4) shown
 
 // Compares what the monitor shows with what it should show.
 let check : mut facts -> u16 -> action / state :=
@@ -523,7 +572,10 @@ let check : mut facts -> u16 -> action / state :=
     move s
   )
   // One change may come from the monitor's own buttons. After a second one, give way.
-  | s _ when 0 < s.wary_for    -> finish gave_way
+  | s shown when 0 < s.wary_for -> (
+    observe s shown;
+    finish gave_way
+  )
   | s shown -> (
     observe s shown;
     s.wary_for := conflict_window;
