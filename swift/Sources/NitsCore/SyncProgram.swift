@@ -4,8 +4,7 @@ import Foundation
 /// This passes on what the owner does, turns what the program says into the status, and starts it again when it ends.
 /// lyren/README.md has the lines.
 ///
-/// It cannot do all yet: the sliders, the guided setup and the choice about the sensor are missing. The app offers none
-/// of them with this engine, so nothing asks for them here.
+/// It cannot do all yet: the guided setup is missing. The app does not offer it with this engine, so nothing asks for it here.
 public final class SyncProgram: MonitorSync {
     /// One run of the program.
     private final class Run {
@@ -23,9 +22,25 @@ public final class SyncProgram: MonitorSync {
         var syncLine = 0
     }
 
+    /// Lines that can come in faster than anyone needs them. Of each kind only the newest counts.
+    private enum Stream: Hashable {
+        case slider(SliderTarget), owner, reports
+
+        /// Seconds between two lines.
+        var pause: TimeInterval {
+            switch self {
+            case .slider: 1.0 / 60
+            case .owner: 0.1
+            // The program needs one within 2 s of a change, to know that macOS still reports them.
+            case .reports: 0.5
+            }
+        }
+    }
+
     private let program: URL
     private let arguments: [String]
     private let loadSettings: (String, Bool) -> MonitorSettings
+    private let watch: (@escaping (BrightnessEvent) -> Void) -> AnyObject?
     private let secondsUntilStart: (Int) -> TimeInterval
     private let onStatus: (SyncStatus) -> Void
     private let queue = DispatchQueue(label: "dispsync.program", qos: .userInitiated)
@@ -44,22 +59,31 @@ public final class SyncProgram: MonitorSync {
     private var syncOn = false
     private var panelOpen = false
     private var asleep = false
+    private var followsSensor = true
     private var settings: [String: MonitorSettings] = [:]
+    /// False once the program has found that macOS does not report changes. It stays so, as with the engine in Swift.
+    private var canTellUserChanges = true
+    /// What listens to macOS. Only while the sensor is not followed, and nil while the built-in display is off.
+    private var watcher: AnyObject?
+    /// What was said not long ago, with a line that waits for its turn.
+    private var streams: [Stream: String?] = [:]
 
     /// After so many failures in a row, the status says so.
     static let patience = 3
     /// A program that ran this long had no failure at the start.
     private static let soundAfter = 60.0
 
-    /// `loadSettings` gets a monitor's settings key and whether its model is known. `secondsUntilStart` tells from the number
-    /// of failures in a row how long to wait. `onStatus` is called on the main queue.
+    /// `loadSettings` gets a monitor's settings key and whether its model is known. `watch` listens to what macOS reports about
+    /// the built-in display for as long as its result exists, and gives nil if that display is off. `secondsUntilStart` tells from
+    /// the number of failures in a row how long to wait. `onStatus` is called on the main queue.
     public init(
         program: URL, arguments: [String] = [], loadSettings: @escaping (String, Bool) -> MonitorSettings,
+        watch: @escaping (@escaping (BrightnessEvent) -> Void) -> AnyObject? = { _ in nil },
         secondsUntilStart: @escaping (Int) -> TimeInterval = { min(pow(2, Double($0 - 1)), 30) },
         onStatus: @escaping (SyncStatus) -> Void
     ) {
         (self.program, self.arguments, self.loadSettings) = (program, arguments, loadSettings)
-        (self.secondsUntilStart, self.onStatus) = (secondsUntilStart, onStatus)
+        (self.watch, self.secondsUntilStart, self.onStatus) = (watch, secondsUntilStart, onStatus)
         queue.async { self.start() }
     }
 
@@ -88,11 +112,17 @@ public final class SyncProgram: MonitorSync {
         }
     }
 
-    public func displaysChanged() { queue.async { [self] in say("displays") } }
+    public func displaysChanged() {
+        queue.async { [self] in
+            say("displays")
+            listenAnew()  // The built-in display may have been gone.
+        }
+    }
 
     public func willSleep() {
         queue.async { [self] in
             asleep = true
+            streams = [:]  // What waits there would come out after the wake.
             say("sleep")
         }
     }
@@ -101,12 +131,34 @@ public final class SyncProgram: MonitorSync {
         queue.async { [self] in
             asleep = false
             say("wake")
+            listenAnew()
+        }
+    }
+
+    public func setFollowsSensor(_ on: Bool) {
+        queue.async { [self] in
+            followsSensor = on
+            guard canTellUserChanges else { return }
+            say(on ? "sensor on" : "sensor off")
+            listenAnew()
+        }
+    }
+
+    public func setBrightness(_ value: Double, of target: SliderTarget) {
+        guard value.isFinite else { return }
+        queue.async { [self] in
+            switch target {
+            case .builtIn: say("slide built-in \(Int((min(max(value, 0), 100) * 100).rounded()))", in: .slider(target))
+            // The name can have spaces, so it comes last.
+            case .monitor(let id): say("slide monitor \(Int(min(max(value, 0), 65535).rounded())) \(id)", in: .slider(target))
+            }
         }
     }
 
     public func stop() {
         queue.sync {
             isStopped = true
+            watcher = nil
             guard let run else { return }
             self.run = nil
             run.process.terminationHandler = nil  // It holds this run, with its pipes.
@@ -121,11 +173,29 @@ public final class SyncProgram: MonitorSync {
     }
 
     public func lookBriefly() {}
-    public func setFollowsSensor(_ on: Bool) {}
-    public func setBrightness(_ value: Double, of target: SliderTarget) {}
     public func setSetup(_ demand: SetupDemand?) {}
     public func keepSetup() {}
     public func endSetupAtOnce() {}
+
+    // MARK: What macOS reports
+
+    private var needsWatcher: Bool { !followsSensor && canTellUserChanges && !isStopped }
+
+    private func listenAnew() {
+        watcher = nil
+        guard needsWatcher else { return }
+        watcher = watch { [weak self] event in self?.queue.async { self?.heard(event) } }
+    }
+
+    /// Up to 120 times a second while the brightness moves.
+    private func heard(_ event: BrightnessEvent) {
+        guard needsWatcher else { return }
+        switch event {
+        case .changed: say("reported", in: .reports)
+        case .changedByUser: say("owner moves", in: .owner)
+        case .userFinished: say("owner done", in: .owner)
+        }
+    }
 
     // MARK: The program
 
@@ -160,12 +230,23 @@ public final class SyncProgram: MonitorSync {
         source.resume()
         if asleep { say("sleep") }
         if panelOpen { say("panel on") }
+        if !followsSensor && canTellUserChanges { say("sensor off") }
         if syncOn { sayToSync() }
     }
 
     private func sayToSync() {
         say(syncOn ? "sync on" : "sync off")
         if let run { run.syncLine = run.lines }
+    }
+
+    /// The first one goes out at once, and the last one always, if there is a program then.
+    private func say(_ line: String, in stream: Stream) {
+        guard streams[stream] == nil else { return streams[stream] = .some(line) }
+        say(line)
+        streams[stream] = .some(nil)
+        queue.asyncAfter(deadline: .now() + stream.pause) { [weak self] in
+            if let self, let line = streams.removeValue(forKey: stream) ?? nil { say(line, in: stream) }
+        }
     }
 
     private func say(_ line: String) {
@@ -205,7 +286,9 @@ public final class SyncProgram: MonitorSync {
         /// How many lines it had read by then.
         let lines: Int
         let syncOn: Bool
+        let canTellUserChanges: Bool
         let nits: Double?
+        let builtInPercent: Int?
         let problem: SyncStatus.Problem?
         let monitors: [Monitor]
     }
@@ -256,6 +339,9 @@ public final class SyncProgram: MonitorSync {
         said = new
         // The program turns sync off itself once it leaves all monitors alone.
         syncOn = new.syncOn
+        if !new.canTellUserChanges { canTellUserChanges = false }
+        // The built-in display is back.
+        if needsWatcher ? watcher == nil && new.nits != nil : watcher != nil { listenAnew() }
         publish()
     }
 
@@ -266,12 +352,12 @@ public final class SyncProgram: MonitorSync {
 
     private var status: SyncStatus {
         var status = SyncStatus()
-        status.syncOn = syncOn
+        (status.syncOn, status.canTellUserChanges) = (syncOn, canTellUserChanges)
         guard let said else {
             if failures >= Self.patience { status.problem = .engineStopped }
             return status
         }
-        (status.nits, status.problem) = (said.nits, said.problem)
+        (status.nits, status.builtInPercent, status.problem) = (said.nits, said.builtInPercent, said.problem)
         var count: [String: Int] = [:]
         status.monitors = said.monitors.map { monitor in
             count[monitor.name, default: 0] += 1

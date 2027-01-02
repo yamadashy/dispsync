@@ -26,9 +26,9 @@ struct GeneralPage: View {
                 }
                 SettingsRow(
                     title: tr("Follow Automatic Brightness"),
-                    note: model.lyrenLimit ?? (model.canChooseSensor
+                    note: model.canChooseSensor
                         ? tr("When off, monitors change only when you adjust your Mac’s brightness.")
-                        : tr("Not available on this version of macOS."))
+                        : tr("Not available on this version of macOS.")
                 ) {
                     Toggle(tr("Follow Automatic Brightness"), isOn: Binding(
                         get: { model.followsSensor || !model.canChooseSensor }, set: { model.setFollowsSensor($0) }))

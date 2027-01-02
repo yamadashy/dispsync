@@ -101,7 +101,7 @@ final class PanelModel: ObservableObject {
     }
 
     /// Without that, the monitors follow every change.
-    var canChooseSensor: Bool { !usesLyren && canTellUserChanges && status.canTellUserChanges }
+    var canChooseSensor: Bool { canTellUserChanges && status.canTellUserChanges }
 
     func setFollowsSensor(_ on: Bool) {
         followsSensor = on
@@ -129,6 +129,12 @@ final class PanelModel: ObservableObject {
             refreshLogin()
             loginFailed = true
         }
+    }
+
+    /// Whether a monitor's brightness can be set here. With sync on, sync would undo it. The engine in Lyren sets none that is above
+    /// its own maximum, since it could not put that back.
+    func hasSlider(_ monitor: MonitorStatus) -> Bool {
+        !status.syncOn && !(usesLyren && (monitor.value ?? 0) > (monitor.maxValue ?? 0))
     }
 
     func slide(_ target: SliderTarget, to value: Double) {
@@ -198,7 +204,7 @@ final class PanelModel: ObservableObject {
         var messages: [Message] = []
         if usesLyren {
             messages.append(Message(
-                id: "lyren", text: tr("The Lyren engine is on. It syncs one monitor, by brightness in nits, and always follows automatic brightness. The brightness sliders, syncing by percentage and Match Color & Brightness are not available with it yet."),
+                id: "lyren", text: tr("The Lyren engine is on. It syncs and adjusts only one monitor, by brightness in nits. Syncing by percentage and Match Color & Brightness are not available with it yet."),
                 isWarning: false))
         }
         switch status.problem {

@@ -48,7 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if model.usesLyren {
             worker = SyncProgram(
                 program: Bundle.main.bundleURL.appending(path: "Contents/MacOS/dispsync-sync"),
-                arguments: noWrite ? ["no-write"] : [], loadSettings: store.load) { [weak self] in self?.show($0) }
+                arguments: noWrite ? ["no-write"] : [], loadSettings: store.load,
+                watch: { UserBrightnessWatcher(onEvent: $0) }) { [weak self] in self?.show($0) }
         } else {
             worker = Worker(writesAllowed: !noWrite, store: store, records: SetupRecordStore(defaults: settings)) { [weak self] in self?.show($0) }
         }

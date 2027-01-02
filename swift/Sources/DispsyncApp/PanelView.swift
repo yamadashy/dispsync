@@ -71,8 +71,7 @@ struct PanelView: View {
                     } else {
                         row("display", monitor.name, tr(monitor.problem == .notYet ? "Not Synced" : "No Response"), dim: true)
                     }
-                    // With sync on, sync would undo what a monitor's slider does.
-                    if !status.syncOn, !model.usesLyren, let current = monitor.value, let max = monitor.maxValue {
+                    if model.hasSlider(monitor), let current = monitor.value, let max = monitor.maxValue {
                         let target = SliderTarget.monitor(monitor.id)
                         slider(target, monitor.name, model.held[target] ?? Double(current), max: Double(max))
                     }
@@ -104,8 +103,7 @@ struct PanelView: View {
         let nits = status.nits.map { tr("\(Int($0.rounded())) nits") }
         let percent = status.builtInPercent.map { tr("\($0)%") }
         let modes = Set(status.monitors.map(\.mode))
-        // The engine in Lyren does not read the percentage yet.
-        if modes == [.percent], !model.usesLyren { return percent }
+        if modes == [.percent] { return percent }
         guard modes.count > 1, let nits, let percent else { return nits }
         return "\(nits) · \(percent)"
     }

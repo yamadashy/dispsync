@@ -6,6 +6,15 @@ public enum SliderTarget: Hashable {
     case monitor(String)
 }
 
+/// What macOS reports about the brightness of the built-in display.
+public enum BrightnessEvent {
+    /// Any change, also by the light sensor.
+    case changed
+    case changedByUser
+    /// About a second after the last change by the owner.
+    case userFinished
+}
+
 /// The whole number for a slider with 0 in the middle. 0 catches the knob from a little further
 /// away than the other values, but leaves -1 and 1 within reach, also when they arrive as 0.99999.
 public func wholeStepSnappingToZero(_ value: Double) -> Double { abs(value) < 0.9 ? 0 : value.rounded() }

@@ -119,7 +119,7 @@
 "Do they look the same?" = "Do they look the same?";
 "Choose Again" = "Choose Again";
 "%@ shows the same six colors." = "%@ shows the same six colors.";
-"The Lyren engine is on. It syncs one monitor, by brightness in nits, and always follows automatic brightness. The brightness sliders, syncing by percentage and Match Color & Brightness are not available with it yet." = "The Lyren engine is on. It syncs one monitor, by brightness in nits, and always follows automatic brightness. The brightness sliders, syncing by percentage and Match Color & Brightness are not available with it yet.";
+"The Lyren engine is on. It syncs and adjusts only one monitor, by brightness in nits. Syncing by percentage and Match Color & Brightness are not available with it yet." = "The Lyren engine is on. It syncs and adjusts only one monitor, by brightness in nits. Syncing by percentage and Match Color & Brightness are not available with it yet.";
 "Not available with the Lyren engine yet." = "Not available with the Lyren engine yet.";
 "%@ isn’t synced. The Lyren engine can’t sync by percentage yet." = "%@ isn’t synced. The Lyren engine can’t sync by percentage yet.";
 "%@ isn’t synced. The Lyren engine can only sync one monitor for now." = "%@ isn’t synced. The Lyren engine can only sync one monitor for now.";

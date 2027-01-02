@@ -107,7 +107,7 @@ final class Worker: MonitorSync {
     }
 
     /// Called on any thread, up to 120 times a second while the brightness moves.
-    private func heard(_ event: UserBrightnessWatcher.Event) {
+    private func heard(_ event: BrightnessEvent) {
         guard event != .changed else {
             if reports.put((), for: 0) {
                 queue.async { [self] in if !reports.take().isEmpty { engine.brightnessWasReported() } }
