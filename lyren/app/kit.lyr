@@ -47,14 +47,15 @@ let malloc : u64 -> u64 / unsafe := foreign (symbol := "malloc", ..mac)
 
 let free : u64 -> () / unsafe := foreign (symbol := "free", ..mac)
 
-let copy_text : u64 -> slice u8 -> u32 / unsafe := foreign (symbol := "strlcpy", ..mac)
+let copy_text : u64 -> slice u8 -> u64 / unsafe := foreign (symbol := "strlcpy", ..mac)
 
+// This gives nothing in C, but beside a slice Lyren does not take () as a result yet.
 let copy_out : u64 -> mut (slice u8) -> u32 / unsafe, state := foreign (
   symbol := "bcopy",
   ..mac
 )
 
-let sha256 : slice u8 -> mut (slice u8) -> u32 / unsafe, state := foreign (
+let sha256 : slice u8 -> mut (slice u8) -> u64 / unsafe, state := foreign (
   symbol := "CC_SHA256",
   ..mac
 )

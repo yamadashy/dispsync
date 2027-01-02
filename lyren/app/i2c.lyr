@@ -35,15 +35,14 @@ let make_handle : u64 -> u32 -> u64 / unsafe := foreign (
   ..io_kit
 )
 
-// Both give an IOReturn, a signed number. Beside a slice Lyren takes only u32 as a result
-// yet, and no error is the same 0 in both. The length of the slice goes along as the size.
+// Both give an IOReturn, and 0 is no error. The length of the slice goes along as the size.
 
-let write_bytes : u64 -> u32 -> u32 -> slice u8 -> u32 / unsafe := foreign (
+let write_bytes : u64 -> u32 -> u32 -> slice u8 -> i32 / unsafe := foreign (
   symbol := "IOAVServiceWriteI2C",
   ..io_kit
 )
 
-let read_bytes : u64 -> u32 -> u32 -> mut (slice u8) -> u32 / unsafe, state := foreign (
+let read_bytes : u64 -> u32 -> u32 -> mut (slice u8) -> i32 / unsafe, state := foreign (
   symbol := "IOAVServiceReadI2C",
   ..io_kit
 )

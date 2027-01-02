@@ -14,11 +14,11 @@ Parts of Dispsync in the Lyren language: three commands, and the engine that is 
 
 ## Build
 
-It needs Lyren `6bf4907e667d35304580dc41ff0d9b865667d06a6c8a5041ee9de1d78c3f5f5f` (main, 2 January 2027) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 300 MB, needs Xcode's command line tools):
+It needs Lyren `cd23f449fdd624523e58aeeafa9e75eec2bfd5d39f05c04344fdb70034d14704` (main, 2 January 2027) on Apple silicon. Older versions refuse the programs, and newer ones may. There is no Mac download, so build it in a folder of its own (about 30 seconds, 300 MB, needs Xcode's command line tools):
 
 ```sh
 git clone https://github.com/lyren-lang/lyren.git && cd lyren
-git checkout 6bf4907e667d35304580dc41ff0d9b865667d06a6c8a5041ee9de1d78c3f5f5f
+git checkout cd23f449fdd624523e58aeeafa9e75eec2bfd5d39f05c04344fdb70034d14704
 ./x boot
 cat .work/boot-path   # PATH_TO_LYR below
 ```
