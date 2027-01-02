@@ -66,7 +66,7 @@ With `--verbose`, `follow` also says what it reads.
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 40 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 42 changes.
 
 - The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
 - It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
@@ -77,6 +77,7 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 - What only reads can start no other command either. `monitor` and the whole loop of `follow` ask for one of five reading commands by its name. They have no `process` in their type, with which they could start any ([mac.lyr](app/mac.lyr)).
 - `follow --dry-run` is the same program with other answers to three requests: to change the brightness, and to write and to remove the file with the first one. So a new change in `follow` is not sent in a dry run either, without asking whether it is one ([follow.lyr](app/follow.lyr)).
 - Once `follow` is in the part that runs after the first change, it ends only by putting the first brightness back, by leaving the monitor to something else, or by leaving it to `follow.sh`. A way out that is none of these is refused, and so is one by running out of memory. Nothing is sent before the first brightness was given to be kept in the file for `follow.sh` ([owed.lyr](app/owed.lyr)).
+- It tries that three times at most. Each function in the type of which `diverge` is missing must be shown to end, and only the two loops that follow the displays and the start of the program have it ([follow.lyr](app/follow.lyr)). That the commands it waits for end is not proved.
 - Nothing that `follow` says can end it, as `log` would after the terminal was closed. It goes on, and the next rest ends it in the usual way ([follow.lyr](app/follow.lyr)).
 - What a monitor reports after a change is compared with the value that was sent ([bus.lyr](app/bus.lyr)).
 

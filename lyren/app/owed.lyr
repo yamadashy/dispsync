@@ -7,7 +7,7 @@ let env.core.(
   effect.(fail),
   failure.(oom),
   mem.(alloc, ref),
-  num.(u16),
+  num.(u16, u32),
   option.(none, option, some),
   result.(err, ok, result),
   task.(async),
@@ -56,6 +56,9 @@ let {pub} settled : type := (
 let {pub} status_of : settled -> exit :=
   | is_back -> success
   | is_left -> failure 1
+
+// So often follow tries that, before it leaves it to follow.sh.
+let {pub} tries : u32 := 3
 
 // CHANGES the brightness to what it was at first, and reads it back.
 let {pub} put_back :

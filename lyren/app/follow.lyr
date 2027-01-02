@@ -70,21 +70,12 @@ let desk := (
 let looks_between : u32 := 1000
 
 // Without process, so nothing with this can start a command but for the reading ones of
-// mac.lyr. async is for waiting alone.
-let row : effect := (
-  mac.run,
-  mac.rest,
-  async,
-  clock,
-  io,
-  state,
-  alloc,
-  fail oom,
-  diverge,
-)
+// mac.lyr. async is for waiting alone. And without diverge, so each of these comes to an end.
+// Only the two loops go on as long as it takes, and they name diverge.
+let row : effect := (mac.run, mac.rest, async, clock, io, state, alloc, fail oom)
 
 // The same without a failure.
-let calm : effect := (mac.run, mac.rest, async, clock, io, state, alloc, diverge)
+let calm : effect := (mac.run, mac.rest, async, clock, io, state, alloc)
 
 // All that a dry run must not do. What has none of them in its type only looks. Each part
 // below names only those that it needs.
@@ -267,7 +258,8 @@ let stepped :
 
 // Does what the policy says, as long as nothing was changed.
 let go :
-  mut (vec desk) -> mut policy.memory -> policy.action -> exit / changes, row :=
+  mut (vec desk) -> mut policy.memory -> policy.action ->
+    exit / changes, diverge, row :=
   | d s next -> match next with
     | policy.finish how -> finished d how
     | policy.rest   ms  -> match still_alone d with
@@ -311,7 +303,7 @@ let turn := (
 // cannot be a way out either.
 let owing :
   mut (vec desk) -> mut policy.memory -> owed.first -> policy.event ->
-    owed.settled / later, calm :=
+    owed.settled / later, diverge, calm :=
   | d s first what -> match turned d s first what with
     | ok (went what) -> owing d s first what
     | ok (over end)  -> end
@@ -343,15 +335,13 @@ let take_turn :
       )
     | policy.ask     -> went (asked d (policy.problem_of s))
     | policy.send (from, to, max, _) -> went (sent first d from to max)
-    | policy.restore _               -> put_back d first
-    | policy.finish policy.gave_way     -> (
+    | policy.restore _               -> over (put_back d first owed.tries)
+    | policy.finish policy.gave_way  -> (
       say d "something else keeps changing ${name_of d}, so it is left as it is now";
       over (owed.leave_to_other first)
     )
-    | policy.finish policy.not_restored -> over (owed.leave_to_script first)
-    // These do not come after a change.
-    | policy.finish policy.restored     -> over (owed.leave_to_script first)
-    | policy.finish policy.untouched    -> over (owed.leave_to_script first)
+    // This does not come after a change.
+    | policy.finish policy.untouched -> over (owed.leave_to_script first)
 
 let rested : mut (vec desk) -> u32 -> policy.event / row :=
   | d ms -> match is_heard d with
@@ -490,19 +480,21 @@ let sent :
         )
   )
 
-let put_back : mut (vec desk) -> ref owed.first -> turn / later, row :=
-  | d first -> (
+// The count falls with every try, so this comes to an end. Its type would say diverge if not.
+let put_back : mut (vec desk) -> ref owed.first -> u32 -> owed.settled / later, row :=
+  | _ first 0    -> owed.leave_to_script first
+  | d first left -> (
     let value  := owed.value_of first;
     let wanted := wanted_of d;
     match owed.put_back first with
       | ok end   -> (
         say d "${wanted} is back at ${value}";
-        over end
+        end
       )
       | err what -> (
         say d "${wanted} is not back at ${value} yet: ${what}";
         process.sleep (time.duration (nanoseconds := 500000000,));
-        went policy.not_put_back
+        put_back d first (left - 1)
       )
   )
 
@@ -581,7 +573,8 @@ let begin :
         follow old parent live verbose l wanted
 
 let follow :
-  string -> string -> bool -> bool -> line -> string -> exit / changes, process, row :=
+  string -> string -> bool -> bool -> line -> string ->
+    exit / changes, process, diverge, row :=
   | old parent live verbose l wanted -> (
     let now := time_now ();
     let d   := mut (vec.empty ());
