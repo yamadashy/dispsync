@@ -16,10 +16,10 @@ let env.core.(
   effect.(attempt, diverge, effect, fail, state),
   failure.(oom),
   mem.(alloc, mut, ref),
-  num.(i64, u16, u32, u64),
+  num.(u16, u32, u64),
   option.(none, option, some),
   result.(err, ok, result),
-  task.(async, future, race),
+  task.(async),
   text.(bytes, str, string),
 )
 let env.package.(
@@ -30,14 +30,12 @@ let env.package.(
 )
 let env.package.bus
 let env.package.ddc
+let env.package.mac
 let env.package.owed
 let env.package.policy
 let env.std.(
   fs,
-  host.(
-    argument, exit, failure, now, print, program, success, tool, warn, with_argument,
-    write_error,
-  ),
+  host.(argument, exit, failure, now, print, success, warn, write_error),
   process, process.signal, text, time, vec,
 )
 
@@ -71,10 +69,22 @@ let desk := (
 
 let looks_between : u32 := 1000
 
-let row : effect := (async, process, clock, io, state, alloc, fail oom, diverge)
+// Without process, so nothing with this can start a command but for the reading ones of
+// mac.lyr. async is for waiting alone.
+let row : effect := (
+  mac.run,
+  mac.rest,
+  async,
+  clock,
+  io,
+  state,
+  alloc,
+  fail oom,
+  diverge,
+)
 
 // The same without a failure.
-let calm : effect := (async, process, clock, io, state, alloc, diverge)
+let calm : effect := (mac.run, mac.rest, async, clock, io, state, alloc, diverge)
 
 // All that a dry run must not do. What has none of them in its type only looks. Each part
 // below names only those that it needs.
@@ -147,15 +157,16 @@ let old_of : ref (vec desk) -> string / alloc, fail oom :=
 let read_level : ref string -> result level string / alloc, fail oom :=
   | said -> level_of (string.view said)
 
-let read_headroom : () -> result headroom string / async, process, alloc, fail oom :=
-  | () -> match bus.output_of "dispsync-headroom" (tool "dispsync-headroom") with
+let read_headroom : () -> result headroom string / mac.run, alloc, fail oom :=
+  | () -> match mac.output_of mac.headroom with
     | err what -> err what
     | ok ended -> match ended.status with
       | 0      -> headroom_in (string.view ended.text)
       | status -> err "dispsync-headroom ended with status ${status}"
 
 // One look at both displays.
-let look : mut (vec desk) -> policy.event / row :=
+let look :
+  mut (vec desk) -> policy.event / mac.run, io, clock, state, alloc, fail oom :=
   | d -> match bus.displays () with
     | err what -> no_light d what
     | ok said  -> match read_level said with
@@ -256,15 +267,14 @@ let stepped :
 
 // Does what the policy says, as long as nothing was changed.
 let go :
-  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> policy.action ->
-    exit / changes, row :=
-  | signals d s next -> match next with
+  mut (vec desk) -> mut (vec policy.facts) -> policy.action -> exit / changes, row :=
+  | d s next -> match next with
     | policy.finish how -> finished d how
     | policy.rest   ms  -> match still_alone d with
       | nobody -> (
-        let what := rested signals d ms;
+        let what := rested d ms;
         let next := stepped d s what;
-        go signals d s next
+        go d s next
       )
       | app    ->
         failed
@@ -273,7 +283,7 @@ let go :
     | policy.ask -> (
       let what := asked d (policy.problem_of s);
       let next := stepped d s what;
-      go signals d s next
+      go d s next
     )
     | policy.send (from, to, max, _) -> match kept d (policy.start_of s) with
       | none ->
@@ -281,9 +291,9 @@ let go :
       | some first -> match sent first d from to max with
         | policy.only_said to -> (
           let next := stepped d s (policy.only_said to);
-          go signals d s next
+          go d s next
         )
-        | what -> owed.status_of (owing signals d s first what)
+        | what -> owed.status_of (owing d s first what)
     // The policy asks for this only after a change.
     | policy.restore _ -> success
 
@@ -300,10 +310,10 @@ let turn := (
 // The same after the first change. Its type has no fail, so that running out of memory
 // cannot be a way out either.
 let owing :
-  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> owed.first ->
-    policy.event -> owed.settled / later, calm :=
-  | signals d s first what -> match turned signals d s first what with
-    | ok (went what) -> owing signals d s first what
+  mut (vec desk) -> mut (vec policy.facts) -> owed.first -> policy.event ->
+    owed.settled / later, calm :=
+  | d s first what -> match turned d s first what with
+    | ok (went what) -> owing d s first what
     | ok (over end)  -> end
     | err _ -> (
       let _ := write_error (bytes "follow: it ran out of memory\n");
@@ -311,17 +321,17 @@ let owing :
     )
 
 let turned :
-  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
-    policy.event -> result turn oom / later, calm :=
-  | signals d s first what -> with attempt
-    take_turn signals d s first what
+  mut (vec desk) -> mut (vec policy.facts) -> ref owed.first -> policy.event ->
+    result turn oom / later, calm :=
+  | d s first what -> with attempt
+    take_turn d s first what
 
 let take_turn :
-  mut signal.listener -> mut (vec desk) -> mut (vec policy.facts) -> ref owed.first ->
-    policy.event -> turn / later, row :=
-  | signals d s first what -> match stepped d s what with
+  mut (vec desk) -> mut (vec policy.facts) -> ref owed.first -> policy.event ->
+    turn / later, row :=
+  | d s first what -> match stepped d s what with
     | policy.rest ms -> match still_alone d with
-      | nobody -> went (rested signals d ms)
+      | nobody -> went (rested d ms)
       | app    -> (
         let end := owed.leave_to_other first;
         warn "follow: Dispsync is running now, so the monitor is left to it";
@@ -343,40 +353,21 @@ let take_turn :
     | policy.finish policy.restored     -> over (owed.leave_to_script first)
     | policy.finish policy.untouched    -> over (owed.leave_to_script first)
 
-let rested : mut signal.listener -> mut (vec desk) -> u32 -> policy.event / row :=
-  | signals d ms -> match is_heard d with
+let rested : mut (vec desk) -> u32 -> policy.event / row :=
+  | d ms -> match is_heard d with
     | false -> policy.stopped
-    | true  -> match is_stopped signals ms with
+    | true  -> match mac.rest ms with
       | true  -> policy.stopped
       | false -> match is_gone (parent_of d) with
         | true  -> policy.stopped
         | false -> look d
 
-// Rests, but not after one of the signals. One that came before counts too.
-let is_stopped : mut signal.listener -> u32 -> bool / async, process :=
-  | signals ms -> (
-    let stop := future (
-      let _ := signal.next signals;
-      true
-    );
-    let rest := future (
-      process.sleep (time.duration (nanoseconds := i64 ms * 1000000,));
-      false
-    );
-    (race (stop, rest)).await
-  )
-
 let parent_of : ref (vec desk) -> string / alloc, fail oom :=
   | d when 0 < vec.len d -> "${d[0].parent}"
   | _                    -> ""
 
-// The signal 0 only asks whether there is such a process.
-let is_gone : ref string -> bool / async, process, alloc, fail oom :=
-  | pid -> match process.output (
-    program "/bin/kill"
-      |> with_argument "-0"
-      |> with_argument pid
-  ) with
+let is_gone : string -> bool / mac.run, alloc, fail oom :=
+  | pid -> match mac.output_of (mac.alive pid) with
     | err _    -> true
     | ok ended -> match ended.status with
       | 0 -> false
@@ -391,7 +382,7 @@ let company := (
 
 // Nothing else may write to the monitor meanwhile. So it looks for the app before it does
 // anything, and then now and then. A dry run only reads, so it may run beside the app.
-let still_alone : mut (vec desk) -> company / row :=
+let still_alone : mut (vec desk) -> company / mac.run, state, alloc, fail oom :=
   | d when 0 < vec.len d -> match (d[0].live, d[0].looks) with
     | (false, _) -> nobody
     | (_, 0)     -> (
@@ -404,20 +395,17 @@ let still_alone : mut (vec desk) -> company / row :=
     )
   | _                    -> nobody
 
-// The command-line tool has the same name.
-let alone : () -> company / async, process, alloc, fail oom :=
-  | () -> match bus.output_of "pgrep" (
-    tool "pgrep"
-      |> with_argument "-x"
-      |> with_argument "dispsync"
-  ) with
+let alone : () -> company / mac.run, alloc, fail oom :=
+  | () -> match mac.output_of mac.app with
     | err what -> unknown "${what}, so it is not known whether Dispsync runs"
     | ok ended -> match ended.status with
       | 1 -> nobody
       | 0 -> app
       | _ -> unknown "pgrep failed, so it is not known whether Dispsync runs"
 
-let asked : mut (vec desk) -> policy.problem -> policy.event / row :=
+let asked :
+  mut (vec desk) -> policy.problem ->
+    policy.event / mac.run, async, io, clock, state, alloc, fail oom :=
   | d before -> match bus.ask (port_of d) ddc.tries with
     | ok (reply, found) -> (
       detail d "${name_of d} is at ${found.current} of ${found.max}";
@@ -519,7 +507,8 @@ let put_back : mut (vec desk) -> ref owed.first -> turn / later, row :=
   )
 
 // Nothing was changed.
-let finished : mut (vec desk) -> policy.ending -> exit / row :=
+let finished :
+  mut (vec desk) -> policy.ending -> exit / io, clock, state, alloc, fail oom :=
   | d policy.gave_way -> (
     say d "something else keeps changing ${name_of d}, so it is left as it is now";
     failure 1
@@ -543,16 +532,19 @@ let refused : string -> exit / io, alloc, fail oom :=
     failure 2
   )
 
-let main : () -> exit / fs.write, row :=
+let main : () -> exit / fs.write, hosted :=
   | () -> match (argument 0, argument 1) with
     | (some old, some parent) -> options old parent 2 true false
     | _                       -> refused "it has to be started by follow.sh"
+
+// What the requests above need once begin answers them.
+let hosted : effect := (async, process, clock, io, state, alloc, fail oom, diverge)
 
 // Without the adjustments of the app.
 let plain : () -> line :=
   | () -> line_of 0 0
 
-let options : string -> string -> u32 -> bool -> bool -> exit / fs.write, row :=
+let options : string -> string -> u32 -> bool -> bool -> exit / fs.write, hosted :=
   | old parent at live verbose -> match argument at with
     | none -> begin old parent live verbose (plain ()) ""
     | some word -> match string.view word with
@@ -565,7 +557,7 @@ let options : string -> string -> u32 -> bool -> bool -> exit / fs.write, row :=
 
 let words :
   string -> string -> bool -> bool -> string -> option string -> option string ->
-    option string -> exit / fs.write, row :=
+    option string -> exit / fs.write, hosted :=
   | old parent live verbose name none _ _ ->
     begin old parent live verbose (plain ()) name
   | old parent live verbose bright (some dark) name none -> (
@@ -578,16 +570,18 @@ let words :
   | _ _ _ _ _ _ _ _ -> refused "too many arguments"
 
 let begin :
-  string -> string -> bool -> bool -> line -> string -> exit / fs.write, row :=
+  string -> string -> bool -> bool -> line -> string -> exit / fs.write, hosted :=
   | old parent live verbose l wanted -> match live with
-    | true  -> with bus.really
-      with owed.on_disk
+    | true  -> with mac.really
+      with bus.really
+        with owed.on_disk
+          follow old parent live verbose l wanted
+    | false -> with mac.really
+      with in_a_dry_run
         follow old parent live verbose l wanted
-    | false -> with in_a_dry_run
-      follow old parent live verbose l wanted
 
 let follow :
-  string -> string -> bool -> bool -> line -> string -> exit / changes, row :=
+  string -> string -> bool -> bool -> line -> string -> exit / changes, process, row :=
   | old parent live verbose l wanted -> (
     let now := time_now ();
     let d   := mut (vec.empty ());
@@ -611,9 +605,7 @@ let follow :
       )
     ) d;
     let s := mut (policy.fresh live now);
-    match signal.listen (
-      | (signals : mut signal.listener) -> go signals d s (policy.rest 0)
-    ) with
+    match signal.listen (| (_ : mut signal.listener) -> go d s (policy.rest 0)) with
       | ok status when is_heard d = true -> status
       | ok _  -> failure 1
       | err _ -> failed "it is started in a way that keeps SIGINT or SIGTERM from it"

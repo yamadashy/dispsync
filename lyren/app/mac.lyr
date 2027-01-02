@@ -1,0 +1,114 @@
+// What follow and monitor ask the Mac: commands that only read something, and a rest that a
+// signal ends. These are requests with run and rest in their type, and only really answers
+// them. So a function without process in its type can start no command but the ones in reader.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, fail, state),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(i64, u32),
+  option.(none, option, some),
+  result.(err, ok, result),
+  task.(async, future, race),
+  text.(string),
+)
+let env.package.ddc
+let env.std.(
+  encoding.hex,
+  host.(command, finished, program, reason, tool, with_argument),
+  process, process.signal, time,
+)
+
+let {pub} reader := (
+  // The level of the built-in display, and the names of all monitors.
+  | displays
+  | headroom
+  // Of the monitor on this port.
+  | brightness string
+  // Whether the app runs. The command-line tool has the same name.
+  | app
+  // Whether there is a process with this number.
+  | alive      string
+)
+
+// The name of the command for messages, and the command.
+let command_of : reader -> (string, command) / alloc, fail oom :=
+  // ioreg only reads the I/O Registry, and nothing is sent to a monitor. One line there has
+  // 218,000 characters, and the names of the monitors are near the start of theirs. So longer
+  // ones are cut off, which leaves a sixth to search through.
+  | displays -> (
+    "ioreg",
+    tool "ioreg"
+      |> with_argument "-w"
+      |> with_argument "2000"
+      |> with_argument "-rc"
+      |> with_argument "IOMobileFramebufferShim",
+  )
+  | headroom -> ("dispsync-headroom", tool "dispsync-headroom")
+  // The request is built here, so no caller can pass another.
+  | brightness port -> (
+    let request := ddc.read_request ();
+    (
+      "dispsync-ddc",
+      tool "dispsync-ddc"
+        |> with_argument port
+        |> with_argument (hex.encode hex.lower request[0..4]),
+    )
+  )
+  | app -> (
+    "pgrep",
+    tool "pgrep"
+      |> with_argument "-x"
+      |> with_argument "dispsync",
+  )
+  // The signal 0 only asks.
+  | alive pid -> (
+    "kill",
+    program "/bin/kill"
+      |> with_argument "-0"
+      |> with_argument pid,
+  )
+
+// Its status and what it printed, or why it did not run. None if there was no memory for that.
+let {pub} run : reader -> option (result finished string) / run
+
+let {pub} output_of : reader -> result finished string / run, fail oom :=
+  | what -> match run what with
+    | some said -> said
+    | none      -> fail (oom ())
+
+// Waits so many milliseconds, and says whether SIGINT, SIGTERM or SIGHUP came, which ends the
+// wait. One that came before counts too. It has to be asked within signal.listen.
+let {pub} rest : u32 -> bool / rest
+
+let {pub} really :
+  (() -> a / (run, rest, state, e)) -> a / (async, process, alloc, state, e) :=
+  | (run what k) -> match with attempt (started what) with
+    | ok said -> k (some said)
+    | err _   -> k none
+  | (rest ms k)  -> k (is_stopped ms)
+  | x -> x
+
+let started : reader -> result finished string / async, process, alloc, fail oom :=
+  | what -> (
+    let (name, asked) := command_of what;
+    match process.output asked with
+      | err cause -> err "${name} did not run: ${reason cause}"
+      | ok ended  -> ok ended
+  )
+
+// The requests cannot carry the listener of signal.listen. But each listener hears the same
+// signals, so this makes one of its own.
+let is_stopped : u32 -> bool / async, process, state :=
+  | ms -> (
+    let signals := mut signal.listening;
+    let stop    := future (
+      let _ := signal.next signals;
+      true
+    );
+    let over := future (
+      process.sleep (time.duration (nanoseconds := i64 ms * 1000000,));
+      false
+    );
+    (race (stop, over)).await
+  )

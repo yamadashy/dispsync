@@ -66,7 +66,7 @@ With `--verbose`, `follow` also says what it reads.
 
 ## What is proved
 
-The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 34 changes.
+The build refuses a program that breaks one of these. `lyren-test.sh` checks that with 37 changes.
 
 - The percentage of `nits` is the right one, rounded and cut off at 0 and 100, and nothing on the way overflows ([percent.lyr](app/percent.lyr), [answer.lyr](app/answer.lyr)).
 - It never falls as the display gets brighter, for the same **Bright**, **Dark** and headroom ([never_falls.lyr](app/never_falls.lyr)).
@@ -74,12 +74,13 @@ The build refuses a program that breaks one of these. `lyren-test.sh` checks tha
 - `follow` sends no value that the monitor should have already, none above the maximum, none while that value is above it, and none less than 150 ms after the last one ([policy.lyr](app/policy.lyr)). What the monitor should have, its maximum and the time come from the state, and that these are right is only tested.
 - The value for the monitor is the percentage of its maximum, to the nearest ([policy.lyr](app/policy.lyr)). That these two are the right ones is only tested.
 - What only reads does not change the monitor by mistake. A change is an effect of its own, `change_brightness`, which stands in the type of each function that makes one, also through others ([bus.lyr](app/bus.lyr)). `monitor`, `monitor would-set` and the looks of `follow` do not have it.
+- What only reads can start no other command either. `monitor` and the whole loop of `follow` ask for one of five reading commands by its name. They have no `process` in their type, with which they could start any ([mac.lyr](app/mac.lyr)).
 - `follow --dry-run` is the same program with other answers to three requests: to change the brightness, and to write and to remove the file with the first one. So a new change in `follow` is not sent in a dry run either, without asking whether it is one ([follow.lyr](app/follow.lyr)).
 - Once `follow` is in the part that runs after the first change, it ends only by putting the first brightness back, by leaving the monitor to something else, or by leaving it to `follow.sh`. A way out that is none of these is refused, and so is one by running out of memory. Nothing is sent before the first brightness was given to be kept in the file for `follow.sh` ([owed.lyr](app/owed.lyr)).
 - Nothing that `follow` says can end it, as `log` would after the terminal was closed. It goes on, and the next rest ends it in the usual way ([follow.lyr](app/follow.lyr)).
 - What a monitor reports after a change is compared with the value that was sent ([bus.lyr](app/bus.lyr)).
 
-These are about mistakes and are no lock. Reading needs `process` too, and with that a function could start `dispsync-ddc` by itself, so `lyren-test.sh` looks that only `bus.lyr` names it. That `follow` goes into the part after the first change, and that it leaves the monitor alone for the right reason, is only tested. And no type covers a crash or a `kill -9`. `follow.sh` does.
+These are about mistakes and are no lock. The start of each program still has `process`, and so has `nits`, so `lyren-test.sh` looks that only `mac.lyr` and `bus.lyr` name `dispsync-ddc`. What these two do with it is only tested, and nothing says that the commands on `PATH` are the right ones. That `follow` goes into the part after the first change, and that it leaves the monitor alone for the right reason, is only tested. And no type covers a crash or a `kill -9`. `follow.sh` does.
 
 Only tested: that `percent` passes on the numbers it was given, that readings and replies are parsed correctly, the helpers, and that the results agree with Swift. That the maximum is the one the monitor just reported is not proved either, but no other file can make a request, neither from a number of its own nor from bytes. It could still make a reply up.
 

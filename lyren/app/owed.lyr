@@ -16,6 +16,7 @@ let env.core.(
 )
 let env.package.bus
 let env.package.ddc
+let env.package.mac
 let env.std.(fs, host.(exit, failure, success))
 
 // The file OLD with these lines, and whether it could be written.
@@ -60,7 +61,7 @@ let {pub} status_of : settled -> exit :=
 let {pub} put_back :
   ref first ->
     result settled string
-      / bus.change_brightness, remove_old, async, process, alloc, fail oom :=
+      / bus.change_brightness, remove_old, mac.run, async, alloc, fail oom :=
   | f -> match set_to (string.view f.name) f.value with
     | err what -> err what
     | ok _     -> (
@@ -70,7 +71,7 @@ let {pub} put_back :
 
 let set_to :
   str -> u16 ->
-    result () string / bus.change_brightness, async, process, alloc, fail oom :=
+    result () string / bus.change_brightness, mac.run, async, alloc, fail oom :=
   | wanted value -> match bus.read wanted with
     | err what -> err what
     | ok a     -> match ddc.order_back (string.view a.said) value with
